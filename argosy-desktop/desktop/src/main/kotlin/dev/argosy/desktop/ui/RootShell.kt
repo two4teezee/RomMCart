@@ -1,0 +1,177 @@
+package dev.argosy.desktop.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.unit.dp
+import dev.argosy.core.api.ConnectionState
+import dev.argosy.desktop.app.AppState
+import dev.argosy.desktop.app.Screen
+import dev.argosy.desktop.input.FocusActions
+import dev.argosy.desktop.input.InputDispatcher
+import dev.argosy.desktop.input.InputEvent
+import dev.argosy.desktop.input.InputHandler
+import dev.argosy.desktop.input.InputModality
+import dev.argosy.desktop.input.LocalFocusActions
+import dev.argosy.desktop.input.LocalInputDispatcher
+import dev.argosy.desktop.input.LocalModality
+import dev.argosy.desktop.theme.LocalArgosyColors
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.argosy.desktop.ui.overlay.QuickMenu
+import dev.argosy.desktop.ui.overlay.QuickSettings
+import dev.argosy.desktop.ui.overlay.LaunchDialogs
+import dev.argosy.desktop.ui.overlay.Toast
+import dev.argosy.desktop.ui.screens.CollectionsScreen
+import dev.argosy.desktop.ui.screens.DownloadsScreen
+import dev.argosy.desktop.ui.screens.FirstRunScreen
+import dev.argosy.desktop.ui.screens.GameDetailScreen
+import dev.argosy.desktop.ui.screens.HomeScreen
+import dev.argosy.desktop.ui.screens.LibraryScreen
+import dev.argosy.desktop.ui.screens.SaveSyncScreen
+import dev.argosy.desktop.ui.screens.SearchScreen
+import dev.argosy.desktop.ui.screens.SettingsScreen
+
+@Composable
+fun RootShell(app: AppState) {
+    val colors = LocalArgosyColors.current
+    val screen by app.screen.collectAsState()
+    val focusManager = LocalFocusManager.current
+    val dispatcher = LocalInputDispatcher.current
+    val modality = LocalModality.current
+    val focusActions = remember { FocusActions() }
+
+    var quickMenuOpen by remember { mutableStateOf(false) }
+    var quickSettingsOpen by remember { mutableStateOf(false) }
+
+    // Global gamepad/abstract-input handler: nav via focus traversal, actions via
+    // the focused element's registered callbacks, plus overlays/back/sections.
+    DisposableEffect(dispatcher, focusManager) {
+        val handler = object : InputHandler {
+            override fun onEvent(event: InputEvent): Boolean {
+                when (event) {
+                    InputEvent.UP -> focusManager.moveFocus(FocusDirection.Up)
+                    InputEvent.DOWN -> focusManager.moveFocus(FocusDirection.Down)
+                    InputEvent.LEFT -> focusManager.moveFocus(FocusDirection.Left)
+                    InputEvent.RIGHT -> focusManager.moveFocus(FocusDirection.Right)
+                    InputEvent.CONFIRM -> if (!focusActions.invokeConfirm()) focusManager.moveFocus(FocusDirection.Enter)
+                    InputEvent.CONTEXT_MENU -> focusActions.invokeContext()
+                    InputEvent.BACK -> {
+                        when {
+                            quickMenuOpen -> quickMenuOpen = false
+                            quickSettingsOpen -> quickSettingsOpen = false
+                            else -> app.back()
+                        }
+                    }
+                    InputEvent.QUICK_MENU -> quickMenuOpen = !quickMenuOpen
+                    InputEvent.QUICK_SETTINGS -> quickSettingsOpen = !quickSettingsOpen
+                    InputEvent.PAGE_LEFT -> cycleSection(app, -1)
+                    InputEvent.PAGE_RIGHT -> cycleSection(app, 1)
+                    else -> return false
+                }
+                return true
+            }
+        }
+        val id = dispatcher.push(InputDispatcher.PRIORITY_SCREEN, handler)
+        onDispose { dispatcher.removeHandler(handler) }
+    }
+
+    CompositionLocalProvider(LocalFocusActions provides focusActions) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(colors.base)
+                .onPreviewKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    modality.report(InputModality.KEYBOARD)
+                    val mapped = when (e.key) {
+                        Key.DirectionUp -> InputEvent.UP
+                        Key.DirectionDown -> InputEvent.DOWN
+                        Key.DirectionLeft -> InputEvent.LEFT
+                        Key.DirectionRight -> InputEvent.RIGHT
+                        Key.Enter, Key.NumPadEnter, Key.Spacebar -> InputEvent.CONFIRM
+                        Key.Escape, Key.Backspace -> InputEvent.BACK
+                        Key.F -> InputEvent.QUICK_MENU
+                        Key.G -> InputEvent.QUICK_SETTINGS
+                        else -> null
+                    }
+                    if (mapped != null) dispatcher.dispatch(mapped) else false
+                },
+        ) {
+            if (screen is Screen.FirstRun) {
+                FirstRunScreen(app)
+            } else {
+                Row(Modifier.fillMaxSize()) {
+                    NavRail(app, screen)
+                    Box(Modifier.weight(1f).fillMaxSize()) {
+                        ScreenContent(app, screen)
+                    }
+                }
+            }
+
+            // Connection banner
+            val conn by app.connectionState.collectAsState()
+            if (conn is ConnectionState.Disconnected || conn is ConnectionState.Failed) {
+                OfflineBadge(Modifier.align(Alignment.TopEnd).padding(16.dp))
+            }
+
+            // Integrated sync progress bar (top of the content area).
+            val syncProgress by app.syncProgress.collectAsState()
+            if (syncProgress.running) {
+                SyncProgressBar(syncProgress, Modifier.align(Alignment.TopCenter))
+            }
+
+            if (quickMenuOpen) QuickMenu(app) { quickMenuOpen = false }
+            if (quickSettingsOpen) QuickSettings(app) { quickSettingsOpen = false }
+
+            LaunchDialogs(app)
+
+            val toast by app.toast.collectAsState()
+            toast?.let { Toast(it, Modifier.align(Alignment.BottomCenter).padding(24.dp)) }
+        }
+    }
+}
+
+private fun cycleSection(app: AppState, delta: Int) {
+    val sections = listOf(Screen.Home, Screen.Library, Screen.Collections, Screen.Downloads, Screen.Settings)
+    val current = app.screen.value
+    val idx = sections.indexOfFirst { it::class == current::class }.takeIf { it >= 0 } ?: 0
+    val next = ((idx + delta) % sections.size + sections.size) % sections.size
+    app.goTop(sections[next])
+}
+
+@Composable
+private fun ScreenContent(app: AppState, screen: Screen) {
+    when (screen) {
+        is Screen.Home -> HomeScreen(app)
+        is Screen.Library -> LibraryScreen(app, null)
+        is Screen.PlatformLibrary -> LibraryScreen(app, screen.platformId)
+        is Screen.Collections -> CollectionsScreen(app)
+        is Screen.CollectionView -> CollectionsScreen(app, screen.collectionId)
+        is Screen.Downloads -> DownloadsScreen(app)
+        is Screen.SaveSync -> SaveSyncScreen(app)
+        is Screen.Settings -> SettingsScreen(app)
+        is Screen.Search -> SearchScreen(app)
+        is Screen.GameDetail -> GameDetailScreen(app, screen.gameId)
+        is Screen.FirstRun -> {}
+    }
+}

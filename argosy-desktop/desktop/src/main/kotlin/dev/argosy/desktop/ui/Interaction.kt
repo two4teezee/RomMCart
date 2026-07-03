@@ -1,0 +1,41 @@
+package dev.argosy.desktop.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
+import dev.argosy.desktop.input.LocalFocusActions
+
+/**
+ * Makes an element focusable + clickable and registers its confirm/context
+ * actions with [FocusActions] while focused, so gamepad/keyboard confirm works.
+ * Returns focus state via [content] so callers can render focus chrome.
+ */
+@Composable
+fun rememberInteraction(): MutableInteractionSource = remember { MutableInteractionSource() }
+
+fun Modifier.focusItem(
+    interactionSource: MutableInteractionSource,
+    onConfirm: () -> Unit,
+    onContext: (() -> Unit)? = null,
+): Modifier = composed {
+    val focusActions = LocalFocusActions.current
+    this
+        .onFocusChanged { fs ->
+            if (fs.isFocused) focusActions.setActions(onConfirm, onContext) else focusActions.clearIf(onConfirm)
+        }
+        .focusable(interactionSource = interactionSource)
+        .clickable(interactionSource = interactionSource, indication = null, onClick = onConfirm)
+}
+
+@Composable
+fun MutableInteractionSource.isFocused(): Boolean {
+    val focused by collectIsFocusedAsState()
+    return focused
+}

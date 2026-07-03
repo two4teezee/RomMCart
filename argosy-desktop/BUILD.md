@@ -1,0 +1,199 @@
+# Building & Testing Argosy Desktop
+
+This guide covers prerequisites, building, running, automated tests, manual
+testing (with and without a RomM server), and packaging.
+
+## 1. Prerequisites
+
+- **JDK 21** (Temurin/OpenJDK recommended). Verify with `java -version`.
+- No separate Gradle install needed — the wrapper (`gradlew` / `gradlew.bat`)
+  downloads Gradle 8.9 automatically.
+- **Windows MSI packaging** additionally needs the WiX Toolset. The Compose
+  Gradle plugin auto-downloads WiX 3.11 on first `packageMsi`, so you usually
+  don't need to install it manually.
+
+### JDK setup
+
+The build must be able to find a JDK 21:
+
+- **Recommended:** set `JAVA_HOME` to your JDK 21 install and add `%JAVA_HOME%\bin`
+  to `PATH`.
+
+  PowerShell (current session only):
+  ```powershell
+  $env:JAVA_HOME = "C:\path\to\jdk-21"
+  $env:Path = "$env:JAVA_HOME\bin;$env:Path"
+  ```
+
+- `gradle.properties` currently pins a local dev JDK via
+  `org.gradle.java.home`. On a different machine, either update that path or
+  remove the line and rely on `JAVA_HOME`. CI should set `JAVA_HOME` and can
+  override with `-Dorg.gradle.java.home=...` if needed.
+
+> `gradlew.bat` itself needs a `java` on `PATH` (or `JAVA_HOME`) to launch —
+> `org.gradle.java.home` only affects the build JVM, not the launcher.
+
+## 2. Common commands
+
+Run these from the `argosy-desktop/` directory.
+
+| Task | Command |
+|------|---------|
+| Compile everything | `./gradlew compileKotlin` |
+| Compile core only | `./gradlew :core:compileKotlin` |
+| Compile desktop only | `./gradlew :desktop:compileKotlin` |
+| Run the app | `./gradlew :desktop:run` |
+| Run unit tests | `./gradlew :core:test` |
+| Full check (compile + tests) | `./gradlew check` |
+| Clean | `./gradlew clean` |
+
+On Windows use `.\gradlew.bat` instead of `./gradlew`.
+
+## 3. Automated tests
+
+Unit tests live in `core/src/test/kotlin/` and use `kotlin.test` + JUnit.
+
+```bash
+./gradlew :core:test
+```
+
+Current coverage:
+
+- `RomMCapabilitiesTest` — server version feature-gating (4.7 / 4.8 / 4.9 / 5.0,
+  including pre-release tags like `5.0.0-alpha.2`).
+- `TextUtilsTest` — search normalization, sort-title article stripping, year
+  extraction.
+- `DatabaseTest` — in-memory SQLite round-trips: platform/game upsert idempotency,
+  search, and orphan (dirty-row) deletion.
+
+An HTML report is written to `core/build/reports/tests/test/index.html`.
+
+The database layer is fully testable headlessly via `Database.openInMemory()`,
+so you can add DAO/sync tests without touching the filesystem or a real server.
+
+## 4. Running the app
+
+```bash
+./gradlew :desktop:run
+```
+
+The window opens at 1440x900. The app also installs a **system tray** icon;
+closing the window keeps it running in the tray (so downloads/sync continue).
+Use the tray's **Quit** to fully exit. A **single-instance guard** (loopback
+socket on port 47599) prevents a second copy from launching.
+
+### Where app data lives
+
+| Data | Windows | macOS | Linux |
+|------|---------|-------|-------|
+| DB + settings | `%APPDATA%\Argosy` | `~/Library/Application Support/Argosy` | `~/.local/share/argosy` |
+| Image cache | `%LOCALAPPDATA%\Argosy\cache` | `~/Library/Caches/Argosy` | `~/.cache/argosy` |
+| ROMs (default) | `%USERPROFILE%\Argosy\roms` | `~/Argosy/roms` | `~/Argosy/roms` |
+| BIOS (default) | `%USERPROFILE%\Argosy\bios` | `~/Argosy/bios` | `~/Argosy/bios` |
+
+### Starting from a clean slate
+
+Rebuilding the app does **not** clear your data — it lives in the user-profile
+directories above, not in `build/`. To reset:
+
+```bash
+# Reset app state (DB + settings + image cache); keeps downloaded ROMs
+./gradlew resetData
+
+# Full wipe, including downloaded ROMs/BIOS
+./gradlew resetData -Pall
+```
+
+Quit the app first (check the system tray). You can also just delete the DB +
+settings directory manually. On Windows:
+
+```powershell
+Remove-Item -Recurse -Force "$env:APPDATA\Argosy" -ErrorAction SilentlyContinue
+```
+
+## 5. Manual testing
+
+### A. Offline / no server (fastest smoke test)
+
+1. `./gradlew :desktop:run`.
+2. On the First-Run wizard, click **Skip (offline / local only)**.
+3. You should land on Home with an "Offline" badge. Navigation, Settings, theme
+   switching, and Quick Menu (press **F**) / Quick Settings (press **G**) all
+   work without a server.
+
+Keyboard controls: arrow keys move focus, **Enter/Space** confirm,
+**Esc/Backspace** back, **F** = Quick Menu, **G** = Quick Settings. Plug in an
+Xbox/DualShock-style controller for gamepad navigation (D-pad/stick, A, B,
+LB/RB to switch sections, L3/R3 for the overlays).
+
+### B. Against a RomM server (full flow)
+
+You need a reachable RomM instance. To spin one up locally, follow the RomM
+docker instructions (see the cloned `../romm` repo or
+<https://github.com/rommapp/romm>). Then:
+
+1. Launch the app and, in the First-Run wizard, enter your **Server URL**
+   (e.g. `http://localhost:8080`).
+2. Authenticate using one of:
+   - **Password** — RomM username + password.
+   - **Pairing Code** — generate a client token in RomM (User Settings) and
+     paste the code.
+   - **QR / Device** — RomM 5.0+ only; scan the QR with your phone or open the
+     shown URL and enter the code.
+3. On success you'll see "Connected"; click **Finish & sync**.
+4. Verify:
+   - **Home / Library** populate with platforms and games; cover art downloads
+     into the image cache and renders.
+   - **Search** finds games by title.
+   - **Downloads** — open a game → **Download**; watch progress, resume
+     (re-launch mid-download), and extraction. Multi-disc titles assemble an
+     `.m3u`.
+   - **Launch** — with an emulator installed (see below), open a downloaded game
+     → **Play**. A disc picker appears for multi-disc games lacking an `.m3u`.
+   - **Save sync** — after playing, saves reconcile with the server; conflicts
+     appear on the Save Sync screen with Keep Local / Keep Server actions.
+   - **Achievements** — for RA-matched games, the Achievements tab lists
+     definitions and earned state.
+
+### C. Emulator launching
+
+1. Install at least one supported emulator (RetroArch is the most broadly
+   useful; also Dolphin, PCSX2, DuckStation, PPSSPP, etc.).
+2. Settings → **Emulators** → **Rescan**. Detected emulators are listed with
+   their paths; platform assignments show the chosen standalone emulator or
+   RetroArch core.
+3. Launch a downloaded game. On exit, a play session is recorded (and uploaded
+   to RomM ≥ 4.9).
+
+If no emulator is found for a platform, launching shows a "No emulator
+configured" dialog linking to Settings.
+
+## 6. Packaging
+
+```bash
+# Self-contained app image (bundled JRE, no installer, no WiX needed)
+./gradlew :desktop:createDistributable
+# -> desktop/build/compose/binaries/main/app/Argosy Desktop/
+
+# Windows installer (auto-downloads WiX on first run)
+./gradlew :desktop:packageMsi
+# -> desktop/build/compose/binaries/main/msi/Argosy Desktop-<version>.msi
+
+# macOS / Linux (run on the respective OS)
+./gradlew :desktop:packageDmg
+./gradlew :desktop:packageDeb
+```
+
+For signed installers with delta auto-updates across all three OSes, consider
+[Hydraulic Conveyor](https://conveyor.hydraulic.dev/).
+
+## 7. Troubleshooting
+
+| Symptom | Fix |
+|---------|-----|
+| `JAVA_HOME is not set and no 'java' command could be found` | Add a JDK 21 `bin` to `PATH` or set `JAVA_HOME` (see §1). |
+| `packageMsi` fails needing WiX | Let the `downloadWix` task complete (needs internet), or install the WiX Toolset manually. |
+| Second launch does nothing | A single instance is already running; check the system tray. |
+| Cover art not showing | Ensure the server is reachable and a library sync completed; images cache lazily after sync. |
+| Gamepad not detected | Confirm the controller works in the OS; Jamepad uses SDL under the hood. Restart the app after connecting. |
+| Stuck Gradle daemon | `./gradlew --stop`. |

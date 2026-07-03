@@ -1,0 +1,373 @@
+package dev.argosy.desktop.app
+
+import dev.argosy.core.achievement.AchievementService
+import dev.argosy.core.api.ConnectionState
+import dev.argosy.core.api.DeviceAuthChallenge
+import dev.argosy.core.api.RomMConnection
+import dev.argosy.core.cache.ImageCache
+import dev.argosy.core.db.CollectionDao
+import dev.argosy.core.db.EmulatorConfigDao
+import dev.argosy.core.db.EmulatorDao
+import dev.argosy.core.db.FirmwareDao
+import dev.argosy.core.db.GameDao
+import dev.argosy.core.db.PlatformDao
+import dev.argosy.core.download.DownloadManager
+import dev.argosy.core.emulator.EmulatorDetector
+import dev.argosy.core.emulator.GameLauncher
+import dev.argosy.core.emulator.LaunchResult
+import dev.argosy.core.emulator.PlaySessionTracker
+import dev.argosy.core.model.Collection
+import dev.argosy.core.model.Emulator
+import dev.argosy.core.model.Game
+import dev.argosy.core.model.Platform
+import dev.argosy.core.prefs.AppSettings
+import dev.argosy.core.prefs.SettingsStore
+import dev.argosy.core.savesync.SaveSyncEngine
+import dev.argosy.core.storage.StorageDir
+import dev.argosy.core.storage.StorageManager
+import dev.argosy.core.sync.BackgroundScheduler
+import dev.argosy.core.sync.LibrarySync
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Top-level navigation destinations. */
+sealed interface Screen {
+    data object FirstRun : Screen
+    data object Home : Screen
+    data object Library : Screen
+    data object Collections : Screen
+    data object Downloads : Screen
+    data object SaveSync : Screen
+    data object Settings : Screen
+    data object Search : Screen
+    data class GameDetail(val gameId: Long) : Screen
+    data class PlatformLibrary(val platformId: Long) : Screen
+    data class CollectionView(val collectionId: Long) : Screen
+}
+
+/** Snapshot of the library for the UI. */
+data class LibraryState(
+    /** Full catalog of known platforms (for the sync picker / selection). */
+    val platforms: List<Platform> = emptyList(),
+    /** Platforms that actually have synced games locally (for browsing). */
+    val browsablePlatforms: List<Platform> = emptyList(),
+    val continuePlaying: List<Game> = emptyList(),
+    val recentlyAdded: List<Game> = emptyList(),
+    val pinnedCollections: List<Collection> = emptyList(),
+    val allGames: List<Game> = emptyList(),
+    val collections: List<Collection> = emptyList(),
+    val emulators: List<Emulator> = emptyList(),
+    /** Platform-level emulator assignments, keyed by platform id. */
+    val platformConfigs: Map<Long, dev.argosy.core.model.EmulatorConfig> = emptyMap(),
+)
+
+/**
+ * Central UI state holder. Bridges core services to Compose. Not a full MVVM
+ * framework, but exposes StateFlows the UI observes and action methods it calls.
+ */
+class AppState(
+    val settings: SettingsStore,
+    val connection: RomMConnection,
+    private val platformDao: PlatformDao,
+    private val gameDao: GameDao,
+    private val collectionDao: CollectionDao,
+    private val firmwareDao: FirmwareDao,
+    private val emulatorDao: EmulatorDao,
+    private val emulatorConfigDao: EmulatorConfigDao,
+    val librarySync: LibrarySync,
+    val downloadManager: DownloadManager,
+    val imageCache: ImageCache,
+    private val emulatorDetector: EmulatorDetector,
+    private val gameLauncher: GameLauncher,
+    private val playSessionTracker: PlaySessionTracker,
+    val saveSyncEngine: SaveSyncEngine,
+    val achievementService: AchievementService,
+    private val backgroundScheduler: BackgroundScheduler,
+    private val storageManager: StorageManager,
+    val scope: CoroutineScope,
+) {
+    private val _screen = MutableStateFlow<Screen>(Screen.Home)
+    val screen: StateFlow<Screen> = _screen.asStateFlow()
+
+    private val backStack = ArrayDeque<Screen>()
+
+    private val _library = MutableStateFlow(LibraryState())
+    val library: StateFlow<LibraryState> = _library.asStateFlow()
+
+    val connectionState: StateFlow<ConnectionState> = connection.state
+    val settingsFlow: StateFlow<AppSettings> = settings.settings
+    val syncProgress = librarySync.progress
+    val downloadQueue = downloadManager.queue
+    val saveConflicts = saveSyncEngine.conflicts
+
+    private val _launchResult = MutableStateFlow<LaunchResult?>(null)
+    val launchResult: StateFlow<LaunchResult?> = _launchResult.asStateFlow()
+
+    private val _toast = MutableStateFlow<String?>(null)
+    val toast: StateFlow<String?> = _toast.asStateFlow()
+
+    val activeGame = playSessionTracker.activeGame
+
+    init {
+        playSessionTracker.onSessionEnd = { game ->
+            // Post-session save sync.
+            saveSyncEngine.syncGame(game)
+            reloadLibrary()
+        }
+    }
+
+    // -- Boot ----------------------------------------------------------------
+
+    fun boot() {
+        _screen.value = if (settings.current.firstRunComplete) Screen.Home else Screen.FirstRun
+        reloadLibrary()
+        scope.launch {
+            connection.reconnectFromStored()
+            if (connection.isConnected) {
+                backgroundScheduler.start()
+                imageCache.refreshMissing()
+            }
+        }
+        // Detect emulators in the background.
+        scope.launch(Dispatchers.IO) {
+            emulatorDetector.detectAndStore()
+            reloadLibrary()
+        }
+    }
+
+    // -- Navigation ----------------------------------------------------------
+
+    fun navigate(target: Screen) {
+        if (_screen.value != target) {
+            backStack.addLast(_screen.value)
+            _screen.value = target
+        }
+    }
+
+    fun back(): Boolean {
+        val prev = backStack.removeLastOrNull() ?: return false
+        _screen.value = prev
+        return true
+    }
+
+    fun goTop(target: Screen) {
+        backStack.clear()
+        _screen.value = target
+    }
+
+    // -- Library data --------------------------------------------------------
+
+    fun reloadLibrary() {
+        scope.launch(Dispatchers.IO) {
+            val platforms = platformDao.getAll()
+            val browsable = platforms.filter { gameDao.countByPlatform(it.id) > 0 }
+            val state = LibraryState(
+                platforms = platforms,
+                browsablePlatforms = browsable,
+                continuePlaying = gameDao.getContinuePlaying(),
+                recentlyAdded = gameDao.getRecentlyAdded(),
+                pinnedCollections = collectionDao.getPinned(),
+                allGames = gameDao.getAllVisible(),
+                collections = collectionDao.getAll(),
+                emulators = emulatorDao.getAll(),
+                platformConfigs = emulatorConfigDao.allPlatformConfigs(),
+            )
+            _library.value = state
+        }
+    }
+
+    fun gamesForPlatform(platformId: Long): List<Game> = gameDao.getByPlatform(platformId)
+    fun gameById(id: Long): Game? = gameDao.getById(id)
+    fun collectionById(id: Long): Collection? = collectionDao.getById(id)
+    fun searchGames(term: String): List<Game> = if (term.isBlank()) emptyList() else gameDao.search(term)
+
+    fun platformById(id: Long): Platform? = platformDao.getById(id)
+    fun firmwareForPlatform(id: Long) = firmwareDao.getByPlatform(id)
+
+    // -- Actions -------------------------------------------------------------
+
+    fun syncLibrary() {
+        scope.launch {
+            val result = librarySync.syncLibrary()
+            result.onSuccess {
+                imageCache.refreshMissing()
+                reloadLibrary()
+                showToast("Library synced")
+            }.onFailure { showToast("Sync failed: ${it.message}") }
+        }
+    }
+
+    fun download(game: Game) {
+        downloadManager.enqueueGame(game)
+        showToast("Queued ${game.title}")
+    }
+
+    fun toggleFavorite(game: Game) {
+        gameDao.setFavorite(game.id, !game.isFavorite)
+        reloadLibrary()
+    }
+
+    fun toggleHidden(game: Game) {
+        gameDao.setHidden(game.id, !game.isHidden)
+        reloadLibrary()
+    }
+
+    fun setUserRating(game: Game, rating: Int) {
+        gameDao.setUserRating(game.id, rating)
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching {
+                    connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(rating = rating))
+                }
+            }
+        }
+    }
+
+    fun launch(game: Game, chosenDiscPath: String? = null) {
+        scope.launch {
+            // Pre-launch save sync (download newer server saves).
+            if (connection.isConnected) saveSyncEngine.syncGame(game)
+            val result = withContext(Dispatchers.IO) { gameLauncher.launch(game, chosenDiscPath) }
+            when (result) {
+                is LaunchResult.Started -> {
+                    playSessionTracker.track(result.game, result.process)
+                    showToast("Launching ${game.title}")
+                }
+                is LaunchResult.NeedsDiscChoice, is LaunchResult.NeedsEmulator -> _launchResult.value = result
+                is LaunchResult.Error -> showToast(result.message)
+            }
+        }
+    }
+
+    fun dismissLaunchResult() { _launchResult.value = null }
+
+    fun pinCollection(collection: Collection, pinned: Boolean) {
+        collectionDao.setPinned(collection.id, pinned, collection.pinOrder)
+        reloadLibrary()
+    }
+
+    // -- Selective sync ------------------------------------------------------
+
+    /** Fetches platform + collection metadata for the selection picker. */
+    suspend fun fetchServerCatalog(): Result<dev.argosy.core.sync.ServerCatalog> {
+        val result = librarySync.fetchServerCatalog()
+        result.onSuccess { reloadLibrary() }
+        return result
+    }
+
+    fun setPlatformSyncEnabled(platformId: Long, enabled: Boolean) {
+        platformDao.setSyncEnabled(platformId, enabled)
+        // Disabling a platform removes its synced games so it stops appearing in
+        // the library. Downloaded files on disk are left untouched.
+        if (!enabled) gameDao.deleteByPlatform(platformId)
+        reloadLibrary()
+    }
+
+    fun setAllPlatformsSyncEnabled(enabled: Boolean) {
+        platformDao.getAll().forEach {
+            platformDao.setSyncEnabled(it.id, enabled)
+            if (!enabled) gameDao.deleteByPlatform(it.id)
+        }
+        reloadLibrary()
+    }
+
+    fun toggleFollowedCollection(rommId: Long) {
+        settings.update {
+            val set = it.followedCollectionRommIds.toMutableSet()
+            if (!set.add(rommId)) set.remove(rommId)
+            it.copy(followedCollectionRommIds = set.toList())
+        }
+    }
+
+    fun isCollectionFollowed(rommId: Long): Boolean =
+        rommId in settings.current.followedCollectionRommIds
+
+    /** Marks the initial selective-sync selection as made. */
+    fun markSyncSelectionMade() {
+        settings.update { it.copy(syncSelectionMade = true) }
+    }
+
+    fun detectEmulators() {
+        scope.launch(Dispatchers.IO) {
+            emulatorDetector.detectAndStore()
+            reloadLibrary()
+            showToast("Emulator scan complete")
+        }
+    }
+
+    fun addEmulatorManually(emulator: Emulator) {
+        emulatorDao.upsert(emulator)
+        reloadLibrary()
+    }
+
+    fun removeEmulator(id: String) {
+        emulatorConfigDao.clearForEmulator(id)
+        emulatorDao.delete(id)
+        reloadLibrary()
+    }
+
+    fun reorderEmulators(orderedIds: List<String>) {
+        emulatorDao.reorder(orderedIds)
+        reloadLibrary()
+    }
+
+    fun setPlatformEmulator(platformId: Long, emulatorId: String, coreId: String?) {
+        emulatorConfigDao.setForPlatform(platformId, emulatorId, coreId, null)
+        reloadLibrary()
+    }
+
+    fun clearPlatformEmulator(platformId: Long) {
+        emulatorConfigDao.clearForPlatform(platformId)
+        reloadLibrary()
+    }
+
+    fun platformConfig(platformId: Long): dev.argosy.core.model.EmulatorConfig? =
+        emulatorConfigDao.getForPlatform(platformId)
+
+    fun installedCores(emulatorId: String): List<String> = gameLauncher.listInstalledCores(emulatorId)
+
+    fun resolveConflict(record: dev.argosy.core.model.SaveSyncRecord, keepLocal: Boolean) {
+        scope.launch { saveSyncEngine.resolveConflict(record, keepLocal) }
+    }
+
+    // -- Storage -------------------------------------------------------------
+
+    fun storageDir(kind: StorageDir): String = storageManager.currentDir(kind)
+
+    fun storageHasContents(kind: StorageDir): Boolean = storageManager.hasContents(kind)
+
+    fun changeStorageDirectory(kind: StorageDir, newPath: String, moveContents: Boolean) {
+        scope.launch {
+            storageManager.changeDirectory(kind, newPath, moveContents)
+                .onSuccess {
+                    reloadLibrary()
+                    showToast(if (moveContents) "Moved to new location" else "Location updated")
+                }
+                .onFailure { showToast("Couldn't change location: ${it.message}") }
+        }
+    }
+
+    fun setConcurrentDownloads(count: Int) {
+        settings.update { it.copy(maxConcurrentDownloads = count.coerceIn(1, 8)) }
+    }
+
+    fun completeFirstRun() {
+        settings.update { it.copy(firstRunComplete = true) }
+        goTop(Screen.Home)
+        boot()
+    }
+
+    fun showToast(msg: String) {
+        _toast.value = msg
+        scope.launch {
+            kotlinx.coroutines.delay(2500)
+            if (_toast.value == msg) _toast.value = null
+        }
+    }
+}

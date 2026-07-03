@@ -1,0 +1,36 @@
+package dev.argosy.desktop.app
+
+import dev.argosy.desktop.input.InputDispatcher
+import dev.argosy.desktop.input.ModalityTracker
+import kotlinx.coroutines.CoroutineScope
+import org.koin.core.qualifier.named
+import org.koin.dsl.module
+
+val desktopModule = module {
+    single { ModalityTracker() }
+    single { InputDispatcher() }
+
+    single {
+        AppState(
+            settings = get(),
+            connection = get(),
+            platformDao = get(),
+            gameDao = get(),
+            collectionDao = get(),
+            firmwareDao = get(),
+            emulatorDao = get(),
+            emulatorConfigDao = get(),
+            librarySync = get(),
+            downloadManager = get(),
+            imageCache = get(),
+            emulatorDetector = get(),
+            gameLauncher = get(),
+            playSessionTracker = get(),
+            saveSyncEngine = get(),
+            achievementService = get(),
+            backgroundScheduler = get(),
+            storageManager = get(),
+            scope = get<CoroutineScope>(named("appScope")),
+        )
+    }
+}

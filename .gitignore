@@ -1,0 +1,20 @@
+# Local tooling (portable JDK, downloaded artifacts)
+.tools/
+
+# Reference-only upstream clones (not part of this project)
+argosy-launcher/
+romm/
+
+# Gradle / build outputs
+.gradle/
+build/
+**/build/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
