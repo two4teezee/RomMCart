@@ -1,6 +1,7 @@
 package dev.argosy.desktop.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -11,10 +12,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.CircleShape
 import dev.argosy.core.storage.StorageDir
 import java.io.File
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,6 +39,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,9 +49,12 @@ import dev.argosy.core.prefs.BoxArtStyle
 import dev.argosy.core.prefs.ThemeMode
 import dev.argosy.desktop.app.AppState
 import dev.argosy.desktop.app.Screen
+import dev.argosy.desktop.input.LocalFocusActions
 import dev.argosy.desktop.theme.GlassPanel
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
+import dev.argosy.desktop.theme.toColorOrNull
+import dev.argosy.desktop.theme.toHexString
 import dev.argosy.desktop.ui.focusItem
 import dev.argosy.desktop.ui.isFocused
 import dev.argosy.desktop.ui.rememberInteraction
@@ -236,12 +243,68 @@ private fun DisplaySection(app: AppState) {
                         FilterChip("Cover", settings.boxArtStyle == BoxArtStyle.COVER) { app.settings.update { it.copy(boxArtStyle = BoxArtStyle.COVER) } }
                         FilterChip("3D Box", settings.boxArtStyle == BoxArtStyle.BOX_3D) { app.settings.update { it.copy(boxArtStyle = BoxArtStyle.BOX_3D) } }
                     }
+                    HighlightColorRow(app, settings.highlightColor)
                     ToggleRow("CRT mode", settings.crtMode) { app.settings.update { it.copy(crtMode = !it.crtMode) } }
                     ToggleRow("UI sounds", settings.uiSoundsEnabled) { app.settings.update { it.copy(uiSoundsEnabled = !it.uiSoundsEnabled) } }
                 }
             }
         }
     }
+}
+
+/** Curated preset swatches; first entry mirrors the theme's default purple. */
+private val HighlightPresets = listOf(
+    Tokens.Primary,
+    Color(0xFF5B8DEF), // blue
+    Color(0xFF3EC6C0), // teal
+    Color(0xFF5BD98A), // green
+    Color(0xFFE0954F), // orange
+    Color(0xFFE85B7A), // rose
+    Color(0xFFD65BC4), // magenta
+    Color(0xFFE8C24B), // amber
+)
+
+@Composable
+private fun HighlightColorRow(app: AppState, highlightColor: String?) {
+    val colors = LocalArgosyColors.current
+    val selectedHex = (highlightColor?.toColorOrNull() ?: colors.primary).toHexString()
+    var hexInput by remember(highlightColor) { mutableStateOf(highlightColor ?: colors.primary.toHexString()) }
+    var hexError by remember(highlightColor) { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Highlight color", color = colors.onMuted, fontSize = Tokens.FontSm)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            HighlightPresets.forEach { preset ->
+                ColorSwatch(preset, selected = preset.toHexString() == selectedHex) {
+                    app.settings.update { it.copy(highlightColor = preset.toHexString()) }
+                }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(120.dp)) {
+                SmallTextField(hexInput, "#RRGGBB") { hexInput = it; hexError = false }
+            }
+            FilterChip("Apply", false) {
+                val parsed = hexInput.toColorOrNull()
+                if (parsed != null) app.settings.update { it.copy(highlightColor = parsed.toHexString()) } else hexError = true
+            }
+            FilterChip("Reset to default", false) { app.settings.update { it.copy(highlightColor = null) } }
+        }
+        if (hexError) Text("Enter a valid hex color, e.g. #8B74E8", color = Tokens.Danger, fontSize = Tokens.FontXs)
+    }
+}
+
+@Composable
+private fun ColorSwatch(color: Color, selected: Boolean, onClick: () -> Unit) {
+    val interaction = rememberInteraction()
+    val focused = interaction.isFocused()
+    Box(
+        Modifier.size(28.dp)
+            .clip(CircleShape)
+            .background(color)
+            .border(if (selected || focused) 2.dp else 0.dp, Color.White.copy(alpha = if (selected) 0.9f else 0.5f), CircleShape)
+            .focusItem(interaction, onConfirm = onClick),
+    )
 }
 
 @Composable
@@ -575,6 +638,7 @@ private fun AddEmulatorDialog(app: AppState, onDismiss: () -> Unit) {
 @Composable
 private fun SmallTextField(value: String, placeholder: String, onChange: (String) -> Unit) {
     val colors = LocalArgosyColors.current
+    val focusActions = LocalFocusActions.current
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard)).background(colors.surface).padding(horizontal = 12.dp, vertical = 10.dp)) {
         if (value.isEmpty()) Text(placeholder, color = colors.onFaint, fontSize = Tokens.FontSm)
         androidx.compose.foundation.text.BasicTextField(
@@ -583,7 +647,8 @@ private fun SmallTextField(value: String, placeholder: String, onChange: (String
             singleLine = true,
             textStyle = androidx.compose.ui.text.TextStyle(color = colors.onBase, fontSize = Tokens.FontMd),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(colors.primary),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth()
+                .onFocusChanged { fs -> focusActions.textInputFocused = fs.isFocused },
         )
     }
 }

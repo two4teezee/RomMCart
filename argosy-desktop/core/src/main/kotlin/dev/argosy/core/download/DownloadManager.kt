@@ -11,6 +11,7 @@ import dev.argosy.core.model.DownloadKind
 import dev.argosy.core.model.DownloadStatus
 import dev.argosy.core.model.Firmware
 import dev.argosy.core.model.Game
+import dev.argosy.core.model.GameFile
 import dev.argosy.core.prefs.SettingsStore
 import dev.argosy.core.util.sanitizeFileName
 import kotlinx.coroutines.CoroutineScope
@@ -106,6 +107,53 @@ class DownloadManager(
         )
         refresh()
         launchWorker(id)
+    }
+
+    /**
+     * True if the game has a manual, via either of RomM's two manual models: a single-file manual
+     * on the ROM itself ([Game.manualUrl]), or a folder-based ROM's file tagged with a "manual" category.
+     */
+    fun hasManual(game: Game): Boolean =
+        game.manualUrl != null || manualGameFile(game.id) != null
+
+    private fun manualGameFile(gameId: Long): GameFile? =
+        gameFileDao.getByGame(gameId).firstOrNull { it.category?.contains("manual", ignoreCase = true) == true }
+
+    private fun resolveManualDestDir(game: Game): File {
+        val platform = platformDao.getById(game.platformId)
+        val base = platform?.customRomPath ?: settings.current.effectiveRomsDir
+        val destDir = File(File(base, game.platformSlug), sanitizeFileName(game.title))
+        destDir.mkdirs()
+        return destDir
+    }
+
+    /**
+     * Fetches the game's manual directly (not via the queue — these are typically small,
+     * so there's no progress UI). Returns the local file, downloading it first if needed.
+     * Deliberately bypasses [runDownload]/[postProcess]: those branch on [DownloadKind] in ways
+     * tuned for the game's primary ROM/discs, and reusing them here risks clobbering the game's
+     * own local path.
+     */
+    suspend fun fetchManual(game: Game): Result<File> {
+        val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+
+        game.manualUrl?.let { manualUrl ->
+            val destDir = resolveManualDestDir(game)
+            val ext = manualUrl.substringAfterLast('.', "pdf").substringBefore('?').take(5)
+            val dest = File(destDir, sanitizeFileName("${game.title}-manual.$ext"))
+            if (dest.exists()) return Result.success(dest)
+            return runCatching { api.downloadAsset(manualUrl, dest); dest }
+        }
+
+        val file = manualGameFile(game.id) ?: return Result.failure(IllegalStateException("No manual found"))
+        file.localPath?.let { existing -> if (File(existing).exists()) return Result.success(File(existing)) }
+        val destDir = resolveManualDestDir(game)
+        val dest = File(destDir, sanitizeFileName(file.fileName))
+        return runCatching {
+            api.downloadRomFileContent(file.rommFileId, file.fileName, dest, 0L) { _, _ -> }
+            gameFileDao.setLocalPath(file.id, dest.absolutePath)
+            dest
+        }
     }
 
     fun cancel(id: Long) {

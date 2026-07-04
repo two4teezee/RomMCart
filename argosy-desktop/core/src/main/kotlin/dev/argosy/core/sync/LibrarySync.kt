@@ -257,6 +257,19 @@ class LibrarySync(
         }
     }
 
+    /**
+     * Unlike `path_cover_*`, RomM's `path_manual` is a bare filesystem-relative path (e.g.
+     * "roms/243/5195/manual/5195.pdf") rather than a web-ready one — it's missing the
+     * "assets/romm/resources/" prefix that cover paths already include. Add it back so
+     * [dev.argosy.core.api.RomMApi.downloadAsset] resolves to the real file instead of the SPA's
+     * catch-all route (which 200s with an HTML page for any unrecognized path).
+     */
+    private fun manualAssetPath(pathManual: String?): String? {
+        if (pathManual.isNullOrBlank()) return null
+        val trimmed = pathManual.removePrefix("/")
+        return if (trimmed.startsWith("assets/romm/resources/")) trimmed else "assets/romm/resources/$trimmed"
+    }
+
     private fun upsertRom(rom: RomMRom, localPlatformId: Long) {
         val existing = gameDao.getByRommId(rom.id)
         val title = rom.displayTitle
@@ -293,6 +306,7 @@ class LibrarySync(
             backgroundPath = existing?.backgroundPath,
             gradientColors = existing?.gradientColors,
             screenshotUrls = (rom.pathScreenshots + rom.urlScreenshots).distinct().joinOr(),
+            manualUrl = if (rom.hasManual) manualAssetPath(rom.pathManual) ?: rom.urlManual else null,
             userRating = rom.romUser?.rating ?: 0,
             userDifficulty = rom.romUser?.difficulty ?: 0,
             completion = rom.romUser?.completion ?: 0,

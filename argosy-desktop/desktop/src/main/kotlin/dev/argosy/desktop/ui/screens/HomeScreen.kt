@@ -126,7 +126,7 @@ private fun EmptyLibraryCta(app: AppState) {
         val focused = interaction.isFocused()
         Row(
             Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
-                .background(if (focused) Tokens.PrimaryHover else colors.primary)
+                .background(if (focused) colors.primaryHover else colors.primary)
                 .focusItem(interaction, onConfirm = { app.syncLibrary() })
                 .padding(horizontal = 20.dp, vertical = 10.dp),
         ) {

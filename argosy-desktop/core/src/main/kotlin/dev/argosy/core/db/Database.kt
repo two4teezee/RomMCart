@@ -127,6 +127,7 @@ private val SCHEMA = listOf(
         backgroundPath TEXT,
         gradientColors TEXT,
         screenshotUrls TEXT,
+        manualUrl TEXT,
         userRating INTEGER NOT NULL DEFAULT 0,
         userDifficulty INTEGER NOT NULL DEFAULT 0,
         completion INTEGER NOT NULL DEFAULT 0,
@@ -293,4 +294,5 @@ private val SCHEMA = listOf(
 private val MIGRATIONS = listOf(
     "ALTER TABLE emulators ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE games ADD COLUMN collections TEXT",
+    "ALTER TABLE games ADD COLUMN manualUrl TEXT",
 )

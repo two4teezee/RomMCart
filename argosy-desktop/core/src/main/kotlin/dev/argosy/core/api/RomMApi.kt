@@ -194,6 +194,31 @@ class RomMApi(
         if (!response.status.isSuccess()) throw RomMApiException(response.status.value, response.bodyAsText().take(300))
     }
 
+    // -- Notes -----------------------------------------------------------------
+
+    /** All notes visible for this ROM (the caller's own, plus other users' public ones). */
+    suspend fun getRomNotes(romId: Long): List<RomMNote> =
+        client.get(url("api/roms/$romId/notes")) { auth() }.parse()
+
+    suspend fun createRomNote(romId: Long, note: RomNoteRequest): RomMNote =
+        client.post(url("api/roms/$romId/notes")) {
+            auth()
+            contentType(ContentType.Application.Json)
+            setBody(note)
+        }.parse()
+
+    suspend fun updateRomNote(romId: Long, noteId: Long, note: RomNoteRequest): RomMNote =
+        client.put(url("api/roms/$romId/notes/$noteId")) {
+            auth()
+            contentType(ContentType.Application.Json)
+            setBody(note)
+        }.parse()
+
+    suspend fun deleteRomNote(romId: Long, noteId: Long) {
+        val response = client.delete(url("api/roms/$romId/notes/$noteId")) { auth() }
+        if (!response.status.isSuccess()) throw RomMApiException(response.status.value, response.bodyAsText().take(300))
+    }
+
     /**
      * Streams a ROM's primary content to [target] with Range-based resume.
      * [onProgress] receives (bytesDownloaded, totalBytes or -1).

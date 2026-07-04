@@ -25,6 +25,7 @@ import dev.argosy.desktop.input.LocalInputDispatcher
 import dev.argosy.desktop.input.LocalModality
 import dev.argosy.desktop.input.ModalityTracker
 import dev.argosy.desktop.theme.ArgosyTheme
+import dev.argosy.desktop.theme.toColorOrNull
 import dev.argosy.desktop.ui.RootShell
 import dev.argosy.desktop.util.SingleInstance
 import kotlinx.coroutines.CoroutineScope
@@ -79,7 +80,7 @@ fun main() = application {
             LocalModality provides modality,
             LocalInputDispatcher provides dispatcher,
         ) {
-            ArgosyTheme(themeMode = settings.theme) {
+            ArgosyTheme(themeMode = settings.theme, highlightColor = settings.highlightColor?.toColorOrNull()) {
                 RootShell(appState)
             }
         }

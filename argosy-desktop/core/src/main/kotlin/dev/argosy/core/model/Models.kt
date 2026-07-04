@@ -51,6 +51,8 @@ data class Game(
     val backgroundPath: String? = null,
     val gradientColors: String? = null,
     val screenshotUrls: String? = null,
+    /** Path or URL to a single-file manual (RomM's `path_manual`/`url_manual`), null if none. */
+    val manualUrl: String? = null,
     // User state
     val userRating: Int = 0,
     val userDifficulty: Int = 0,

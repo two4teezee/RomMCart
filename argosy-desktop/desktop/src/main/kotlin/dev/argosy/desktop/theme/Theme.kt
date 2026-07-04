@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import dev.argosy.core.prefs.ThemeMode
@@ -26,9 +27,33 @@ data class ArgosyColors(
     val onFaint: Color,
     val scrim: Color,
     val primary: Color,
+    /** Lightened variant of [primary], for hover/focus states that previously used a fixed color. */
+    val primaryHover: Color,
     val accent: Color,
     val favorite: Color,
 )
+
+/** Renders as "#RRGGBB", dropping alpha (the highlight color picker is opaque-only). */
+fun Color.toHexString(): String {
+    val r = (red * 255).toInt().coerceIn(0, 255)
+    val g = (green * 255).toInt().coerceIn(0, 255)
+    val b = (blue * 255).toInt().coerceIn(0, 255)
+    return "#%02X%02X%02X".format(r, g, b)
+}
+
+/** Parses a "#RRGGBB" or "RRGGBB" string; returns null for anything else (including empty/invalid input). */
+fun String.toColorOrNull(): Color? {
+    val hex = trim().removePrefix("#")
+    if (hex.length != 6 || hex.any { it !in "0123456789abcdefABCDEF" }) return null
+    val value = hex.toLong(16)
+    return Color(
+        red = ((value shr 16) and 0xFF).toInt(),
+        green = ((value shr 8) and 0xFF).toInt(),
+        blue = (value and 0xFF).toInt(),
+    )
+}
+
+private fun hoverOf(primary: Color): Color = lerp(primary, Color.White, 0.18f)
 
 val LocalArgosyColors = staticCompositionLocalOf {
     ArgosyColors(
@@ -43,42 +68,51 @@ val LocalArgosyColors = staticCompositionLocalOf {
         onFaint = Tokens.Dark.OnFaint,
         scrim = Tokens.Dark.Scrim,
         primary = Tokens.Primary,
+        primaryHover = Tokens.PrimaryHover,
         accent = Tokens.Accent,
         favorite = Tokens.Favorite,
     )
 }
 
-private fun darkColors() = ArgosyColors(
-    dark = true,
-    base = Tokens.Dark.Base,
-    surface = Tokens.Dark.Surface,
-    surfaceStrong = Tokens.Dark.SurfaceStrong,
-    panel = Tokens.Dark.Panel,
-    panelBorder = Tokens.Dark.PanelBorder,
-    onBase = Tokens.Dark.OnBase,
-    onMuted = Tokens.Dark.OnMuted,
-    onFaint = Tokens.Dark.OnFaint,
-    scrim = Tokens.Dark.Scrim,
-    primary = Tokens.Primary,
-    accent = Tokens.Accent,
-    favorite = Tokens.Favorite,
-)
+private fun darkColors(highlight: Color?): ArgosyColors {
+    val primary = highlight ?: Tokens.Primary
+    return ArgosyColors(
+        dark = true,
+        base = Tokens.Dark.Base,
+        surface = Tokens.Dark.Surface,
+        surfaceStrong = Tokens.Dark.SurfaceStrong,
+        panel = Tokens.Dark.Panel,
+        panelBorder = Tokens.Dark.PanelBorder,
+        onBase = Tokens.Dark.OnBase,
+        onMuted = Tokens.Dark.OnMuted,
+        onFaint = Tokens.Dark.OnFaint,
+        scrim = Tokens.Dark.Scrim,
+        primary = primary,
+        primaryHover = if (highlight != null) hoverOf(primary) else Tokens.PrimaryHover,
+        accent = Tokens.Accent,
+        favorite = Tokens.Favorite,
+    )
+}
 
-private fun lightColors() = ArgosyColors(
-    dark = false,
-    base = Tokens.Light.Base,
-    surface = Tokens.Light.Surface,
-    surfaceStrong = Tokens.Light.SurfaceStrong,
-    panel = Tokens.Light.Panel,
-    panelBorder = Tokens.Light.PanelBorder,
-    onBase = Tokens.Light.OnBase,
-    onMuted = Tokens.Light.OnMuted,
-    onFaint = Tokens.Light.OnFaint,
-    scrim = Tokens.Light.Scrim,
-    primary = Tokens.Light.PrimaryDeep,
-    accent = Tokens.Accent,
-    favorite = Tokens.Favorite,
-)
+private fun lightColors(highlight: Color?): ArgosyColors {
+    val primary = highlight ?: Tokens.Light.PrimaryDeep
+    return ArgosyColors(
+        dark = false,
+        base = Tokens.Light.Base,
+        surface = Tokens.Light.Surface,
+        surfaceStrong = Tokens.Light.SurfaceStrong,
+        panel = Tokens.Light.Panel,
+        panelBorder = Tokens.Light.PanelBorder,
+        onBase = Tokens.Light.OnBase,
+        onMuted = Tokens.Light.OnMuted,
+        onFaint = Tokens.Light.OnFaint,
+        scrim = Tokens.Light.Scrim,
+        primary = primary,
+        primaryHover = hoverOf(primary),
+        accent = Tokens.Accent,
+        favorite = Tokens.Favorite,
+    )
+}
 
 private fun argosyTypography(onBase: Color, onMuted: Color) = Typography(
     displayLarge = TextStyle(fontSize = Tokens.Font4xl, fontWeight = FontWeight.Bold, color = onBase),
@@ -91,13 +125,13 @@ private fun argosyTypography(onBase: Color, onMuted: Color) = Typography(
 )
 
 @Composable
-fun ArgosyTheme(themeMode: ThemeMode, content: @Composable () -> Unit) {
+fun ArgosyTheme(themeMode: ThemeMode, highlightColor: Color? = null, content: @Composable () -> Unit) {
     val dark = when (themeMode) {
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
-    val colors = if (dark) darkColors() else lightColors()
+    val colors = if (dark) darkColors(highlightColor) else lightColors(highlightColor)
 
     val scheme = if (dark) {
         darkColorScheme(

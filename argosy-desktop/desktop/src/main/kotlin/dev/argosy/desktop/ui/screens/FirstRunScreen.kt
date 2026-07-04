@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
@@ -282,6 +283,7 @@ private fun DeviceAuthPanel(ch: DeviceAuthChallenge) {
 @Composable
 private fun LabeledField(label: String, value: String, placeholder: String, isPassword: Boolean = false, onChange: (String) -> Unit) {
     val colors = LocalArgosyColors.current
+    val focusActions = dev.argosy.desktop.input.LocalFocusActions.current
     Column {
         Text(label, color = colors.onMuted, fontSize = Tokens.FontXs, modifier = Modifier.padding(bottom = 4.dp))
         Box(
@@ -295,7 +297,8 @@ private fun LabeledField(label: String, value: String, placeholder: String, isPa
                 visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                 textStyle = TextStyle(color = colors.onBase, fontSize = Tokens.FontMd),
                 cursorBrush = SolidColor(colors.primary),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth()
+                    .onFocusChanged { fs -> focusActions.textInputFocused = fs.isFocused },
             )
         }
     }
@@ -308,7 +311,7 @@ private fun PrimaryButton(label: String, onClick: () -> Unit) {
     val focused = interaction.isFocused()
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusPill))
-            .background(if (focused) Tokens.PrimaryHover else colors.primary)
+            .background(if (focused) colors.primaryHover else colors.primary)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 12.dp),
         contentAlignment = Alignment.Center,

@@ -59,7 +59,7 @@ private fun DownloadRow(item: DownloadItem) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(item.title, color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(statusLabel(item), color = statusColor(item), fontSize = Tokens.FontSm)
+                Text(statusLabel(item), color = statusColor(item, colors), fontSize = Tokens.FontSm)
             }
             Text("${item.platformSlug} • ${item.fileName}", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
             if (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.EXTRACTING) {
@@ -92,11 +92,11 @@ private fun statusLabel(item: DownloadItem) = when (item.status) {
     DownloadStatus.WAITING_FOR_STORAGE -> "Low space"
 }
 
-private fun statusColor(item: DownloadItem) = when (item.status) {
+private fun statusColor(item: DownloadItem, colors: dev.argosy.desktop.theme.ArgosyColors) = when (item.status) {
     DownloadStatus.COMPLETED -> Tokens.Success
     DownloadStatus.FAILED -> Tokens.Danger
     DownloadStatus.WAITING_FOR_STORAGE -> Tokens.Warning
-    else -> Tokens.Primary
+    else -> colors.primary
 }
 
 private fun formatBytes(bytes: Long): String {

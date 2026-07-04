@@ -97,7 +97,7 @@ fun BoxArtTile(
         label = "focusScale",
     )
     val borderColor by animateColorAsState(
-        targetValue = if (focused) Tokens.Primary else Color.Transparent,
+        targetValue = if (focused) colors.primary else Color.Transparent,
         label = "focusBorder",
     )
     Box(

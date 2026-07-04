@@ -1,6 +1,7 @@
 package dev.argosy.desktop.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -35,14 +40,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.argosy.core.model.Achievement
 import dev.argosy.core.model.Game
 import dev.argosy.desktop.app.AppState
 import kotlinx.coroutines.launch
+import dev.argosy.desktop.input.LocalFocusActions
 import dev.argosy.desktop.theme.ArtBackdrop
 import dev.argosy.desktop.theme.BoxArtTile
 import dev.argosy.desktop.theme.GlassPanel
@@ -53,7 +62,7 @@ import dev.argosy.desktop.ui.focusItem
 import dev.argosy.desktop.ui.isFocused
 import dev.argosy.desktop.ui.rememberInteraction
 
-private enum class DetailTab { OVERVIEW, ACHIEVEMENTS, SAVES }
+private enum class DetailTab { OVERVIEW, ACHIEVEMENTS, SAVES, PERSONAL }
 
 @Composable
 fun GameDetailScreen(app: AppState, gameId: Long) {
@@ -93,12 +102,14 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
                     TabButton("Overview", tab == DetailTab.OVERVIEW) { tab = DetailTab.OVERVIEW }
                     if (game.raId != null) TabButton("Achievements", tab == DetailTab.ACHIEVEMENTS) { tab = DetailTab.ACHIEVEMENTS }
                     TabButton("Saves", tab == DetailTab.SAVES) { tab = DetailTab.SAVES }
+                    TabButton("Personal", tab == DetailTab.PERSONAL) { tab = DetailTab.PERSONAL }
                 }
                 Spacer(Modifier.height(12.dp))
                 when (tab) {
                     DetailTab.OVERVIEW -> OverviewTab(app, game)
                     DetailTab.ACHIEVEMENTS -> AchievementsTab(achievements)
                     DetailTab.SAVES -> SavesTab(app, game)
+                    DetailTab.PERSONAL -> PersonalTab(app, game)
                 }
             }
         }
@@ -119,9 +130,10 @@ private fun MetaLine(game: Game) {
 
 @Composable
 private fun ActionButtons(app: AppState, game: Game) {
+    val hasManual = remember(game.id) { app.hasManual(game) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (game.isDownloaded) {
-            PrimaryAction("Play", Icons.Filled.PlayArrow) { app.launch(game) }
+            PrimaryAction("Play", Icons.Filled.PlayArrow, color = Tokens.Success) { app.launch(game) }
         } else {
             PrimaryAction("Download", Icons.Filled.Download) { app.download(game) }
         }
@@ -132,19 +144,24 @@ private fun ActionButtons(app: AppState, game: Game) {
             ) { app.toggleFavorite(game) }
             SecondaryAction("Hide", Icons.Filled.VisibilityOff) { app.toggleHidden(game) }
         }
+        if (hasManual) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryAction("Manual", Icons.Filled.Description) { app.openManual(game) }
+            }
+        }
         RatingStars(game) { app.setUserRating(game, it) }
     }
 }
 
 @Composable
-private fun PrimaryAction(label: String, icon: ImageVector, onClick: () -> Unit) {
+private fun PrimaryAction(label: String, icon: ImageVector, color: Color? = null, onClick: () -> Unit) {
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(Tokens.RadiusPill))
-            .background(if (focused) Tokens.OverlayEmphasis else colors.primary)
+            .background(if (focused) Tokens.OverlayEmphasis else color ?: colors.primary)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -393,6 +410,184 @@ private fun SavesTab(app: AppState, game: Game) {
                 adapter = androidx.compose.foundation.rememberScrollbarAdapter(listState),
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
             )
+        }
+    }
+}
+
+@Composable
+private fun PersonalTab(app: AppState, game: Game) {
+    val colors = LocalArgosyColors.current
+
+    if (game.rommId == null) {
+        Text("Notes require this game to be synced from a RomM server.", color = colors.onMuted)
+        return
+    }
+
+    var notes by remember(game.id) { mutableStateOf<List<dev.argosy.core.api.RomMNote>?>(null) }
+    var error by remember(game.id) { mutableStateOf<String?>(null) }
+    var reloadKey by remember(game.id) { mutableStateOf(0) }
+    var editing by remember(game.id) { mutableStateOf<dev.argosy.core.api.RomMNote?>(null) }
+    var creating by remember(game.id) { mutableStateOf(false) }
+
+    LaunchedEffect(game.id, reloadKey) {
+        app.loadNotes(game)
+            .onSuccess { notes = it; error = null }
+            .onFailure { error = it.message ?: "Failed to load notes" }
+    }
+
+    val userId = app.currentUserId()
+    val allNotes = notes
+    val mine = allNotes?.filter { it.userId == userId } ?: emptyList()
+    val othersPublic = allNotes?.filter { it.userId != userId && it.isPublic } ?: emptyList()
+
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
+            Text("Notes", color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            FilterChip("Add note", false) { creating = true }
+        }
+
+        error?.let { Text(it, color = Tokens.Danger, fontSize = Tokens.FontSm, modifier = Modifier.padding(bottom = 8.dp)) }
+
+        if (allNotes == null) {
+            Text("Loading notes...", color = colors.onMuted)
+        } else {
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (mine.isEmpty() && othersPublic.isEmpty()) {
+                        item { Text("No notes yet.", color = colors.onFaint, fontSize = Tokens.FontSm) }
+                    }
+                    if (mine.isNotEmpty()) {
+                        item { Text("My notes", color = colors.onMuted, fontSize = Tokens.FontXs, modifier = Modifier.padding(bottom = 4.dp)) }
+                        items(mine, key = { "mine-${it.id}" }) { note ->
+                            NoteRow(
+                                note,
+                                editable = true,
+                                onEdit = { editing = note },
+                                onDelete = {
+                                    app.scope.launch {
+                                        app.deleteNote(game, note.id)
+                                            .onSuccess { reloadKey++ }
+                                            .onFailure { app.showToast("Delete failed: ${it.message}") }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                    if (othersPublic.isNotEmpty()) {
+                        item {
+                            Text(
+                                "Public notes from others",
+                                color = colors.onMuted,
+                                fontSize = Tokens.FontXs,
+                                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                            )
+                        }
+                        items(othersPublic, key = { "pub-${it.id}" }) { note ->
+                            NoteRow(note, editable = false, onEdit = {}, onDelete = {})
+                        }
+                    }
+                }
+                androidx.compose.foundation.VerticalScrollbar(
+                    adapter = androidx.compose.foundation.rememberScrollbarAdapter(listState),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                )
+            }
+        }
+    }
+
+    if (creating || editing != null) {
+        NoteEditorDialog(
+            initial = editing,
+            onDismiss = { creating = false; editing = null },
+            onSave = { title, content, isPublic ->
+                app.scope.launch {
+                    val current = editing
+                    val result = if (current != null) app.updateNote(game, current.id, title, content, isPublic, current.tags)
+                    else app.createNote(game, title, content, isPublic)
+                    result
+                        .onSuccess { creating = false; editing = null; reloadKey++ }
+                        .onFailure { app.showToast("Save failed: ${it.message}") }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun NoteRow(note: dev.argosy.core.api.RomMNote, editable: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    GlassPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(note.title.ifBlank { "Untitled" }, color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                if (note.isPublic) Text("Public", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(end = 8.dp))
+                if (!editable) note.username?.let { Text(it, color = colors.onFaint, fontSize = Tokens.FontXs) }
+            }
+            if (note.content.isNotBlank()) {
+                Text(note.content, color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 4.dp))
+            }
+            if (editable) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
+                    FilterChip("Edit", false, onEdit)
+                    FilterChip("Delete", false, onDelete)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoteEditorDialog(initial: dev.argosy.core.api.RomMNote?, onDismiss: () -> Unit, onSave: (String, String, Boolean) -> Unit) {
+    val colors = LocalArgosyColors.current
+    val focusActions = LocalFocusActions.current
+    var title by remember { mutableStateOf(initial?.title ?: "") }
+    var content by remember { mutableStateOf(initial?.content ?: "") }
+    var isPublic by remember { mutableStateOf(initial?.isPublic ?: false) }
+
+    Box(Modifier.fillMaxSize().background(colors.scrim).clickable(onClick = onDismiss)) {
+        GlassPanel(Modifier.align(Alignment.Center).width(480.dp)) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(if (initial == null) "New note" else "Edit note", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold)
+
+                Text("Title", color = colors.onMuted, fontSize = Tokens.FontXs)
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard)).background(colors.surface).padding(horizontal = 12.dp, vertical = 10.dp)) {
+                    if (title.isEmpty()) Text("Note title", color = colors.onFaint, fontSize = Tokens.FontSm)
+                    BasicTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = colors.onBase, fontSize = Tokens.FontMd),
+                        cursorBrush = SolidColor(colors.primary),
+                        modifier = Modifier.fillMaxWidth().onFocusChanged { fs -> focusActions.textInputFocused = fs.isFocused },
+                    )
+                }
+
+                Text("Content", color = colors.onMuted, fontSize = Tokens.FontXs)
+                Box(
+                    Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(Tokens.RadiusCard)).background(colors.surface).padding(12.dp),
+                ) {
+                    if (content.isEmpty()) Text("Write your note...", color = colors.onFaint, fontSize = Tokens.FontSm)
+                    BasicTextField(
+                        value = content,
+                        onValueChange = { content = it },
+                        textStyle = TextStyle(color = colors.onBase, fontSize = Tokens.FontMd),
+                        cursorBrush = SolidColor(colors.primary),
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                            .onFocusChanged { fs -> focusActions.textInputFocused = fs.isFocused },
+                    )
+                }
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Public", color = colors.onBase, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(checked = isPublic, onCheckedChange = { isPublic = it })
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                    FilterChip("Save", false) { if (title.isNotBlank()) onSave(title, content, isPublic) }
+                    FilterChip("Cancel", false, onDismiss)
+                }
+            }
         }
     }
 }

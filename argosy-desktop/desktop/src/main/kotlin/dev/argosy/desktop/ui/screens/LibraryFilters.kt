@@ -1,0 +1,217 @@
+package dev.argosy.desktop.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import dev.argosy.core.model.Game
+import dev.argosy.core.util.TextUtils
+import dev.argosy.desktop.input.LocalFocusActions
+import dev.argosy.desktop.theme.GlassPanel
+import dev.argosy.desktop.theme.LocalArgosyColors
+import dev.argosy.desktop.theme.Tokens
+
+/** How the library grid is ordered. */
+enum class LibrarySort(val label: String) { ALPHA("A-Z"), RECENT("Recent") }
+
+/**
+ * All active sort/filter selections for the Library screen. Values within a
+ * category are OR'd together (any match); categories are AND'd (all must match).
+ */
+data class LibraryFilterState(
+    val sort: LibrarySort = LibrarySort.ALPHA,
+    val favoritesOnly: Boolean = false,
+    val searchTerm: String = "",
+    val platformIds: Set<Long> = emptySet(),
+    val genres: Set<String> = emptySet(),
+    val franchises: Set<String> = emptySet(),
+    val companies: Set<String> = emptySet(),
+    val gameModes: Set<String> = emptySet(),
+    val regions: Set<String> = emptySet(),
+    val languages: Set<String> = emptySet(),
+) {
+    /** Number of category facets with at least one selection (favoritesOnly has its own chip, not counted here). */
+    val activeFacetCount: Int
+        get() = listOf(platformIds, genres, franchises, companies, gameModes, regions, languages).count { it.isNotEmpty() }
+
+    fun clearFacets(): LibraryFilterState = copy(
+        platformIds = emptySet(),
+        genres = emptySet(),
+        franchises = emptySet(),
+        companies = emptySet(),
+        gameModes = emptySet(),
+        regions = emptySet(),
+        languages = emptySet(),
+    )
+}
+
+/** Applies [filters] to this list, then sorts. Category filters AND together; values within a category OR together. */
+fun List<Game>.applyLibraryFilters(filters: LibraryFilterState): List<Game> {
+    var list = this
+    if (filters.searchTerm.isNotBlank()) {
+        val needle = TextUtils.normalizeSearch(filters.searchTerm)
+        list = list.filter { it.searchTitle.contains(needle) }
+    }
+    if (filters.favoritesOnly) list = list.filter { it.isFavorite }
+    if (filters.platformIds.isNotEmpty()) list = list.filter { it.platformId in filters.platformIds }
+    if (filters.genres.isNotEmpty()) list = list.filter { g -> g.genreList.any { it in filters.genres } }
+    if (filters.franchises.isNotEmpty()) list = list.filter { g -> g.franchiseList.any { it in filters.franchises } }
+    if (filters.companies.isNotEmpty()) list = list.filter { g -> g.companyList.any { it in filters.companies } }
+    if (filters.gameModes.isNotEmpty()) list = list.filter { g -> g.gameModeList.any { it in filters.gameModes } }
+    if (filters.regions.isNotEmpty()) list = list.filter { g -> g.regionList.any { it in filters.regions } }
+    if (filters.languages.isNotEmpty()) list = list.filter { g -> g.languageList.any { it in filters.languages } }
+    return when (filters.sort) {
+        LibrarySort.ALPHA -> list.sortedBy { it.sortTitle }
+        LibrarySort.RECENT -> list.sortedByDescending { it.addedAt }
+    }
+}
+
+/**
+ * Distinct, sorted option values available for each filter category, derived from the
+ * platform-scoped but otherwise unfiltered game list so choices don't disappear as filters narrow results.
+ */
+class LibraryFilterOptions(games: List<Game>, showPlatform: Boolean, platformName: (Long) -> String) {
+    val platforms: List<Pair<Long, String>> = if (!showPlatform) emptyList() else
+        games.map { it.platformId }.distinct().map { it to platformName(it) }.sortedBy { it.second }
+    val genres = games.flatMap { it.genreList }.distinct().sorted()
+    val franchises = games.flatMap { it.franchiseList }.distinct().sorted()
+    val companies = games.flatMap { it.companyList }.distinct().sorted()
+    val gameModes = games.flatMap { it.gameModeList }.distinct().sorted()
+    val regions = games.flatMap { it.regionList }.distinct().sorted()
+    val languages = games.flatMap { it.languageList }.distinct().sorted()
+}
+
+/** Inline search box for the Library screen's filter bar. */
+@Composable
+fun LibrarySearchField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
+    val colors = LocalArgosyColors.current
+    val focusActions = LocalFocusActions.current
+    Box(
+        modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        if (value.isEmpty()) Text("Search library...", color = colors.onFaint, fontSize = Tokens.FontSm)
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = TextStyle(color = colors.onBase, fontSize = Tokens.FontSm),
+            cursorBrush = SolidColor(colors.primary),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { focusActions.textInputFocused = it.isFocused },
+        )
+    }
+}
+
+/** Centered popup with a checkbox multi-select dropdown per filter category. */
+@Composable
+fun LibraryFilterPopup(
+    options: LibraryFilterOptions,
+    filters: LibraryFilterState,
+    onChange: (LibraryFilterState) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalArgosyColors.current
+    Box(Modifier.fillMaxSize().background(colors.scrim).clickable(onClick = onDismiss)) {
+        GlassPanel(Modifier.align(Alignment.Center).width(420.dp).heightIn(max = 560.dp)) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Filters", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    if (filters.activeFacetCount > 0) {
+                        FilterChip("Clear all", false) { onChange(filters.clearFacets()) }
+                    }
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (options.platforms.isNotEmpty()) {
+                        item {
+                            FilterCategoryDropdown("Platform", options.platforms, filters.platformIds) {
+                                onChange(filters.copy(platformIds = it))
+                            }
+                        }
+                    }
+                    item { FilterCategoryDropdown("Genre", options.genres.map { it to it }, filters.genres) { onChange(filters.copy(genres = it)) } }
+                    item { FilterCategoryDropdown("Franchise", options.franchises.map { it to it }, filters.franchises) { onChange(filters.copy(franchises = it)) } }
+                    item { FilterCategoryDropdown("Studio", options.companies.map { it to it }, filters.companies) { onChange(filters.copy(companies = it)) } }
+                    item { FilterCategoryDropdown("Game mode", options.gameModes.map { it to it }, filters.gameModes) { onChange(filters.copy(gameModes = it)) } }
+                    item { FilterCategoryDropdown("Region", options.regions.map { it to it }, filters.regions) { onChange(filters.copy(regions = it)) } }
+                    item { FilterCategoryDropdown("Language", options.languages.map { it to it }, filters.languages) { onChange(filters.copy(languages = it)) } }
+                }
+            }
+        }
+    }
+}
+
+/** A labelled row that opens a checkbox multi-select dropdown for one filter category. Renders nothing if there are no options. */
+@Composable
+private fun <T> FilterCategoryDropdown(
+    label: String,
+    options: List<Pair<T, String>>,
+    selected: Set<T>,
+    onChange: (Set<T>) -> Unit,
+) {
+    if (options.isEmpty()) return
+    val colors = LocalArgosyColors.current
+    var expanded by remember { mutableStateOf(false) }
+
+    val summary = when {
+        selected.isEmpty() -> "Any"
+        selected.size == 1 -> options.firstOrNull { it.first in selected }?.second ?: "1 selected"
+        else -> "${selected.size} selected"
+    }
+
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusSm))
+                .clickable { expanded = true }
+                .padding(vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, color = colors.onBase, modifier = Modifier.weight(1f))
+            Text(summary, color = if (selected.isEmpty()) colors.onFaint else colors.primary, fontSize = Tokens.FontSm)
+            Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = colors.onMuted, modifier = Modifier.padding(start = 4.dp))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { (key, optLabel) ->
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = key in selected, onCheckedChange = null)
+                            Text(optLabel, modifier = Modifier.padding(start = 4.dp))
+                        }
+                    },
+                    // Toggle without dismissing, so multiple values can be picked in one open.
+                    onClick = { onChange(if (key in selected) selected - key else selected + key) },
+                )
+            }
+        }
+    }
+}

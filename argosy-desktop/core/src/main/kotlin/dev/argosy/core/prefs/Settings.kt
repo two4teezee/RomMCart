@@ -31,6 +31,8 @@ data class AppSettings(
     val maxConcurrentDownloads: Int = 2,
     // Display
     val theme: ThemeMode = ThemeMode.DARK,
+    /** User-chosen accent/highlight color as a "#RRGGBB" hex string; null = theme default (purple). */
+    val highlightColor: String? = null,
     val boxArtStyle: BoxArtStyle = BoxArtStyle.COVER,
     val backgroundBlur: Float = 1f,
     val backgroundOpacity: Float = 0.5f,

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -41,38 +42,52 @@ fun LibraryScreen(app: AppState, platformId: Long?) {
     val platform = platformId?.let { app.platformById(it) }
     val title = platform?.displayName ?: "Library"
 
-    var sortAlpha by remember { mutableStateOf(true) }
-    var favoritesOnly by remember { mutableStateOf(false) }
+    // Keyed on platformId so entering/leaving a specific platform's view starts with a clean slate
+    // (otherwise a stale platform selection from the all-library view could zero out results here).
+    var filters by remember(platformId) { mutableStateOf(LibraryFilterState()) }
+    var showFilters by remember { mutableStateOf(false) }
 
-    val games = remember(library, platformId, favoritesOnly, sortAlpha) {
-        var list = if (platformId != null) app.gamesForPlatform(platformId) else library.allGames
-        if (favoritesOnly) list = list.filter { it.isFavorite }
-        list = if (sortAlpha) list.sortedBy { it.sortTitle } else list.sortedByDescending { it.addedAt }
-        list
+    val baseGames = remember(library, platformId) {
+        if (platformId != null) app.gamesForPlatform(platformId) else library.allGames
     }
+    val options = remember(baseGames, platformId) {
+        LibraryFilterOptions(baseGames, showPlatform = platformId == null) { id -> app.platformById(id)?.displayName ?: "Unknown" }
+    }
+    val games = remember(baseGames, filters) { baseGames.applyLibraryFilters(filters) }
 
-    Column(Modifier.fillMaxSize().background(colors.base)) {
-        Row(Modifier.fillMaxWidth().padding(Tokens.RowPad)) {
-            Text(title, color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 24.dp))
-            FilterChip("A-Z", sortAlpha) { sortAlpha = true }
-            FilterChip("Recent", !sortAlpha) { sortAlpha = false }
-            FilterChip("Favorites", favoritesOnly) { favoritesOnly = !favoritesOnly }
-            Box(Modifier.weight(1f))
-            Text("${games.size} games", color = colors.onMuted)
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().background(colors.base)) {
+            Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(title, color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 24.dp))
+                LibrarySearchField(filters.searchTerm, onValueChange = { filters = filters.copy(searchTerm = it) }, modifier = Modifier.width(220.dp).padding(end = 16.dp))
+                FilterChip("A-Z", filters.sort == LibrarySort.ALPHA) { filters = filters.copy(sort = LibrarySort.ALPHA) }
+                FilterChip("Recent", filters.sort == LibrarySort.RECENT) { filters = filters.copy(sort = LibrarySort.RECENT) }
+                FilterChip("Favorites", filters.favoritesOnly) { filters = filters.copy(favoritesOnly = !filters.favoritesOnly) }
+                FilterChip(
+                    if (filters.activeFacetCount > 0) "Filters (${filters.activeFacetCount})" else "Filters",
+                    filters.activeFacetCount > 0,
+                ) { showFilters = true }
+                Box(Modifier.weight(1f))
+                Text("${games.size} games", color = colors.onMuted)
+            }
+
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 150.dp),
+                modifier = Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp),
+                contentPadding = PaddingValues(bottom = 48.dp),
+            ) {
+                items(games, key = { it.id }) { game ->
+                    GameCard(
+                        game,
+                        onOpen = { app.navigate(Screen.GameDetail(game.id)) },
+                        onContext = { app.toggleFavorite(game) },
+                    )
+                }
+            }
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 150.dp),
-            modifier = Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp),
-            contentPadding = PaddingValues(bottom = 48.dp),
-        ) {
-            items(games, key = { it.id }) { game ->
-                GameCard(
-                    game,
-                    onOpen = { app.navigate(Screen.GameDetail(game.id)) },
-                    onContext = { app.toggleFavorite(game) },
-                )
-            }
+        if (showFilters) {
+            LibraryFilterPopup(options, filters, onChange = { filters = it }) { showFilters = false }
         }
     }
 }

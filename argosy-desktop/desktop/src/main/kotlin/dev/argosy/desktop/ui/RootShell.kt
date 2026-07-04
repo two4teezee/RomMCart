@@ -102,6 +102,9 @@ fun RootShell(app: AppState) {
                 .background(colors.base)
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    // Let a focused text field handle its own keys (typing, backspace, arrow-key
+                    // caret movement) instead of hijacking them as gamepad-style shortcuts.
+                    if (focusActions.textInputFocused) return@onPreviewKeyEvent false
                     modality.report(InputModality.KEYBOARD)
                     val mapped = when (e.key) {
                         Key.DirectionUp -> InputEvent.UP

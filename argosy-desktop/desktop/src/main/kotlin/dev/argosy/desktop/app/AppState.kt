@@ -17,6 +17,7 @@ import dev.argosy.core.emulator.GameLauncher
 import dev.argosy.core.emulator.LaunchResult
 import dev.argosy.core.emulator.PlaySessionTracker
 import dev.argosy.core.model.Collection
+import dev.argosy.core.model.DownloadStatus
 import dev.argosy.core.model.Emulator
 import dev.argosy.core.model.Game
 import dev.argosy.core.model.Platform
@@ -119,6 +120,16 @@ class AppState(
             saveSyncEngine.syncGame(game)
             reloadLibrary()
         }
+        // Refresh the library whenever a download finishes, so screens reading `game.isDownloaded`
+        // (e.g. the game detail Play/Download button) update live instead of needing a manual refresh.
+        scope.launch {
+            var completedIds = emptySet<Long>()
+            downloadQueue.collect { items ->
+                val nowCompleted = items.filter { it.status == DownloadStatus.COMPLETED }.mapTo(mutableSetOf()) { it.id }
+                if (!completedIds.containsAll(nowCompleted)) reloadLibrary()
+                completedIds = nowCompleted
+            }
+        }
     }
 
     // -- Boot ----------------------------------------------------------------
@@ -215,6 +226,57 @@ class AppState(
     fun toggleHidden(game: Game) {
         gameDao.setHidden(game.id, !game.isHidden)
         reloadLibrary()
+    }
+
+    /** Current server user's id, for distinguishing "my" notes from other users' public ones. */
+    fun currentUserId(): Long? = (connection.state.value as? ConnectionState.Connected)?.user?.id
+
+    /** All notes visible for this game (the caller's own, plus other users' public ones). Requires a live connection. */
+    suspend fun loadNotes(game: Game): Result<List<dev.argosy.core.api.RomMNote>> {
+        val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
+        val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+        return runCatching { withContext(Dispatchers.IO) { api.getRomNotes(rommId) } }
+    }
+
+    suspend fun createNote(game: Game, title: String, content: String, isPublic: Boolean): Result<dev.argosy.core.api.RomMNote> {
+        val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
+        val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+        return runCatching {
+            withContext(Dispatchers.IO) { api.createRomNote(rommId, dev.argosy.core.api.RomNoteRequest(title, content, isPublic)) }
+        }
+    }
+
+    /**
+     * [tags] should be the note's existing tags (unchanged) — this client has no tag-editing UI,
+     * so omitting them here would silently wipe out tags set via another RomM client.
+     */
+    suspend fun updateNote(game: Game, noteId: Long, title: String, content: String, isPublic: Boolean, tags: List<String>): Result<dev.argosy.core.api.RomMNote> {
+        val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
+        val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+        return runCatching {
+            withContext(Dispatchers.IO) { api.updateRomNote(rommId, noteId, dev.argosy.core.api.RomNoteRequest(title, content, isPublic, tags)) }
+        }
+    }
+
+    suspend fun deleteNote(game: Game, noteId: Long): Result<Unit> {
+        val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
+        val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+        return runCatching { withContext(Dispatchers.IO) { api.deleteRomNote(rommId, noteId) } }
+    }
+
+    /** Whether this game has a manual, for gating a "Manual" button in the UI. */
+    fun hasManual(game: Game): Boolean = downloadManager.hasManual(game)
+
+    /** Opens the game's manual, downloading it first if it isn't local yet. */
+    fun openManual(game: Game) {
+        scope.launch(Dispatchers.IO) {
+            downloadManager.fetchManual(game)
+                .onSuccess { f ->
+                    runCatching { java.awt.Desktop.getDesktop().open(f) }
+                        .onFailure { showToast("Couldn't open manual: ${it.message}") }
+                }
+                .onFailure { showToast("Couldn't download manual: ${it.message}") }
+        }
     }
 
     fun setUserRating(game: Game, rating: Int) {

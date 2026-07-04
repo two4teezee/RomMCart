@@ -12,6 +12,13 @@ class FocusActions {
     private var confirm: (() -> Unit)? = null
     private var context: (() -> Unit)? = null
 
+    /**
+     * True while a text field has keyboard focus. The root key handler checks this
+     * before mapping raw keys to gamepad-style shortcuts (e.g. G/F), so typing into
+     * a search or text field isn't hijacked by those global bindings.
+     */
+    var textInputFocused: Boolean = false
+
     fun setActions(onConfirm: (() -> Unit)?, onContext: (() -> Unit)?) {
         confirm = onConfirm
         context = onContext

@@ -194,6 +194,9 @@ data class RomMRom(
     @SerialName("path_cover_small") val pathCoverSmall: String? = null,
     @SerialName("path_cover_large") val pathCoverLarge: String? = null,
     @SerialName("url_cover") val urlCover: String? = null,
+    @SerialName("has_manual") val hasManual: Boolean = false,
+    @SerialName("path_manual") val pathManual: String? = null,
+    @SerialName("url_manual") val urlManual: String? = null,
     @SerialName("path_screenshots") val pathScreenshots: List<String> = emptyList(),
     @SerialName("url_screenshots") val urlScreenshots: List<String> = emptyList(),
     @SerialName("merged_screenshots") val mergedScreenshots: List<String> = emptyList(),
@@ -271,6 +274,29 @@ data class RomMRomUser(
     @SerialName("is_main_sibling") val isMainSibling: Boolean = false,
     @SerialName("last_played") val lastPlayed: String? = null,
     @SerialName("note_raw_markdown") val noteRawMarkdown: String? = null,
+)
+
+/** A single per-user note on a ROM (RomM's `rom_notes` table — a ROM can have many). */
+@Serializable
+data class RomMNote(
+    val id: Long,
+    @SerialName("rom_id") val romId: Long? = null,
+    @SerialName("user_id") val userId: Long? = null,
+    val title: String = "",
+    val content: String = "",
+    @SerialName("is_public") val isPublic: Boolean = false,
+    val tags: List<String> = emptyList(),
+    val username: String? = null,
+    @SerialName("user_avatar_path") val userAvatarPath: String? = null,
+    @SerialName("user_updated_at") val userUpdatedAt: String? = null,
+)
+
+@Serializable
+data class RomNoteRequest(
+    val title: String,
+    val content: String = "",
+    @SerialName("is_public") val isPublic: Boolean = false,
+    val tags: List<String> = emptyList(),
 )
 
 @Serializable

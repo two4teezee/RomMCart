@@ -149,6 +149,7 @@ class GameDao(private val db: Database) {
         backgroundPath = rs.getString("backgroundPath"),
         gradientColors = rs.getString("gradientColors"),
         screenshotUrls = rs.getString("screenshotUrls"),
+        manualUrl = rs.getString("manualUrl"),
         userRating = rs.getInt("userRating"),
         userDifficulty = rs.getInt("userDifficulty"),
         completion = rs.getInt("completion"),
@@ -225,10 +226,10 @@ class GameDao(private val db: Database) {
             INSERT INTO games(rommId, platformId, platformSlug, title, sortTitle, searchTitle, fileName, fsExtension,
                 localPath, m3uPath, isMultiDisc, fileSizeBytes, summary, releaseYear, genres, franchises, companies,
                 gameModes, regions, languages, players, rating, youtubeVideoId, igdbId, raId, coverPath, urlCover,
-                backgroundPath, gradientColors, screenshotUrls, userRating, userDifficulty, completion, status,
+                backgroundPath, gradientColors, screenshotUrls, manualUrl, userRating, userDifficulty, completion, status,
                 backlogged, nowPlaying, isFavorite, isHidden, playCount, playTimeMinutes, lastPlayed, addedAt,
                 achievementCount, earnedAchievementCount, achievementsFetchedAt, syncDirty, collections)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(rommId) DO UPDATE SET
                 platformId=excluded.platformId, platformSlug=excluded.platformSlug, title=excluded.title,
                 sortTitle=excluded.sortTitle, searchTitle=excluded.searchTitle, fileName=excluded.fileName,
@@ -238,7 +239,8 @@ class GameDao(private val db: Database) {
                 gameModes=excluded.gameModes, regions=excluded.regions, languages=excluded.languages,
                 players=excluded.players, rating=excluded.rating,
                 youtubeVideoId=excluded.youtubeVideoId, igdbId=excluded.igdbId, raId=excluded.raId,
-                urlCover=excluded.urlCover, screenshotUrls=excluded.screenshotUrls, userRating=excluded.userRating,
+                urlCover=excluded.urlCover, screenshotUrls=excluded.screenshotUrls, manualUrl=excluded.manualUrl,
+                userRating=excluded.userRating,
                 userDifficulty=excluded.userDifficulty, completion=excluded.completion, status=excluded.status,
                 backlogged=excluded.backlogged, nowPlaying=excluded.nowPlaying, isFavorite=excluded.isFavorite,
                 achievementCount=excluded.achievementCount, syncDirty=0
@@ -278,23 +280,24 @@ class GameDao(private val db: Database) {
         ps.setString(28, g.backgroundPath)
         ps.setString(29, g.gradientColors)
         ps.setString(30, g.screenshotUrls)
-        ps.setInt(31, g.userRating)
-        ps.setInt(32, g.userDifficulty)
-        ps.setInt(33, g.completion)
-        ps.setString(34, g.status)
-        ps.setInt(35, if (g.backlogged) 1 else 0)
-        ps.setInt(36, if (g.nowPlaying) 1 else 0)
-        ps.setInt(37, if (g.isFavorite) 1 else 0)
-        ps.setInt(38, if (g.isHidden) 1 else 0)
-        ps.setInt(39, g.playCount)
-        ps.setInt(40, g.playTimeMinutes)
-        ps.setObject(41, g.lastPlayed)
-        ps.setLong(42, g.addedAt)
-        ps.setInt(43, g.achievementCount)
-        ps.setInt(44, g.earnedAchievementCount)
-        ps.setObject(45, g.achievementsFetchedAt)
-        ps.setInt(46, if (g.syncDirty) 1 else 0)
-        ps.setString(47, g.collections)
+        ps.setString(31, g.manualUrl)
+        ps.setInt(32, g.userRating)
+        ps.setInt(33, g.userDifficulty)
+        ps.setInt(34, g.completion)
+        ps.setString(35, g.status)
+        ps.setInt(36, if (g.backlogged) 1 else 0)
+        ps.setInt(37, if (g.nowPlaying) 1 else 0)
+        ps.setInt(38, if (g.isFavorite) 1 else 0)
+        ps.setInt(39, if (g.isHidden) 1 else 0)
+        ps.setInt(40, g.playCount)
+        ps.setInt(41, g.playTimeMinutes)
+        ps.setObject(42, g.lastPlayed)
+        ps.setLong(43, g.addedAt)
+        ps.setInt(44, g.achievementCount)
+        ps.setInt(45, g.earnedAchievementCount)
+        ps.setObject(46, g.achievementsFetchedAt)
+        ps.setInt(47, if (g.syncDirty) 1 else 0)
+        ps.setString(48, g.collections)
     }
 
     fun setLocalPath(id: Long, path: String?, sizeBytes: Long?) = db.write { c ->
