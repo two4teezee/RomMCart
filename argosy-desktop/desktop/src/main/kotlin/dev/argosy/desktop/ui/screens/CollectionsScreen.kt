@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
@@ -28,6 +29,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,9 +63,11 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
     }
 
     val colors = LocalArgosyColors.current
-    var searchTerm by remember { mutableStateOf("") }
-    var sort by remember { mutableStateOf(CollectionSort.ALPHA) }
-    var showHiddenOnly by remember { mutableStateOf(false) }
+    // rememberSaveable (+ RootShell's SaveableStateHolder) keeps search/sort/scroll across navigation.
+    var searchTerm by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable(stateSaver = Saver<CollectionSort, String>(save = { it.name }, restore = { CollectionSort.valueOf(it) })) { mutableStateOf(CollectionSort.ALPHA) }
+    var showHiddenOnly by rememberSaveable { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
 
     val collections = remember(library.collections, searchTerm, sort, showHiddenOnly) {
         var list = library.collections.filter { it.isHidden == showHiddenOnly }
@@ -93,11 +98,12 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(220.dp),
+            state = gridState,
             modifier = Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp),
             contentPadding = PaddingValues(bottom = 48.dp),
         ) {
             items(collections, key = { "${it.type}-${it.id}" }) { col ->
-                CollectionTile(col, onOpen = { app.navigate(Screen.CollectionView(col.id)) }, onPin = { app.pinCollection(col, !col.isPinned) })
+                CollectionTile(col, onOpen = { app.openCollection(col.id) }, onPin = { app.pinCollection(col, !col.isPinned) })
             }
         }
     }
@@ -145,7 +151,7 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
                     items(games, key = { it.id }) { game ->
                         GameCard(
                             game,
-                            onOpen = { app.navigate(Screen.GameDetail(game.id)) },
+                            onOpen = { app.openGame(game.id) },
                             onContext = { app.toggleFavorite(game) },
                         )
                     }

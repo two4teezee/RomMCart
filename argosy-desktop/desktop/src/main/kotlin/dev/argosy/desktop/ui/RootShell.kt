@@ -1,19 +1,30 @@
 package dev.argosy.desktop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -126,17 +137,33 @@ fun RootShell(app: AppState) {
                 FirstRunScreen(app)
             } else {
                 Row(Modifier.fillMaxSize()) {
-                    NavRail(app, screen)
+                    NavRail(app)
                     Box(Modifier.weight(1f).fillMaxSize()) {
-                        ScreenContent(app, screen)
+                        // Preserve each destination's UI state (filters, sort, scroll position) across
+                        // navigation, so returning to Library/Collections lands exactly where you left.
+                        val stateHolder = rememberSaveableStateHolder()
+                        stateHolder.SaveableStateProvider(screenKey(screen)) {
+                            ScreenContent(app, screen)
+                        }
                     }
                 }
             }
 
-            // Connection banner
+            // Section back/forward arrows (top-right of Library/Collections).
+            val arrows by app.navArrows.collectAsState()
+            if (arrows.visible) {
+                SectionNavArrows(
+                    arrows,
+                    onBack = { app.sectionBack() },
+                    onForward = { app.sectionForward() },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 16.dp),
+                )
+            }
+
+            // Connection banner (nudged below the arrows so they don't overlap).
             val conn by app.connectionState.collectAsState()
             if (conn is ConnectionState.Disconnected || conn is ConnectionState.Failed) {
-                OfflineBadge(Modifier.align(Alignment.TopEnd).padding(16.dp))
+                OfflineBadge(Modifier.align(Alignment.TopEnd).padding(top = if (arrows.visible) 60.dp else 16.dp, end = 16.dp))
             }
 
             // Integrated sync/download progress bars (top of the content area); stacked so both can show at once.
@@ -160,12 +187,51 @@ fun RootShell(app: AppState) {
     }
 }
 
+@Composable
+private fun SectionNavArrows(
+    arrows: dev.argosy.desktop.app.NavArrows,
+    onBack: () -> Unit,
+    onForward: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalArgosyColors.current
+    Row(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(colors.surface)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ArrowButton(Icons.Filled.ChevronLeft, "Back", arrows.canBack, onBack)
+        ArrowButton(Icons.Filled.ChevronRight, "Forward", arrows.canForward, onForward)
+    }
+}
+
+@Composable
+private fun ArrowButton(icon: ImageVector, desc: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    Box(
+        Modifier.size(34.dp).clip(CircleShape).clickable(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = desc, tint = if (enabled) colors.onBase else colors.onFaint, modifier = Modifier.size(22.dp))
+    }
+}
+
 private fun cycleSection(app: AppState, delta: Int) {
     val sections = listOf(Screen.Home, Screen.Library, Screen.Collections, Screen.Downloads, Screen.Settings)
     val current = app.screen.value
     val idx = sections.indexOfFirst { it::class == current::class }.takeIf { it >= 0 } ?: 0
     val next = ((idx + delta) % sections.size + sections.size) % sections.size
     app.goTop(sections[next])
+}
+
+/** Stable per-destination key so each screen's saved UI state (filters/scroll) is kept separate. */
+private fun screenKey(s: Screen): String = when (s) {
+    is Screen.GameDetail -> "game:${s.gameId}"
+    is Screen.PlatformLibrary -> "platform:${s.platformId}"
+    is Screen.CollectionView -> "collection:${s.collectionId}"
+    else -> s::class.simpleName ?: "screen"
 }
 
 @Composable

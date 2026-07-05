@@ -77,6 +77,47 @@ data class LibraryFilterState(
     )
 }
 
+/**
+ * Saver so the full filter/sort state survives navigation (see the SaveableStateHolder in RootShell).
+ * Serializes to one string with control-char separators that can't appear in real facet values.
+ */
+val LibraryFilterStateSaver: androidx.compose.runtime.saveable.Saver<LibraryFilterState, String> =
+    androidx.compose.runtime.saveable.Saver(
+        save = { f ->
+            val item = Char(1).toString()
+            listOf(
+                f.sort.name,
+                f.favoritesOnly.toString(),
+                f.downloadedOnly.toString(),
+                f.searchTerm,
+                f.platformIds.joinToString(","),
+                f.genres.joinToString(item),
+                f.franchises.joinToString(item),
+                f.companies.joinToString(item),
+                f.gameModes.joinToString(item),
+                f.regions.joinToString(item),
+                f.languages.joinToString(item),
+            ).joinToString(Char(2).toString())
+        },
+        restore = { s ->
+            val p = s.split(Char(2))
+            fun strSet(i: Int) = p[i].split(Char(1)).filter { it.isNotEmpty() }.toSet()
+            LibraryFilterState(
+                sort = LibrarySort.valueOf(p[0]),
+                favoritesOnly = p[1].toBoolean(),
+                downloadedOnly = p[2].toBoolean(),
+                searchTerm = p[3],
+                platformIds = p[4].split(",").filter { it.isNotEmpty() }.map { it.toLong() }.toSet(),
+                genres = strSet(5),
+                franchises = strSet(6),
+                companies = strSet(7),
+                gameModes = strSet(8),
+                regions = strSet(9),
+                languages = strSet(10),
+            )
+        },
+    )
+
 /** Applies [filters] to this list, then sorts. Category filters AND together; values within a category OR together. */
 fun List<Game>.applyLibraryFilters(filters: LibraryFilterState): List<Game> {
     var list = this

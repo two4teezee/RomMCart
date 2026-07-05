@@ -23,6 +23,8 @@ import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,8 +40,11 @@ import dev.argosy.desktop.theme.Tokens
 private data class NavItem(val label: String, val icon: ImageVector, val screen: Screen)
 
 @Composable
-fun NavRail(app: AppState, current: Screen) {
+fun NavRail(app: AppState) {
     val colors = LocalArgosyColors.current
+    // Highlight follows the active tab (the tab a game/collection was opened under), not the raw
+    // screen — so a game opened from Home keeps Home lit, from a collection keeps Collections lit.
+    val activeTab by app.activeTab.collectAsState()
     val items = listOf(
         NavItem("Home", Icons.Filled.Home, Screen.Home),
         NavItem("Library", Icons.Filled.VideogameAsset, Screen.Library),
@@ -59,10 +64,10 @@ fun NavRail(app: AppState, current: Screen) {
     ) {
         Text("A", color = colors.primary, modifier = Modifier.padding(bottom = 12.dp))
         items.forEach { item ->
-            NavButton(item.label, item.icon, current::class == item.screen::class) { app.goTop(item.screen) }
+            NavButton(item.label, item.icon, activeTab == item.screen) { app.goTop(item.screen) }
         }
         Spacer(Modifier.weight(1f))
-        NavButton("Settings", Icons.Filled.Settings, current is Screen.Settings) { app.goTop(Screen.Settings) }
+        NavButton("Settings", Icons.Filled.Settings, activeTab == Screen.Settings) { app.goTop(Screen.Settings) }
     }
 }
 

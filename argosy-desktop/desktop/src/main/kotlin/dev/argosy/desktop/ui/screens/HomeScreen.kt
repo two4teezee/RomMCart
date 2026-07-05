@@ -61,12 +61,12 @@ fun HomeScreen(app: AppState) {
             if (library.browsablePlatforms.isEmpty()) {
                 item { EmptyLibraryCta(app) }
             }
-            item { CardRow("Continue Playing", library.continuePlaying) { app.navigate(Screen.GameDetail(it.id)) } }
-            item { CardRow("Recently Added", library.recentlyAdded) { app.navigate(Screen.GameDetail(it.id)) } }
+            item { CardRow("Continue Playing", library.continuePlaying) { app.openGame(it.id) } }
+            item { CardRow("Recently Added", library.recentlyAdded) { app.openGame(it.id) } }
             item { PlatformRow(app, library.browsablePlatforms) }
             items(library.pinnedCollections, key = { it.id }) { col ->
                 val games = app.collectionById(col.id)?.gameIds?.mapNotNull { app.gameById(it) } ?: emptyList()
-                CardRow(col.name, games) { app.navigate(Screen.GameDetail(it.id)) }
+                CardRow(col.name, games) { app.openGame(it.id) }
             }
         }
     }

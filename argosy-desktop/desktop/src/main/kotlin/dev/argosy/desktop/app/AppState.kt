@@ -51,6 +51,9 @@ sealed interface Screen {
     data class CollectionView(val collectionId: Long) : Screen
 }
 
+/** State for the back/forward arrows shown top-right. */
+data class NavArrows(val visible: Boolean = false, val canBack: Boolean = false, val canForward: Boolean = false)
+
 /** Snapshot of the library for the UI. */
 data class LibraryState(
     /** Full catalog of known platforms (for the sync picker / selection). */
@@ -95,7 +98,14 @@ class AppState(
     private val _screen = MutableStateFlow<Screen>(Screen.Home)
     val screen: StateFlow<Screen> = _screen.asStateFlow()
 
-    private val backStack = ArrayDeque<Screen>()
+    /** A history entry: the screen plus the top-level tab it was viewed under (for the nav highlight). */
+    private data class NavEntry(val screen: Screen, val tab: Screen)
+    private val backStack = ArrayDeque<NavEntry>()
+
+    /** The top-level tab currently being browsed; drilling into a game/collection keeps this tab. */
+    private var currentTab: Screen = Screen.Home
+    private val _activeTab = MutableStateFlow<Screen>(Screen.Home)
+    val activeTab: StateFlow<Screen> = _activeTab.asStateFlow()
 
     private val _library = MutableStateFlow(LibraryState())
     val library: StateFlow<LibraryState> = _library.asStateFlow()
@@ -153,22 +163,76 @@ class AppState(
 
     // -- Navigation ----------------------------------------------------------
 
-    fun navigate(target: Screen) {
-        if (_screen.value != target) {
-            backStack.addLast(_screen.value)
-            _screen.value = target
+    // Browser-style history: back returns to wherever you came from (a collection, Home, the
+    // Library grid, …) under the same tab, forward re-does. Arrows are driven by these stacks.
+    private val forwardStack = ArrayDeque<NavEntry>()
+    // Last screen visited under each browsable tab, so a nav-rail click restores where you left off.
+    private var lastLibraryScreen: Screen = Screen.Library
+    private var lastCollectionsScreen: Screen = Screen.Collections
+
+    private val _navArrows = MutableStateFlow(NavArrows())
+    val navArrows: StateFlow<NavArrows> = _navArrows.asStateFlow()
+
+    /** Applies a (screen, tab) pair as the current view and refreshes derived nav state. */
+    private fun setCurrent(screen: Screen, tab: Screen) {
+        _screen.value = screen
+        currentTab = tab
+        _activeTab.value = tab
+        when (tab) {
+            is Screen.Library -> lastLibraryScreen = screen
+            is Screen.Collections -> lastCollectionsScreen = screen
+            else -> {}
         }
+        _navArrows.value = NavArrows(
+            visible = backStack.isNotEmpty() || forwardStack.isNotEmpty(),
+            canBack = backStack.isNotEmpty(),
+            canForward = forwardStack.isNotEmpty(),
+        )
     }
+
+    /** Drill-in navigation within the current tab (open a game/collection/platform). */
+    fun navigate(target: Screen) {
+        if (_screen.value == target) return
+        backStack.addLast(NavEntry(_screen.value, currentTab))
+        forwardStack.clear()
+        setCurrent(target, currentTab)
+    }
+
+    fun openGame(gameId: Long) = navigate(Screen.GameDetail(gameId))
+    fun openCollection(collectionId: Long) = navigate(Screen.CollectionView(collectionId))
 
     fun back(): Boolean {
         val prev = backStack.removeLastOrNull() ?: return false
-        _screen.value = prev
+        forwardStack.addLast(NavEntry(_screen.value, currentTab))
+        setCurrent(prev.screen, prev.tab)
         return true
     }
 
+    fun forward(): Boolean {
+        val next = forwardStack.removeLastOrNull() ?: return false
+        backStack.addLast(NavEntry(_screen.value, currentTab))
+        setCurrent(next.screen, next.tab)
+        return true
+    }
+
+    // The top-right arrows are just browser back/forward.
+    fun sectionBack() { back() }
+    fun sectionForward() { forward() }
+
+    /**
+     * Nav-rail tab click. Switches the active tab; for Library/Collections, collapses to the landing
+     * grid if you're already on that tab, otherwise restores that tab's last-viewed screen.
+     */
     fun goTop(target: Screen) {
-        backStack.clear()
-        _screen.value = target
+        val destination = when (target) {
+            is Screen.Library -> if (currentTab is Screen.Library) Screen.Library else lastLibraryScreen
+            is Screen.Collections -> if (currentTab is Screen.Collections) Screen.Collections else lastCollectionsScreen
+            else -> target
+        }
+        if (_screen.value == destination && currentTab == target) return
+        backStack.addLast(NavEntry(_screen.value, currentTab))
+        forwardStack.clear()
+        setCurrent(destination, target)
     }
 
     // -- Library data --------------------------------------------------------

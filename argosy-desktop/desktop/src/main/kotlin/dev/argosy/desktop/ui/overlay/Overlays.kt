@@ -47,7 +47,7 @@ fun QuickMenu(app: AppState, onDismiss: () -> Unit) {
                 QuickItem("Search") { onDismiss(); app.navigate(Screen.Search) }
                 QuickItem("Random game") {
                     onDismiss()
-                    app.library.value.allGames.randomOrNull()?.let { app.navigate(Screen.GameDetail(it.id)) }
+                    app.library.value.allGames.randomOrNull()?.let { app.openGame(it.id) }
                 }
                 QuickItem("Continue playing") { onDismiss(); app.goTop(Screen.Home) }
                 QuickItem("Favorites") { onDismiss(); app.navigate(Screen.Library) }

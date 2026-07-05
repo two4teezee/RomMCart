@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -19,6 +20,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,11 +44,13 @@ fun LibraryScreen(app: AppState, platformId: Long?) {
     val platform = platformId?.let { app.platformById(it) }
     val title = platform?.displayName ?: "Library"
 
-    // Keyed on platformId so entering/leaving a specific platform's view starts with a clean slate
-    // (otherwise a stale platform selection from the all-library view could zero out results here).
-    var filters by remember(platformId) { mutableStateOf(LibraryFilterState()) }
-    var showFilters by remember { mutableStateOf(false) }
-    var showHiddenOnly by remember(platformId) { mutableStateOf(false) }
+    // rememberSaveable (+ the SaveableStateHolder in RootShell keyed per screen) preserves the
+    // filter/sort/scroll state across navigation, so returning from a game restores this exact view.
+    // Each platform screen and the all-library view get their own saved slot via the screen key.
+    var filters by rememberSaveable(stateSaver = LibraryFilterStateSaver) { mutableStateOf(LibraryFilterState()) }
+    var showFilters by rememberSaveable { mutableStateOf(false) }
+    var showHiddenOnly by rememberSaveable { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
 
     val baseGames = remember(library, platformId, showHiddenOnly) {
         if (showHiddenOnly) {
@@ -83,13 +87,14 @@ fun LibraryScreen(app: AppState, platformId: Long?) {
         Row(Modifier.fillMaxSize()) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 150.dp),
+                state = gridState,
                 modifier = Modifier.weight(1f).fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp),
                 contentPadding = PaddingValues(bottom = 48.dp),
             ) {
                 items(games, key = { it.id }) { game ->
                     GameCard(
                         game,
-                        onOpen = { app.navigate(Screen.GameDetail(game.id)) },
+                        onOpen = { app.openGame(game.id) },
                         // While browsing hidden games, the useful quick action is unhiding them
                         // rather than favoriting — there'd otherwise be no way to unhide short
                         // of visiting the detail page for a game the grid doesn't even show.
