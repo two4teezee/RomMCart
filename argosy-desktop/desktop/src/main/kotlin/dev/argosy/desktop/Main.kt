@@ -33,6 +33,16 @@ import org.koin.core.context.startKoin
 import org.koin.core.qualifier.named
 
 fun main() = application {
+    // slf4j-simple config (must be set before the first logger is created). Keep third-party
+    // libraries quiet, but let our own dev.argosy.* loggers surface auth/sync diagnostics.
+    remember {
+        System.setProperty("org.slf4j.simpleLogger.defaultLogLevel", "warn")
+        System.setProperty("org.slf4j.simpleLogger.log.dev.argosy", "info")
+        System.setProperty("org.slf4j.simpleLogger.showThreadName", "false")
+        System.setProperty("org.slf4j.simpleLogger.showDateTime", "true")
+        System.setProperty("org.slf4j.simpleLogger.dateTimeFormat", "HH:mm:ss.SSS")
+    }
+
     // Single-instance guard: if another instance is running, exit immediately.
     val primary = remember { SingleInstance.acquire() }
     if (!primary) {

@@ -140,8 +140,13 @@ private fun StorageRow(label: String, value: String, onPick: (String) -> Unit) {
 // Step 2: Connect
 // ---------------------------------------------------------------------------
 
+/**
+ * Also reused standalone (outside the first-run wizard) as "Re-Enter Credentials" from
+ * Settings > Server — see [ReEnterCredentialsDialog] — so a user can fix a bad password/pairing
+ * code without repeating storage setup and platform selection.
+ */
 @Composable
-private fun ConnectCard(app: AppState, onBack: () -> Unit) {
+fun ConnectCard(app: AppState, onBack: () -> Unit, showOfflineOption: Boolean = true) {
     val colors = LocalArgosyColors.current
     val conn by app.connectionState.collectAsState()
 
@@ -214,8 +219,30 @@ private fun ConnectCard(app: AppState, onBack: () -> Unit) {
 
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            GhostButton("Back", Modifier.weight(1f)) { onBack() }
-            GhostButton("Use offline (local only)", Modifier.weight(2f)) { app.completeFirstRun() }
+            GhostButton(if (showOfflineOption) "Back" else "Close", Modifier.weight(1f)) { onBack() }
+            if (showOfflineOption) {
+                GhostButton("Use offline (local only)", Modifier.weight(2f)) { app.completeFirstRun() }
+            }
+        }
+    }
+}
+
+/** Standalone "Re-Enter Credentials" dialog — the wizard's connect step, without repeating storage/sync setup. */
+@Composable
+fun ReEnterCredentialsDialog(app: AppState, onDismiss: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    Box(Modifier.fillMaxSize().background(colors.scrim), contentAlignment = Alignment.Center) {
+        GlassPanel(Modifier.width(620.dp)) {
+            Column(Modifier.padding(32.dp)) {
+                Text("Re-Enter Credentials", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
+                Text(
+                    "Sign in again to your RomM server.",
+                    color = colors.onMuted,
+                    fontSize = Tokens.FontSm,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 20.dp),
+                )
+                ConnectCard(app, onBack = onDismiss, showOfflineOption = false)
+            }
         }
     }
 }

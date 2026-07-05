@@ -22,7 +22,10 @@ data class AppSettings(
     val accessToken: String? = null,
     val refreshToken: String? = null,
     val username: String? = null,
+    /** The server-assigned device id (from POST /api/devices), used for save-sync negotiation. */
     val deviceId: String? = null,
+    /** A stable client-generated identifier for the RFC 8628 device-auth flow (5.0+). Distinct from [deviceId]. */
+    val clientDeviceIdentifier: String? = null,
     val deviceClientVersion: String? = null,
     // Storage
     val romsDir: String? = null,

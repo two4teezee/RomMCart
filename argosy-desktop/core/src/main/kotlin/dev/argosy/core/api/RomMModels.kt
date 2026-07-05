@@ -376,7 +376,11 @@ data class RomMState(
 @Serializable
 data class RomMDeviceSync(
     @SerialName("device_id") val deviceId: String? = null,
-    @SerialName("synced_at") val syncedAt: String? = null,
+    @SerialName("device_name") val deviceName: String? = null,
+    @SerialName("last_synced_at") val lastSyncedAt: String? = null,
+    @SerialName("is_untracked") val isUntracked: Boolean = false,
+    /** True when THIS device already holds the latest copy of the save (drives pre-launch skip). */
+    @SerialName("is_current") val isCurrent: Boolean = false,
 )
 
 @Serializable
@@ -402,8 +406,12 @@ data class DeviceRegistration(
     val client: String,
     @SerialName("client_version") val clientVersion: String,
     @SerialName("sync_mode") val syncMode: String? = "api",
+    val hostname: String? = null,
+    @SerialName("mac_address") val macAddress: String? = null,
+    @SerialName("allow_existing") val allowExisting: Boolean = true,
 )
 
+/** GET /api/devices and PUT /api/devices/{id} return this shape — note the id field is `id`. */
 @Serializable
 data class RomMDevice(
     val id: String = "",
@@ -412,6 +420,18 @@ data class RomMDevice(
     val client: String? = null,
     @SerialName("client_version") val clientVersion: String? = null,
     @SerialName("sync_mode") val syncMode: String? = null,
+)
+
+/**
+ * POST /api/devices returns a distinct shape whose id field is `device_id` (not `id`) — same on
+ * RomM 4.9.x and 5.0.x. Parsing this as [RomMDevice] silently yields an empty id, which is what
+ * left the client "unregistered" and skipping sync.
+ */
+@Serializable
+data class DeviceCreateResponse(
+    @SerialName("device_id") val deviceId: String = "",
+    val name: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
 )
 
 // ---------------------------------------------------------------------------
@@ -437,7 +457,8 @@ data class SyncNegotiateSave(
 
 @Serializable
 data class SyncNegotiateResponse(
-    @SerialName("session_id") val sessionId: String? = null,
+    // The server sends this as an integer (confirmed on 4.9.2 and 5.0.x), not a string.
+    @SerialName("session_id") val sessionId: Long? = null,
     val operations: List<SyncOperation> = emptyList(),
     @SerialName("total_upload") val totalUpload: Int = 0,
     @SerialName("total_download") val totalDownload: Int = 0,
@@ -454,6 +475,8 @@ data class SyncOperation(
     val emulator: String? = null,
     val slot: String? = null,
     val reason: String? = null,
+    @SerialName("server_updated_at") val serverUpdatedAt: String? = null,
+    @SerialName("server_content_hash") val serverContentHash: String? = null,
 )
 
 @Serializable

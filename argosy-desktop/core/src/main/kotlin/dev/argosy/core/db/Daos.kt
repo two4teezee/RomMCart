@@ -14,6 +14,7 @@ import dev.argosy.core.model.Game
 import dev.argosy.core.model.GameFile
 import dev.argosy.core.model.Platform
 import dev.argosy.core.model.PlaySession
+import dev.argosy.core.model.SaveKind
 import dev.argosy.core.model.SaveSyncRecord
 import dev.argosy.core.model.SaveSyncStatus
 import java.sql.ResultSet
@@ -188,6 +189,11 @@ class GameDao(private val db: Database) {
 
     fun getByPlatform(platformId: Long): List<Game> =
         query("SELECT * FROM games WHERE platformId=? AND isHidden=0 ORDER BY sortTitle") { it.setLong(1, platformId) }
+
+    fun getAllHidden(): List<Game> = query("SELECT * FROM games WHERE isHidden=1 ORDER BY sortTitle")
+
+    fun getHiddenByPlatform(platformId: Long): List<Game> =
+        query("SELECT * FROM games WHERE platformId=? AND isHidden=1 ORDER BY sortTitle") { it.setLong(1, platformId) }
 
     fun search(term: String): List<Game> {
         val norm = "%${term.lowercase().trim()}%"
@@ -428,6 +434,8 @@ class CollectionDao(private val db: Database) {
         gameIds = gameIds,
         isPinned = rs.getInt("isPinned") == 1,
         pinOrder = rs.getInt("pinOrder"),
+        addedAt = rs.getLong("addedAt"),
+        isHidden = rs.getInt("isHidden") == 1,
     )
 
     private fun gameIdsFor(collectionId: Long): List<Long> = db.read { c ->
@@ -469,12 +477,13 @@ class CollectionDao(private val db: Database) {
         val id: Long
         if (existingId == null) {
             c.prepareStatement(
-                "INSERT INTO collections(rommId, name, description, type, isFavorite, coverPath, isPinned, pinOrder) VALUES(?,?,?,?,?,?,?,?)",
+                "INSERT INTO collections(rommId, name, description, type, isFavorite, coverPath, isPinned, pinOrder, addedAt, isHidden) VALUES(?,?,?,?,?,?,?,?,?,?)",
                 java.sql.Statement.RETURN_GENERATED_KEYS,
             ).use { ps ->
                 ps.setObject(1, col.rommId); ps.setString(2, col.name); ps.setString(3, col.description)
                 ps.setString(4, col.type.name); ps.setInt(5, if (col.isFavorite) 1 else 0); ps.setString(6, col.coverPath)
                 ps.setInt(7, if (col.isPinned) 1 else 0); ps.setInt(8, col.pinOrder)
+                ps.setLong(9, col.addedAt); ps.setInt(10, if (col.isHidden) 1 else 0)
                 ps.executeUpdate()
                 id = ps.generatedKeys.use { if (it.next()) it.getLong(1) else 0L }
             }
@@ -502,6 +511,12 @@ class CollectionDao(private val db: Database) {
     fun setPinned(id: Long, pinned: Boolean, order: Int) = db.write { c ->
         c.prepareStatement("UPDATE collections SET isPinned=?, pinOrder=? WHERE id=?").use {
             it.setInt(1, if (pinned) 1 else 0); it.setInt(2, order); it.setLong(3, id); it.executeUpdate()
+        }
+    }
+
+    fun setHidden(id: Long, hidden: Boolean) = db.write { c ->
+        c.prepareStatement("UPDATE collections SET isHidden=? WHERE id=?").use {
+            it.setInt(1, if (hidden) 1 else 0); it.setLong(2, id); it.executeUpdate()
         }
     }
 
@@ -621,8 +636,8 @@ class DownloadDao(private val db: Database) {
         c.prepareStatement("DELETE FROM downloads WHERE id=?").use { it.setLong(1, id); it.executeUpdate() }
     }
 
-    fun clearCompleted() = db.write { c ->
-        c.prepareStatement("DELETE FROM downloads WHERE status='COMPLETED'").use { it.executeUpdate() }
+    fun clearCompletedAndFailed() = db.write { c ->
+        c.prepareStatement("DELETE FROM downloads WHERE status IN ('COMPLETED', 'FAILED')").use { it.executeUpdate() }
     }
 }
 
@@ -702,6 +717,7 @@ class EmulatorDao(private val db: Database) {
         }
     }
 
+    /** Full upsert — overwrites every editable field, including the directory paths. Used by manual add/edit. */
     fun upsert(e: Emulator) = db.write { c ->
         // New rows are appended (max order + 1); existing rows keep their order.
         c.prepareStatement(
@@ -711,11 +727,29 @@ class EmulatorDao(private val db: Database) {
             ON CONFLICT(id) DO UPDATE SET name=excluded.name, executablePath=excluded.executablePath, kind=excluded.kind,
                 coresDir=excluded.coresDir, savesDir=excluded.savesDir, statesDir=excluded.statesDir, systemDir=excluded.systemDir
             """.trimIndent(),
-        ).use { ps ->
-            ps.setString(1, e.id); ps.setString(2, e.name); ps.setString(3, e.executablePath); ps.setString(4, e.kind.name)
-            ps.setString(5, e.coresDir); ps.setString(6, e.savesDir); ps.setString(7, e.statesDir); ps.setString(8, e.systemDir)
-            ps.setInt(9, if (e.manuallyAdded) 1 else 0); ps.executeUpdate()
-        }
+        ).use { ps -> bindEmulator(ps, e); ps.executeUpdate() }
+    }
+
+    /**
+     * Upsert used by auto-detection (rescan, and the boot-time scan): sets directory defaults only
+     * on first insert, and never overwrites them again — otherwise a user's manual corrections to
+     * coresDir/savesDir/etc. via the edit dialog would get silently wiped out on every app launch.
+     * executablePath/name/kind still refresh (e.g. if the app was reinstalled at a new location).
+     */
+    fun upsertDetected(e: Emulator) = db.write { c ->
+        c.prepareStatement(
+            """
+            INSERT INTO emulators(id, name, executablePath, kind, coresDir, savesDir, statesDir, systemDir, manuallyAdded, sortOrder)
+            VALUES(?,?,?,?,?,?,?,?,?, COALESCE((SELECT MAX(sortOrder) + 1 FROM emulators), 0))
+            ON CONFLICT(id) DO UPDATE SET name=excluded.name, executablePath=excluded.executablePath, kind=excluded.kind
+            """.trimIndent(),
+        ).use { ps -> bindEmulator(ps, e); ps.executeUpdate() }
+    }
+
+    private fun bindEmulator(ps: java.sql.PreparedStatement, e: Emulator) {
+        ps.setString(1, e.id); ps.setString(2, e.name); ps.setString(3, e.executablePath); ps.setString(4, e.kind.name)
+        ps.setString(5, e.coresDir); ps.setString(6, e.savesDir); ps.setString(7, e.statesDir); ps.setString(8, e.systemDir)
+        ps.setInt(9, if (e.manuallyAdded) 1 else 0)
     }
 
     fun delete(id: String) = db.write { c ->
@@ -836,6 +870,7 @@ class SaveSyncDao(private val db: Database) {
         rommId = rs.getLong("rommId"),
         emulator = rs.getString("emulator"),
         fileName = rs.getString("fileName"),
+        kind = SaveKind.valueOf(rs.getString("kind")),
         slot = rs.getString("slot"),
         localPath = rs.getString("localPath"),
         localHash = rs.getString("localHash"),
@@ -845,11 +880,16 @@ class SaveSyncDao(private val db: Database) {
         serverUpdatedAt = rs.getString("serverUpdatedAt"),
         lastUploadedHash = rs.getString("lastUploadedHash"),
         status = SaveSyncStatus.valueOf(rs.getString("status")),
+        serverFileName = rs.getString("serverFileName"),
     )
 
-    fun getByGame(gameId: Long): List<SaveSyncRecord> = db.read { c ->
-        c.prepareStatement("SELECT * FROM save_sync WHERE gameId=?").use { ps ->
-            ps.setLong(1, gameId); ps.executeQuery().use { rs -> buildList { while (rs.next()) add(map(rs)) } }
+    /** [kind] filters to just saves or just states; omit to get both. */
+    fun getByGame(gameId: Long, kind: SaveKind? = null): List<SaveSyncRecord> = db.read { c ->
+        val sql = if (kind != null) "SELECT * FROM save_sync WHERE gameId=? AND kind=?" else "SELECT * FROM save_sync WHERE gameId=?"
+        c.prepareStatement(sql).use { ps ->
+            ps.setLong(1, gameId)
+            if (kind != null) ps.setString(2, kind.name)
+            ps.executeQuery().use { rs -> buildList { while (rs.next()) add(map(rs)) } }
         }
     }
 
@@ -866,13 +906,18 @@ class SaveSyncDao(private val db: Database) {
     }
 
     fun upsert(r: SaveSyncRecord): Long = db.write { c ->
-        val existing = c.prepareStatement("SELECT id FROM save_sync WHERE gameId=? AND fileName=? AND IFNULL(emulator,'')=IFNULL(?,'')").use { ps ->
-            ps.setLong(1, r.gameId); ps.setString(2, r.fileName); ps.setString(3, r.emulator)
+        // Identity is (game, fileName, kind) — deliberately NOT including emulator, so re-labeling a
+        // record's emulator (e.g. "retroarch" -> the actual core id) updates the row in place rather
+        // than orphaning it and inserting a duplicate.
+        val existing = c.prepareStatement(
+            "SELECT id FROM save_sync WHERE gameId=? AND fileName=? AND kind=?",
+        ).use { ps ->
+            ps.setLong(1, r.gameId); ps.setString(2, r.fileName); ps.setString(3, r.kind.name)
             ps.executeQuery().use { rs -> if (rs.next()) rs.getLong(1) else null }
         }
         if (existing == null) {
             c.prepareStatement(
-                "INSERT INTO save_sync(gameId, rommId, emulator, fileName, slot, localPath, localHash, localModified, serverSaveId, serverHash, serverUpdatedAt, lastUploadedHash, status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO save_sync(gameId, rommId, emulator, fileName, kind, slot, localPath, localHash, localModified, serverSaveId, serverHash, serverUpdatedAt, lastUploadedHash, status, serverFileName) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 java.sql.Statement.RETURN_GENERATED_KEYS,
             ).use { ps ->
                 bindSave(ps, r); ps.executeUpdate()
@@ -880,12 +925,12 @@ class SaveSyncDao(private val db: Database) {
             }
         } else {
             c.prepareStatement(
-                "UPDATE save_sync SET rommId=?, emulator=?, slot=?, localPath=?, localHash=?, localModified=?, serverSaveId=?, serverHash=?, serverUpdatedAt=?, lastUploadedHash=?, status=? WHERE id=?",
+                "UPDATE save_sync SET rommId=?, emulator=?, slot=?, localPath=?, localHash=?, localModified=?, serverSaveId=?, serverHash=?, serverUpdatedAt=?, lastUploadedHash=?, status=?, serverFileName=? WHERE id=?",
             ).use { ps ->
                 ps.setLong(1, r.rommId); ps.setString(2, r.emulator); ps.setObject(3, r.slot); ps.setString(4, r.localPath)
                 ps.setString(5, r.localHash); ps.setLong(6, r.localModified); ps.setObject(7, r.serverSaveId)
                 ps.setString(8, r.serverHash); ps.setString(9, r.serverUpdatedAt); ps.setString(10, r.lastUploadedHash)
-                ps.setString(11, r.status.name); ps.setLong(12, existing); ps.executeUpdate()
+                ps.setString(11, r.status.name); ps.setString(12, r.serverFileName); ps.setLong(13, existing); ps.executeUpdate()
             }
             existing
         }
@@ -893,12 +938,17 @@ class SaveSyncDao(private val db: Database) {
 
     private fun bindSave(ps: java.sql.PreparedStatement, r: SaveSyncRecord) {
         ps.setLong(1, r.gameId); ps.setLong(2, r.rommId); ps.setString(3, r.emulator); ps.setString(4, r.fileName)
-        ps.setObject(5, r.slot); ps.setString(6, r.localPath); ps.setString(7, r.localHash); ps.setLong(8, r.localModified)
-        ps.setObject(9, r.serverSaveId); ps.setString(10, r.serverHash); ps.setString(11, r.serverUpdatedAt)
-        ps.setString(12, r.lastUploadedHash); ps.setString(13, r.status.name)
+        ps.setString(5, r.kind.name); ps.setObject(6, r.slot); ps.setString(7, r.localPath); ps.setString(8, r.localHash)
+        ps.setLong(9, r.localModified); ps.setObject(10, r.serverSaveId); ps.setString(11, r.serverHash)
+        ps.setString(12, r.serverUpdatedAt); ps.setString(13, r.lastUploadedHash); ps.setString(14, r.status.name)
+        ps.setString(15, r.serverFileName)
     }
 
     fun updateStatus(id: Long, status: SaveSyncStatus) = db.write { c ->
         c.prepareStatement("UPDATE save_sync SET status=? WHERE id=?").use { it.setString(1, status.name); it.setLong(2, id); it.executeUpdate() }
+    }
+
+    fun delete(id: Long) = db.write { c ->
+        c.prepareStatement("DELETE FROM save_sync WHERE id=?").use { it.setLong(1, id); it.executeUpdate() }
     }
 }

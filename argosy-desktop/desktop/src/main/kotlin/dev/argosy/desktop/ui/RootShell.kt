@@ -2,8 +2,10 @@ package dev.argosy.desktop.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -137,10 +139,14 @@ fun RootShell(app: AppState) {
                 OfflineBadge(Modifier.align(Alignment.TopEnd).padding(16.dp))
             }
 
-            // Integrated sync progress bar (top of the content area).
-            val syncProgress by app.syncProgress.collectAsState()
-            if (syncProgress.running) {
-                SyncProgressBar(syncProgress, Modifier.align(Alignment.TopCenter))
+            // Integrated sync/download progress bars (top of the content area); stacked so both can show at once.
+            Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+                val syncProgress by app.syncProgress.collectAsState()
+                if (syncProgress.running) {
+                    SyncProgressBar(syncProgress)
+                }
+                val downloadQueue by app.downloadQueue.collectAsState()
+                DownloadProgressBar(downloadQueue)
             }
 
             if (quickMenuOpen) QuickMenu(app) { quickMenuOpen = false }

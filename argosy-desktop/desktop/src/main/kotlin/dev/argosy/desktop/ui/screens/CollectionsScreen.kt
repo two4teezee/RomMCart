@@ -1,25 +1,34 @@
 package dev.argosy.desktop.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,46 +38,118 @@ import dev.argosy.core.model.Collection
 import dev.argosy.core.model.CollectionType
 import dev.argosy.desktop.app.AppState
 import dev.argosy.desktop.app.Screen
+import dev.argosy.desktop.theme.ArtBackdrop
+import dev.argosy.desktop.theme.BoxArtTile
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
+import dev.argosy.desktop.theme.rememberLocalPainter
 import dev.argosy.desktop.ui.focusItem
 import dev.argosy.desktop.ui.isFocused
 import dev.argosy.desktop.ui.rememberInteraction
 
+private enum class CollectionSort { ALPHA, RECENT }
+
 @Composable
 fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
-    val colors = LocalArgosyColors.current
     val library by app.library.collectAsState()
 
     if (collectionId != null) {
         val col = app.collectionById(collectionId)
-        if (col != null) {
-            val games = col.gameIds.mapNotNull { app.gameById(it) }
-            Column(Modifier.fillMaxSize().background(colors.base)) {
-                Text(col.name, color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(Tokens.RowPad))
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(150.dp),
-                    modifier = Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp),
-                    contentPadding = PaddingValues(bottom = 48.dp),
-                ) {
-                    items(games, key = { it.id }) { game ->
-                        GameCard(game, onOpen = { app.navigate(Screen.GameDetail(game.id)) })
-                    }
-                }
-            }
-        }
+        if (col != null) CollectionDetailScreen(app, col)
         return
     }
 
+    val colors = LocalArgosyColors.current
+    var searchTerm by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf(CollectionSort.ALPHA) }
+    var showHiddenOnly by remember { mutableStateOf(false) }
+
+    val collections = remember(library.collections, searchTerm, sort, showHiddenOnly) {
+        var list = library.collections.filter { it.isHidden == showHiddenOnly }
+        if (searchTerm.isNotBlank()) {
+            list = list.filter { it.name.contains(searchTerm, ignoreCase = true) }
+        }
+        when (sort) {
+            CollectionSort.ALPHA -> list.sortedBy { it.name.lowercase() }
+            CollectionSort.RECENT -> list.sortedByDescending { it.addedAt }
+        }
+    }
+
     Column(Modifier.fillMaxSize().background(colors.base)) {
-        Text("Collections", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(Tokens.RowPad))
+        Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.padding(end = 24.dp)) {
+                Text("Collections", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
+                Text("${collections.size} collections", color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 2.dp))
+            }
+            LibrarySearchField(
+                searchTerm,
+                onValueChange = { searchTerm = it },
+                modifier = Modifier.width(220.dp).padding(end = 16.dp),
+                placeholder = "Search collections...",
+            )
+            FilterChip("A-Z", sort == CollectionSort.ALPHA) { sort = CollectionSort.ALPHA }
+            FilterChip("Recent", sort == CollectionSort.RECENT) { sort = CollectionSort.RECENT }
+            FilterChip("Hidden", showHiddenOnly) { showHiddenOnly = !showHiddenOnly }
+        }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(220.dp),
             modifier = Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp),
             contentPadding = PaddingValues(bottom = 48.dp),
         ) {
-            items(library.collections, key = { "${it.type}-${it.id}" }) { col ->
+            items(collections, key = { "${it.type}-${it.id}" }) { col ->
                 CollectionTile(col, onOpen = { app.navigate(Screen.CollectionView(col.id)) }, onPin = { app.pinCollection(col, !col.isPinned) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectionDetailScreen(app: AppState, col: Collection) {
+    val colors = LocalArgosyColors.current
+    val library by app.library.collectAsState()
+    // Re-read the collection's games so state updates (download/hide) reflect without navigating away.
+    val games = remember(library, col.id, col.gameIds) { col.gameIds.mapNotNull { app.gameById(it) } }
+
+    Box(Modifier.fillMaxSize()) {
+        ArtBackdrop(rememberLocalPainter(col.coverPath))
+
+        Row(Modifier.fillMaxSize().padding(Tokens.RowPad), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+            // Cover column
+            Column(Modifier.width(280.dp)) {
+                BoxArtTile(rememberLocalPainter(col.coverPath), col.name, focused = false, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(16.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PrimaryAction("Download All", Icons.Filled.Download) { app.downloadCollection(col) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SecondaryAction(
+                            if (col.isHidden) "Unhide" else "Hide",
+                            if (col.isHidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                        ) { app.toggleCollectionHidden(col) }
+                    }
+                }
+            }
+
+            // Detail column
+            Column(Modifier.weight(1f)) {
+                Text(col.name, color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
+                Text("${games.size} games", color = colors.onMuted, fontSize = Tokens.FontMd, modifier = Modifier.padding(top = 6.dp))
+                col.description?.takeIf { it.isNotBlank() }?.let {
+                    Text(it, color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 8.dp))
+                }
+                Spacer(Modifier.height(16.dp))
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(150.dp),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 48.dp),
+                ) {
+                    items(games, key = { it.id }) { game ->
+                        GameCard(
+                            game,
+                            onOpen = { app.navigate(Screen.GameDetail(game.id)) },
+                            onContext = { app.toggleFavorite(game) },
+                        )
+                    }
+                }
             }
         }
     }

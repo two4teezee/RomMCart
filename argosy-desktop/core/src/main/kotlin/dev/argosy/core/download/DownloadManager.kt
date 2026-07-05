@@ -14,8 +14,10 @@ import dev.argosy.core.model.Game
 import dev.argosy.core.model.GameFile
 import dev.argosy.core.prefs.SettingsStore
 import dev.argosy.core.util.sanitizeFileName
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +25,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Persistent download queue with N-concurrent workers, resume support, storage
@@ -45,9 +48,19 @@ class DownloadManager(
     private val semaphore = Semaphore(settings.current.maxConcurrentDownloads.coerceAtLeast(1))
     private val storageBufferBytes = 50L * 1024 * 1024
 
+    /** Tracks the running worker per download id so [cancel] can actually interrupt it — a queued
+     * item may be suspended waiting on [semaphore], and an in-progress one mid-transfer; both need
+     * the coroutine itself cancelled, not just the DB row relabeled (which the run loop would
+     * otherwise silently overwrite once it got its turn / finished). */
+    private val activeJobs = ConcurrentHashMap<Long, Job>()
+
     init {
         downloadDao.resetInFlight()
         refresh()
+        // resetInFlight() drops anything interrupted mid-transfer (app closed/crashed) back to
+        // QUEUED — without this, those items (and any that never got a worker slot in time) would
+        // just sit at QUEUED forever with nothing ever re-launching them.
+        resumeQueued()
     }
 
     private fun refresh() {
@@ -156,7 +169,9 @@ class DownloadManager(
         }
     }
 
+    /** Cancels a queued (waiting on a worker slot) or in-progress download. */
     fun cancel(id: Long) {
+        activeJobs[id]?.cancel()
         downloadDao.updateStatus(id, DownloadStatus.FAILED, "Cancelled")
         refresh()
     }
@@ -166,8 +181,8 @@ class DownloadManager(
         refresh()
     }
 
-    fun clearCompleted() {
-        downloadDao.clearCompleted()
+    fun clearCompletedAndFailed() {
+        downloadDao.clearCompletedAndFailed()
         refresh()
     }
 
@@ -176,8 +191,15 @@ class DownloadManager(
         downloadDao.getActive().filter { it.status == DownloadStatus.QUEUED }.forEach { launchWorker(it.id) }
     }
 
-    private fun launchWorker(id: Long) = scope.launch(Dispatchers.IO) {
-        semaphore.withPermit { runDownload(id) }
+    private fun launchWorker(id: Long) {
+        val job = scope.launch(Dispatchers.IO) {
+            try {
+                semaphore.withPermit { runDownload(id) }
+            } finally {
+                activeJobs.remove(id)
+            }
+        }
+        activeJobs[id] = job
     }
 
     private suspend fun runDownload(id: Long) {
@@ -221,6 +243,10 @@ class DownloadManager(
             postProcess(item, target, destDir)
 
             downloadDao.updateStatus(id, DownloadStatus.COMPLETED)
+        } catch (e: CancellationException) {
+            // cancel() already set the row to FAILED/"Cancelled" — rethrow rather than treating this
+            // as a generic failure, so the coroutine's own cancellation isn't silently swallowed.
+            throw e
         } catch (e: Exception) {
             downloadDao.updateStatus(id, DownloadStatus.FAILED, e.message?.take(200))
         }
@@ -245,15 +271,28 @@ class DownloadManager(
         val gameId = item.gameId ?: return
         val game = gameDao.getById(gameId) ?: return
 
-        if (item.kind == DownloadKind.DISC || game.isMultiDisc) {
+        // Record the per-file local path whenever we fetched a specific RomFile (disc or variant),
+        // so the multi-file picker knows which files are on disk.
+        if (item.rommFileId != null) {
             gameFileDao.getByGame(gameId)
                 .firstOrNull { it.rommFileId == item.rommFileId }
                 ?.let { gameFileDao.setLocalPath(it.id, romPath.absolutePath) }
-            assembleM3uIfComplete(game, destDir)
-        } else {
-            gameDao.setLocalPath(gameId, romPath.absolutePath, romPath.length())
+        }
+
+        when {
+            item.kind == DownloadKind.DISC -> assembleM3uIfComplete(game, destDir)
+            // A specific alternate file (translation/hack/base variant): make it the active file to play.
+            item.kind == DownloadKind.ROM_FILE -> gameDao.setLocalPath(gameId, romPath.absolutePath, romPath.length())
+            game.isMultiDisc -> assembleM3uIfComplete(game, destDir)
+            else -> gameDao.setLocalPath(gameId, romPath.absolutePath, romPath.length())
         }
     }
+
+    /** All of a game's downloadable files (base + variants + discs). */
+    fun filesFor(game: Game): List<GameFile> = gameFileDao.getByGame(game.id)
+
+    /** True when the game has alternate playable versions (translation/hack/…) worth a picker. */
+    fun hasVariants(game: Game): Boolean = gameFileDao.getByGame(game.id).any { it.isVariant }
 
     private fun downloadDaoSafeExtract(item: DownloadItem, archive: File, destDir: File): File? =
         runCatching {

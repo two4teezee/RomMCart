@@ -16,7 +16,9 @@ class EmulatorDetector(private val emulatorDao: EmulatorDao) {
     /** Scans for known emulators and upserts any found. Returns the found list. */
     fun detectAndStore(): List<Emulator> {
         val found = detect()
-        found.forEach { emulatorDao.upsert(it) }
+        // upsertDetected (not upsert): never clobbers a user's manual path corrections made via the
+        // edit dialog — this runs on every app boot, not just an explicit Rescan click.
+        found.forEach { emulatorDao.upsertDetected(it) }
         return emulatorDao.getAll()
     }
 
@@ -32,15 +34,38 @@ class EmulatorDetector(private val emulatorDao: EmulatorDao) {
 
     private fun toEmulator(known: EmulatorRegistry.KnownEmulator, exe: File): Emulator {
         val installDir = exe.parentFile
+        val isMacBundle = AppPaths.isMac && MacAppBundle.isBundle(exe.absolutePath)
+        // RetroArch.app on macOS doesn't keep cores/saves/states inside the (often read-only,
+        // notarized) bundle — real installs put them under ~/Library/Application Support and
+        // ~/Documents instead. See MacAppBundle for how this was confirmed.
+        val coresDir = when {
+            !known.isRetroArch -> null
+            isMacBundle -> MacAppBundle.retroArchSupportDir().resolve("cores").absolutePath
+            else -> findCoresDir(installDir)?.absolutePath
+        }
+        val macDocs = if (isMacBundle) MacAppBundle.retroArchDocumentsDir() else null
+        // Standalone emulators get a best-effort default too (see StandaloneSaveConventions),
+        // so newly auto-detected entries have an editable starting point in Settings rather than
+        // silently relying on a lazily-computed fallback the user never sees.
+        val savesDir = if (known.isRetroArch) {
+            (macDocs?.resolve("saves") ?: File(installDir, "saves")).absolutePath
+        } else {
+            dev.argosy.core.savesync.StandaloneSaveConventions.defaultSavesDir(known.id, installDir).absolutePath
+        }
+        val statesDir = if (known.isRetroArch) {
+            (macDocs?.resolve("states") ?: File(installDir, "states")).absolutePath
+        } else {
+            dev.argosy.core.savesync.StandaloneSaveConventions.defaultStatesDir(known.id, installDir).absolutePath
+        }
         return Emulator(
             id = known.id,
             name = known.name,
             executablePath = exe.absolutePath,
             kind = if (known.isRetroArch) EmulatorKind.RETROARCH else EmulatorKind.STANDALONE,
-            coresDir = if (known.isRetroArch) findCoresDir(installDir)?.absolutePath else null,
-            savesDir = if (known.isRetroArch) File(installDir, "saves").absolutePath else null,
-            statesDir = if (known.isRetroArch) File(installDir, "states").absolutePath else null,
-            systemDir = if (known.isRetroArch) File(installDir, "system").absolutePath else null,
+            coresDir = coresDir,
+            savesDir = savesDir,
+            statesDir = statesDir,
+            systemDir = if (known.isRetroArch) (macDocs?.resolve("system") ?: File(installDir, "system")).absolutePath else null,
         )
     }
 
@@ -62,8 +87,14 @@ class EmulatorDetector(private val emulatorDao: EmulatorDao) {
                 val f = File(root, exeName)
                 if (f.isFile) return f
             }
+            // 3. macOS .app bundle directly under a root (e.g. /Applications/RetroArch.app). App
+            // names conventionally match the emulator's display name.
+            if (AppPaths.isMac) {
+                val bundle = File(root, "${known.name}.app")
+                if (MacAppBundle.isBundle(bundle.absolutePath)) return bundle
+            }
         }
-        // 3. PATH lookup.
+        // 4. PATH lookup.
         return known.executables.firstNotNullOfOrNull { onPath(it) }
     }
 

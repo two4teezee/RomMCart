@@ -193,6 +193,11 @@ class AppState(
     }
 
     fun gamesForPlatform(platformId: Long): List<Game> = gameDao.getByPlatform(platformId)
+
+    /** Hidden games, for the Library screen's "Hidden" toggle — otherwise hidden games are excluded everywhere. */
+    fun hiddenGames(platformId: Long? = null): List<Game> =
+        if (platformId != null) gameDao.getHiddenByPlatform(platformId) else gameDao.getAllHidden()
+
     fun gameById(id: Long): Game? = gameDao.getById(id)
     fun collectionById(id: Long): Collection? = collectionDao.getById(id)
     fun searchGames(term: String): List<Game> = if (term.isBlank()) emptyList() else gameDao.search(term)
@@ -309,9 +314,43 @@ class AppState(
 
     fun dismissLaunchResult() { _launchResult.value = null }
 
+    // -- Multi-file games (base + translation/hack/… variants) ----------------
+
+    /** All downloadable files for a game, or empty if it isn't a multi-file ROM. */
+    fun gameFiles(game: Game): List<dev.argosy.core.model.GameFile> = downloadManager.filesFor(game)
+
+    /** True when the game has alternate playable versions worth showing a picker for. */
+    fun hasVariants(game: Game): Boolean = downloadManager.hasVariants(game)
+
+    /** Downloads one specific file (base or variant); it becomes the active file to play when done. */
+    fun downloadFile(game: Game, file: dev.argosy.core.model.GameFile) {
+        downloadManager.enqueueGameFile(game, file.rommFileId, file.fileName, file.fileSizeBytes, discIndex = null)
+        showToast("Queued ${file.variantLabel} — ${game.title}")
+    }
+
+    /** Makes [file] the active file and launches it (used by the Play button after a dropdown pick). */
+    fun launchFile(game: Game, file: dev.argosy.core.model.GameFile) {
+        val path = file.localPath?.takeIf { java.io.File(it).exists() } ?: return
+        gameDao.setLocalPath(game.id, path, java.io.File(path).length())
+        reloadLibrary()
+        gameById(game.id)?.let { launch(it) }
+    }
+
     fun pinCollection(collection: Collection, pinned: Boolean) {
         collectionDao.setPinned(collection.id, pinned, collection.pinOrder)
         reloadLibrary()
+    }
+
+    fun toggleCollectionHidden(collection: Collection) {
+        collectionDao.setHidden(collection.id, !collection.isHidden)
+        reloadLibrary()
+    }
+
+    /** Enqueues every game in the collection that isn't already downloaded. */
+    fun downloadCollection(collection: Collection) {
+        val games = collection.gameIds.mapNotNull { gameDao.getById(it) }.filterNot { it.isDownloaded }
+        games.forEach { downloadManager.enqueueGame(it) }
+        showToast(if (games.isEmpty()) "All games already downloaded" else "Queued ${games.size} game${if (games.size == 1) "" else "s"}")
     }
 
     // -- Selective sync ------------------------------------------------------

@@ -36,6 +36,7 @@ zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" 
 jamepad = { group = "com.github.WilliamAHartman", name = "Jamepad", version.ref = "jamepad" }
 
 slf4j-nop = { group = "org.slf4j", name = "slf4j-nop", version.ref = "slf4j" }
+slf4j-simple = { group = "org.slf4j", name = "slf4j-simple", version.ref = "slf4j" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

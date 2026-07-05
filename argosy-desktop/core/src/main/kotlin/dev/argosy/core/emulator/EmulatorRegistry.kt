@@ -191,4 +191,18 @@ object EmulatorRegistry {
         val slug = platformSlug.lowercase()
         return KNOWN.filter { !it.isRetroArch }.firstOrNull { emu -> emu.platforms.any { slug.contains(it) } }
     }
+
+    /**
+     * Best-guess emulator for a platform when nothing's explicitly assigned — prefers an installed
+     * standalone emulator known to handle this platform, then falls back to any installed RetroArch
+     * (a universal multi-system emulator). Deliberately does NOT fall back to "just pick whatever's
+     * first installed": that would have no relation to the platform being played, and both game
+     * launching ([dev.argosy.core.emulator.GameLauncher]) and save/state resolution
+     * ([dev.argosy.core.savesync.SaveSyncEngine]) need to agree on the same guess — otherwise a
+     * save could get looked for in a different emulator's folder than the one that actually plays it.
+     */
+    fun autoSelect(platformSlug: String, installed: List<dev.argosy.core.model.Emulator>): dev.argosy.core.model.Emulator? {
+        standaloneFor(platformSlug)?.let { known -> installed.firstOrNull { it.id == known.id }?.let { return it } }
+        return installed.firstOrNull { it.kind == dev.argosy.core.model.EmulatorKind.RETROARCH }
+    }
 }

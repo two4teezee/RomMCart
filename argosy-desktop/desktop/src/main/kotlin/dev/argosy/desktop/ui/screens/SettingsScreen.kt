@@ -24,6 +24,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,6 +60,7 @@ import dev.argosy.desktop.theme.toColorOrNull
 import dev.argosy.desktop.theme.toHexString
 import dev.argosy.desktop.ui.focusItem
 import dev.argosy.desktop.ui.isFocused
+import dev.argosy.desktop.ui.isHovered
 import dev.argosy.desktop.ui.rememberInteraction
 import kotlinx.coroutines.launch
 
@@ -105,8 +109,25 @@ private fun SidebarItem(label: String, active: Boolean, onClick: () -> Unit) {
 private fun ServerSection(app: AppState) {
     val settings by app.settingsFlow.collectAsState()
     val conn by app.connectionState.collectAsState()
+    var showReEnterCredentials by remember { mutableStateOf(false) }
+
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
         item { SectionTitle("RomM Server") }
+        if (conn is ConnectionState.SessionExpired) {
+            item {
+                GlassPanel(Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            "Your session expired and couldn't be refreshed. Sign in again to restore server access.",
+                            color = Tokens.Warning,
+                            fontSize = Tokens.FontSm,
+                            modifier = Modifier.weight(1f),
+                        )
+                        FilterChip("Sign in again", false) { showReEnterCredentials = true }
+                    }
+                }
+            }
+        }
         item {
             GlassPanel(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp)) {
@@ -116,11 +137,16 @@ private fun ServerSection(app: AppState) {
                     InfoField("Device ID", settings.deviceId?.take(24) ?: "-")
                     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip("Sync Library", false) { app.syncLibrary() }
+                        FilterChip("Re-Enter Credentials", false) { showReEnterCredentials = true }
                         FilterChip("Reconfigure", false) { app.navigate(Screen.FirstRun) }
                     }
                 }
             }
         }
+    }
+
+    if (showReEnterCredentials) {
+        ReEnterCredentialsDialog(app, onDismiss = { showReEnterCredentials = false })
     }
 }
 
@@ -183,7 +209,7 @@ private fun DirectoryRow(label: String, value: String, onChange: () -> Unit) {
             Text(label, color = colors.onFaint, fontSize = Tokens.FontXs)
             Text(value, color = colors.onBase, fontSize = Tokens.FontMd)
         }
-        FilterChip("Change", false, onChange)
+        FilterChip("Change", false, onClick = onChange)
     }
 }
 
@@ -213,9 +239,9 @@ private fun MoveContentsDialog(onMove: () -> Unit, onKeep: () -> Unit, onCancel:
                     modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip("Move contents", false, onMove)
-                    FilterChip("Keep in place", false, onKeep)
-                    FilterChip("Cancel", false, onCancel)
+                    FilterChip("Move contents", false, onClick = onMove)
+                    FilterChip("Keep in place", false, onClick = onKeep)
+                    FilterChip("Cancel", false, onClick = onCancel)
                 }
             }
         }
@@ -313,6 +339,7 @@ private fun EmulatorsSection(app: AppState) {
     val library by app.library.collectAsState()
     var selectedId by remember { mutableStateOf<String?>(null) }
     var showAdd by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<dev.argosy.core.model.Emulator?>(null) }
 
     var confirmRemove by remember { mutableStateOf(false) }
 
@@ -336,6 +363,7 @@ private fun EmulatorsSection(app: AppState) {
                     selectedId = selected?.id,
                     onSelect = { selectedId = it },
                     onReordered = { app.reorderEmulators(it) },
+                    onEdit = { editing = it },
                 )
                 Spacer(Modifier.height(Tokens.SpaceSm))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -361,7 +389,8 @@ private fun EmulatorsSection(app: AppState) {
         }
     }
 
-    if (showAdd) AddEmulatorDialog(app, onDismiss = { showAdd = false })
+    if (showAdd) EmulatorFormDialog(app, initial = null, onDismiss = { showAdd = false })
+    editing?.let { EmulatorFormDialog(app, initial = it, onDismiss = { editing = null }) }
 
     if (confirmRemove && selected != null) {
         ConfirmDialog(
@@ -381,6 +410,7 @@ private fun ReorderableEmulatorColumn(
     selectedId: String?,
     onSelect: (String) -> Unit,
     onReordered: (List<String>) -> Unit,
+    onEdit: (dev.argosy.core.model.Emulator) -> Unit,
 ) {
     val items = remember { mutableStateListOf<dev.argosy.core.model.Emulator>() }
     var draggedId by remember { mutableStateOf<String?>(null) }
@@ -428,7 +458,7 @@ private fun ReorderableEmulatorColumn(
                         )
                     },
             ) {
-                EmulatorListItem(emu, selectedId == emu.id) { onSelect(emu.id) }
+                EmulatorListItem(emu, selectedId == emu.id, onClick = { onSelect(emu.id) }, onEdit = { onEdit(emu) })
             }
         }
     }
@@ -449,8 +479,8 @@ private fun ConfirmDialog(
                 Text(title, color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold)
                 Text(message, color = colors.onMuted, modifier = Modifier.padding(top = 8.dp, bottom = 16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(confirmLabel, false, onConfirm)
-                    FilterChip("Cancel", false, onCancel)
+                    FilterChip(confirmLabel, false, onClick = onConfirm)
+                    FilterChip("Cancel", false, onClick = onCancel)
                 }
             }
         }
@@ -458,23 +488,35 @@ private fun ConfirmDialog(
 }
 
 @Composable
-private fun EmulatorListItem(emu: dev.argosy.core.model.Emulator, selected: Boolean, onClick: () -> Unit) {
+private fun EmulatorListItem(emu: dev.argosy.core.model.Emulator, selected: Boolean, onClick: () -> Unit, onEdit: () -> Unit) {
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (selected) colors.surfaceStrong else if (focused) colors.surface else colors.panel)
-            .focusItem(interaction, onConfirm = onClick)
+            .focusItem(interaction, onConfirm = onClick, onContext = onEdit)
             .padding(14.dp),
     ) {
-        Column {
+        Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(emu.name, color = if (selected) colors.primary else colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                if (emu.manuallyAdded) Text("manual", color = colors.onFaint, fontSize = Tokens.FontXs)
+                if (emu.manuallyAdded) Text("manual", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(end = 8.dp))
             }
             Text(emu.executablePath, color = colors.onFaint, fontSize = Tokens.FontXs, maxLines = 1)
             Text(emu.kind.name, color = colors.accent, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
+        }
+        if (hovered || focused) {
+            Icon(
+                Icons.Filled.Edit,
+                contentDescription = "Edit ${emu.name}",
+                tint = colors.onMuted,
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onEdit),
+            )
         }
     }
 }
@@ -556,19 +598,23 @@ private fun CoreSelector(
     }
 }
 
+/** Shared form for both adding a new emulator and editing an existing one ([initial] non-null). */
 @Composable
-private fun AddEmulatorDialog(app: AppState, onDismiss: () -> Unit) {
+private fun EmulatorFormDialog(app: AppState, initial: dev.argosy.core.model.Emulator?, onDismiss: () -> Unit) {
     val colors = LocalArgosyColors.current
-    var name by remember { mutableStateOf("") }
-    var exePath by remember { mutableStateOf("") }
-    var isRetroArch by remember { mutableStateOf(false) }
-    var coresDir by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf(initial?.name ?: "") }
+    var exePath by remember { mutableStateOf(initial?.executablePath ?: "") }
+    var isRetroArch by remember { mutableStateOf(initial?.kind == dev.argosy.core.model.EmulatorKind.RETROARCH) }
+    var coresDir by remember { mutableStateOf(initial?.coresDir ?: "") }
+    var savesDir by remember { mutableStateOf(initial?.savesDir ?: "") }
+    var statesDir by remember { mutableStateOf(initial?.statesDir ?: "") }
+    var systemDir by remember { mutableStateOf(initial?.systemDir ?: "") }
     var error by remember { mutableStateOf<String?>(null) }
 
     Box(Modifier.fillMaxSize().background(colors.scrim), contentAlignment = Alignment.Center) {
         GlassPanel(Modifier.width(520.dp)) {
             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Add Emulator", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold)
+                Text(if (initial == null) "Add Emulator" else "Edit ${initial.name}", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold)
 
                 Text("Name", color = colors.onMuted, fontSize = Tokens.FontXs)
                 SmallTextField(name, "e.g. RetroArch") { name = it }
@@ -591,45 +637,86 @@ private fun AddEmulatorDialog(app: AppState, onDismiss: () -> Unit) {
                 }
 
                 if (isRetroArch) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(coresDir.ifBlank { "Cores folder (defaults to <exe>/cores)" }, color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.weight(1f))
-                        FilterChip("Browse", false) {
-                            dev.argosy.desktop.util.DirectoryPicker.pick("Select cores folder", coresDir.ifBlank { exePath.ifBlank { null }?.let { File(it).parent } })?.let { coresDir = it }
-                        }
-                    }
+                    DirectoryFieldRow("Cores folder", coresDir, "Defaults based on the executable") { coresDir = it }
+                }
+                // Saves/states locations apply to every emulator kind — standalone emulators
+                // (memcards, savestates, etc.) need per-emulator overrides just as much as RetroArch.
+                DirectoryFieldRow("Saves folder", savesDir, "Defaults based on the emulator") { savesDir = it }
+                DirectoryFieldRow("States folder", statesDir, "Defaults based on the emulator") { statesDir = it }
+                if (isRetroArch) {
+                    DirectoryFieldRow("System/BIOS folder", systemDir, "Defaults based on the executable") { systemDir = it }
                 }
 
                 error?.let { Text(it, color = Tokens.Danger, fontSize = Tokens.FontSm) }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    FilterChip("Add", false) {
+                    FilterChip(if (initial == null) "Add" else "Save", false) {
                         when {
                             name.isBlank() -> error = "Name is required"
-                            exePath.isBlank() || !File(exePath).isFile -> error = "Choose a valid executable"
+                            exePath.isBlank() || !dev.argosy.core.emulator.MacAppBundle.isValidExecutable(exePath) -> error = "Choose a valid executable"
                             else -> {
                                 val exeFile = File(exePath)
                                 val installDir = exeFile.parentFile
-                                val cores = if (isRetroArch) coresDir.ifBlank { File(installDir, "cores").absolutePath } else null
-                                val id = "custom-" + name.lowercase().replace(Regex("[^a-z0-9]"), "-") + "-" + (System.currentTimeMillis() % 100000)
+                                val isMacBundle = dev.argosy.core.emulator.MacAppBundle.isBundle(exePath)
+                                val macDocs = if (isMacBundle) dev.argosy.core.emulator.MacAppBundle.retroArchDocumentsDir() else null
+                                val id = initial?.id
+                                    ?: ("custom-" + name.lowercase().replace(Regex("[^a-z0-9]"), "-") + "-" + (System.currentTimeMillis() % 100000))
+
+                                val defaultCores = if (isMacBundle) {
+                                    File(dev.argosy.core.emulator.MacAppBundle.retroArchSupportDir(), "cores")
+                                } else {
+                                    File(installDir, "cores")
+                                }
+                                // Saves/states defaults differ by kind: RetroArch uses its own
+                                // (mac-aware) convention; standalone emulators use a per-emulator
+                                // guess (memcards, savestates, etc.) — see StandaloneSaveConventions.
+                                val defaultSaves = if (isRetroArch) {
+                                    macDocs?.resolve("saves") ?: File(installDir, "saves")
+                                } else {
+                                    dev.argosy.core.savesync.StandaloneSaveConventions.defaultSavesDir(id, installDir)
+                                }
+                                val defaultStates = if (isRetroArch) {
+                                    macDocs?.resolve("states") ?: File(installDir, "states")
+                                } else {
+                                    dev.argosy.core.savesync.StandaloneSaveConventions.defaultStatesDir(id, installDir)
+                                }
+
                                 app.addEmulatorManually(
                                     dev.argosy.core.model.Emulator(
                                         id = id,
                                         name = name.trim(),
                                         executablePath = exeFile.absolutePath,
                                         kind = if (isRetroArch) dev.argosy.core.model.EmulatorKind.RETROARCH else dev.argosy.core.model.EmulatorKind.STANDALONE,
-                                        coresDir = cores,
-                                        savesDir = if (isRetroArch) File(installDir, "saves").absolutePath else null,
-                                        statesDir = if (isRetroArch) File(installDir, "states").absolutePath else null,
-                                        systemDir = if (isRetroArch) File(installDir, "system").absolutePath else null,
-                                        manuallyAdded = true,
+                                        coresDir = if (isRetroArch) coresDir.ifBlank { defaultCores.absolutePath } else null,
+                                        savesDir = savesDir.ifBlank { defaultSaves.absolutePath },
+                                        statesDir = statesDir.ifBlank { defaultStates.absolutePath },
+                                        systemDir = if (isRetroArch) systemDir.ifBlank { (macDocs?.resolve("system") ?: File(installDir, "system")).absolutePath } else null,
+                                        manuallyAdded = initial?.manuallyAdded ?: true,
+                                        sortOrder = initial?.sortOrder ?: 0,
                                     ),
                                 )
                                 onDismiss()
                             }
                         }
                     }
-                    FilterChip("Cancel", false, onDismiss)
+                    FilterChip("Cancel", false, onClick = onDismiss)
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DirectoryFieldRow(label: String, value: String, placeholder: String, onChange: (String) -> Unit) {
+    val colors = LocalArgosyColors.current
+    Column {
+        Text(label, color = colors.onMuted, fontSize = Tokens.FontXs)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                SmallTextField(value, placeholder, onChange)
+            }
+            FilterChip("Browse", false) {
+                dev.argosy.desktop.util.DirectoryPicker.pick("Select $label", value.ifBlank { null })?.let(onChange)
             }
         }
     }
@@ -745,4 +832,5 @@ private fun connectionLabel(conn: ConnectionState): String = when (conn) {
     is ConnectionState.Connecting -> "Connecting..."
     is ConnectionState.Failed -> "Failed: ${conn.reason}"
     is ConnectionState.Disconnected -> "Offline"
+    is ConnectionState.SessionExpired -> "Session expired — sign in again"
 }

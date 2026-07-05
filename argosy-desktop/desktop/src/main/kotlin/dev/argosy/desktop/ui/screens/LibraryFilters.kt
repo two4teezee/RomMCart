@@ -6,12 +6,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -51,6 +52,7 @@ enum class LibrarySort(val label: String) { ALPHA("A-Z"), RECENT("Recent") }
 data class LibraryFilterState(
     val sort: LibrarySort = LibrarySort.ALPHA,
     val favoritesOnly: Boolean = false,
+    val downloadedOnly: Boolean = false,
     val searchTerm: String = "",
     val platformIds: Set<Long> = emptySet(),
     val genres: Set<String> = emptySet(),
@@ -83,6 +85,7 @@ fun List<Game>.applyLibraryFilters(filters: LibraryFilterState): List<Game> {
         list = list.filter { it.searchTitle.contains(needle) }
     }
     if (filters.favoritesOnly) list = list.filter { it.isFavorite }
+    if (filters.downloadedOnly) list = list.filter { it.isDownloaded }
     if (filters.platformIds.isNotEmpty()) list = list.filter { it.platformId in filters.platformIds }
     if (filters.genres.isNotEmpty()) list = list.filter { g -> g.genreList.any { it in filters.genres } }
     if (filters.franchises.isNotEmpty()) list = list.filter { g -> g.franchiseList.any { it in filters.franchises } }
@@ -111,16 +114,21 @@ class LibraryFilterOptions(games: List<Game>, showPlatform: Boolean, platformNam
     val languages = games.flatMap { it.languageList }.distinct().sorted()
 }
 
-/** Inline search box for the Library screen's filter bar. */
+/** Inline search box, used by the Library screen's filter bar and reused elsewhere for similar list searches. */
 @Composable
-fun LibrarySearchField(value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier) {
+fun LibrarySearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "Search library...",
+) {
     val colors = LocalArgosyColors.current
     val focusActions = LocalFocusActions.current
     Box(
         modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        if (value.isEmpty()) Text("Search library...", color = colors.onFaint, fontSize = Tokens.FontSm)
+        if (value.isEmpty()) Text(placeholder, color = colors.onFaint, fontSize = Tokens.FontSm)
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
@@ -132,25 +140,31 @@ fun LibrarySearchField(value: String, onValueChange: (String) -> Unit, modifier:
     }
 }
 
-/** Centered popup with a checkbox multi-select dropdown per filter category. */
+/**
+ * Persistent right-side filter panel (same shape as the Quick Settings drawer), rather than a
+ * dismiss-on-click-outside popup — it stays open alongside the game grid so the user can keep
+ * browsing with their filter selections visible. Toggled by the Library screen's "Filters" chip.
+ */
 @Composable
-fun LibraryFilterPopup(
+fun LibraryFilterPanel(
     options: LibraryFilterOptions,
     filters: LibraryFilterState,
     onChange: (LibraryFilterState) -> Unit,
-    onDismiss: () -> Unit,
 ) {
     val colors = LocalArgosyColors.current
-    Box(Modifier.fillMaxSize().background(colors.scrim).clickable(onClick = onDismiss)) {
-        GlassPanel(Modifier.align(Alignment.Center).width(420.dp).heightIn(max = 560.dp)) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Filters", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    if (filters.activeFacetCount > 0) {
-                        FilterChip("Clear all", false) { onChange(filters.clearFacets()) }
-                    }
-                }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    GlassPanel(Modifier.fillMaxHeight().width(340.dp), cornerRadius = 0.dp) {
+        Column(Modifier.padding(20.dp).fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Filters", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                FilterChip("Clear all", false, enabled = filters.activeFacetCount > 0) { onChange(filters.clearFacets()) }
+            }
+            val listState = rememberLazyListState()
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().padding(end = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     if (options.platforms.isNotEmpty()) {
                         item {
                             FilterCategoryDropdown("Platform", options.platforms, filters.platformIds) {
@@ -165,6 +179,10 @@ fun LibraryFilterPopup(
                     item { FilterCategoryDropdown("Region", options.regions.map { it to it }, filters.regions) { onChange(filters.copy(regions = it)) } }
                     item { FilterCategoryDropdown("Language", options.languages.map { it to it }, filters.languages) { onChange(filters.copy(languages = it)) } }
                 }
+                androidx.compose.foundation.VerticalScrollbar(
+                    adapter = androidx.compose.foundation.rememberScrollbarAdapter(listState),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                )
             }
         }
     }

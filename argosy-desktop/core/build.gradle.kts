@@ -24,7 +24,7 @@ dependencies {
     implementation(libs.xz)
     implementation(libs.zstd.jni)
 
-    implementation(libs.slf4j.nop)
+    api(libs.slf4j.simple)
 
     testImplementation(kotlin("test"))
 }

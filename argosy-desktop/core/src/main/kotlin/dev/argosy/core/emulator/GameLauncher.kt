@@ -69,13 +69,8 @@ class GameLauncher(
         return gameFileDao.getByGame(game.id).firstOrNull { it.localPath != null && File(it.localPath!!).exists() }?.localPath
     }
 
-    private fun autoSelectEmulator(platformSlug: String): Emulator? {
-        val installed = emulatorDao.getAll()
-        // Prefer a matching standalone emulator, then RetroArch.
-        val standalone = EmulatorRegistry.standaloneFor(platformSlug)
-        standalone?.let { known -> installed.firstOrNull { it.id == known.id }?.let { return it } }
-        return installed.firstOrNull { it.kind == EmulatorKind.RETROARCH }
-    }
+    private fun autoSelectEmulator(platformSlug: String): Emulator? =
+        EmulatorRegistry.autoSelect(platformSlug, emulatorDao.getAll())
 
     private fun buildCommand(
         emulator: Emulator,
@@ -85,7 +80,13 @@ class GameLauncher(
         customArgs: String?,
     ): List<String>? {
         val known = EmulatorRegistry.byId(emulator.id)
-        val command = mutableListOf(emulator.executablePath)
+        // A macOS .app bundle can't be exec'd directly (it's a directory) — resolve to the real binary inside it.
+        val exePath = if (MacAppBundle.isBundle(emulator.executablePath)) {
+            MacAppBundle.resolveExecutable(emulator.executablePath) ?: emulator.executablePath
+        } else {
+            emulator.executablePath
+        }
+        val command = mutableListOf(exePath)
 
         if (emulator.kind == EmulatorKind.RETROARCH) {
             val corePath = resolveCorePath(emulator, coreId ?: EmulatorRegistry.defaultCore(platformSlug))

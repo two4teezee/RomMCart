@@ -3,8 +3,11 @@ package dev.argosy.core.api
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.plugin
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
 import io.ktor.client.request.forms.FormDataContent
 import io.ktor.client.request.forms.MultiPartFormDataContent
@@ -29,19 +32,31 @@ import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import org.slf4j.LoggerFactory
 import java.io.File
+import java.util.Base64
 
 class RomMApiException(val status: Int, message: String) : Exception("HTTP $status: $message")
 
 /**
- * RomM HTTP API client. One instance per (baseUrl, token) pair; the token is
- * read through [tokenProvider] on every request so refreshes take effect.
+ * RomM HTTP API client. One instance per baseUrl. Reads the current access token from
+ * [tokenStore] on every request, and transparently refreshes it (proactively when it's about
+ * to expire, reactively on an auth-shaped failure) so a mid-session expiry never surfaces as a
+ * silent empty result. The user's server returns 500 (not 401) for expired tokens, so the
+ * reactive path treats 401/403/500 alike rather than relying on Ktor's Auth plugin.
  */
 class RomMApi(
     baseUrl: String,
-    private val tokenProvider: () -> String?,
+    private val tokenStore: TokenStore,
 ) {
+    private val log = LoggerFactory.getLogger("dev.argosy.core.api.RomMApi")
+
     /** Normalized base URL, always ending in '/'. */
     val baseUrl: String = baseUrl.trim().removeSuffix("/") + "/"
 
@@ -53,6 +68,8 @@ class RomMApi(
         encodeDefaults = false
     }
 
+    private val refreshMutex = Mutex()
+
     val client = HttpClient(OkHttp) {
         install(ContentNegotiation) { json(json) }
         install(HttpTimeout) {
@@ -63,6 +80,38 @@ class RomMApi(
         expectSuccess = false
     }
 
+    init {
+        client.plugin(HttpSend).intercept { request ->
+            val authHeader = request.headers[HttpHeaders.Authorization]
+            // Only authenticated requests participate in refresh; heartbeat/login/refresh/pairing
+            // carry no Authorization header, so they short-circuit here and can't recurse.
+            if (authHeader?.startsWith("Bearer ") != true) return@intercept execute(request)
+            var usedToken = authHeader.removePrefix("Bearer ")
+
+            // Proactive: if this JWT expires within 60s, refresh before spending the request.
+            val exp = jwtExpEpochSeconds(usedToken)
+            if (exp != null && exp - nowSeconds() < 60) {
+                refresh(usedToken)?.let { fresh ->
+                    setAuthHeader(request, fresh)
+                    usedToken = fresh
+                }
+            }
+
+            var call = execute(request)
+            val status = call.response.status.value
+            // Reactive: an auth-shaped failure (this server 500s on expiry) triggers one refresh+retry.
+            if (status == 401 || status == 403 || status == 500) {
+                refresh(usedToken)?.let { fresh ->
+                    if (fresh != usedToken) {
+                        setAuthHeader(request, fresh)
+                        call = execute(request)
+                    }
+                }
+            }
+            call
+        }
+    }
+
     private fun url(path: String) = baseUrl + path.removePrefix("/")
 
     private suspend inline fun <reified T> HttpResponse.parse(): T {
@@ -70,8 +119,60 @@ class RomMApi(
         return body()
     }
 
-    private fun io.ktor.client.request.HttpRequestBuilder.auth() {
-        tokenProvider()?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+    private fun HttpRequestBuilder.auth() {
+        tokenStore.accessToken?.let { header(HttpHeaders.Authorization, "Bearer $it") }
+    }
+
+    private fun setAuthHeader(request: HttpRequestBuilder, token: String) {
+        request.headers.remove(HttpHeaders.Authorization)
+        request.headers.append(HttpHeaders.Authorization, "Bearer $token")
+    }
+
+    private fun nowSeconds() = System.currentTimeMillis() / 1000
+
+    /**
+     * Single-flight token refresh. Returns the current valid access token (possibly refreshed by
+     * a concurrent caller). [usedToken] is the token the failing request carried; if the store
+     * already holds a different one, another coroutine refreshed and we reuse it without burning
+     * the (rotated, single-use) refresh token again.
+     */
+    private suspend fun refresh(usedToken: String): String? = refreshMutex.withLock {
+        val current = tokenStore.accessToken
+        if (current != null && current != usedToken) return current
+        val storedRefresh = tokenStore.refreshToken
+        if (storedRefresh == null) {
+            log.warn("Session expired: no refresh token stored (re-authentication required)")
+            tokenStore.onSessionExpired()
+            return null
+        }
+        return try {
+            log.info("Refreshing access token")
+            val token = refreshToken(storedRefresh)
+            tokenStore.persist(token.accessToken, token.refreshToken)
+            log.info("Access token refreshed")
+            token.accessToken
+        } catch (e: RomMApiException) {
+            log.warn("Token refresh rejected (HTTP {}); session expired", e.status)
+            if (e.status in 400..499) tokenStore.onSessionExpired()
+            null
+        } catch (e: Exception) {
+            // Transient (network) failure: don't nuke the session, just let the original error stand.
+            log.warn("Token refresh failed transiently: {}", e.message)
+            null
+        }
+    }
+
+    /** Decodes a JWT's `exp` (epoch seconds), or null if the token isn't a JWT (e.g. pairing token). */
+    private fun jwtExpEpochSeconds(token: String): Long? {
+        val parts = token.split(".")
+        if (parts.size != 3) return null
+        return try {
+            val padded = parts[1].padEnd((parts[1].length + 3) / 4 * 4, '=')
+            val payload = String(Base64.getUrlDecoder().decode(padded))
+            json.parseToJsonElement(payload).jsonObject["exp"]?.jsonPrimitive?.longOrNull
+        } catch (e: Exception) {
+            null
+        }
     }
 
     fun close() = client.close()
@@ -319,6 +420,9 @@ class RomMApi(
         file: File,
         deviceId: String? = null,
         slot: String? = null,
+        overwrite: Boolean? = null,
+        autocleanup: Boolean? = null,
+        autocleanupLimit: Int? = null,
     ): RomMSave =
         client.post(url("api/saves")) {
             auth()
@@ -326,6 +430,9 @@ class RomMApi(
             emulator?.let { parameter("emulator", it) }
             deviceId?.let { parameter("device_id", it) }
             slot?.let { parameter("slot", it) }
+            overwrite?.let { parameter("overwrite", it) }
+            autocleanup?.let { parameter("autocleanup", it) }
+            autocleanupLimit?.let { parameter("autocleanup_limit", it) }
             setBody(multipartFile("saveFile", file))
         }.parse()
 
@@ -369,7 +476,7 @@ class RomMApi(
 
     // -- Devices -------------------------------------------------------------
 
-    suspend fun registerDevice(registration: DeviceRegistration): RomMDevice =
+    suspend fun registerDevice(registration: DeviceRegistration): DeviceCreateResponse =
         client.post(url("api/devices")) {
             auth()
             contentType(ContentType.Application.Json)
@@ -395,7 +502,7 @@ class RomMApi(
             setBody(request)
         }.parse()
 
-    suspend fun completeSyncSession(sessionId: String, completed: Int, failed: Int) {
+    suspend fun completeSyncSession(sessionId: Long, completed: Int, failed: Int) {
         client.post(url("api/sync/sessions/$sessionId/complete")) {
             auth()
             contentType(ContentType.Application.Json)
@@ -430,7 +537,11 @@ class RomMApi(
      * covers under /assets or /library, etc.) to [target].
      */
     suspend fun downloadAsset(pathOrUrl: String, target: File) {
-        val u = if (pathOrUrl.startsWith("http")) pathOrUrl else url(pathOrUrl.removePrefix("/"))
+        // Real asset paths (e.g. a state's download_path) embed the human-readable file name
+        // as-is, spaces included — cover art paths happen to be purely numeric so this never
+        // surfaced before, but a raw space breaks HTTP request-line parsing if left unencoded.
+        val safePath = pathOrUrl.replace(" ", "%20")
+        val u = if (safePath.startsWith("http")) safePath else url(safePath.removePrefix("/"))
         streamDownload(u, target, 0) { _, _ -> }
     }
 

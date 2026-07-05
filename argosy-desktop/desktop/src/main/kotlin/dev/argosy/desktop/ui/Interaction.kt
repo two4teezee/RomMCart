@@ -2,8 +2,10 @@ package dev.argosy.desktop.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -31,6 +33,7 @@ fun Modifier.focusItem(
             if (fs.isFocused) focusActions.setActions(onConfirm, onContext) else focusActions.clearIf(onConfirm)
         }
         .focusable(interactionSource = interactionSource)
+        .hoverable(interactionSource = interactionSource)
         .clickable(interactionSource = interactionSource, indication = null, onClick = onConfirm)
 }
 
@@ -38,4 +41,11 @@ fun Modifier.focusItem(
 fun MutableInteractionSource.isFocused(): Boolean {
     val focused by collectIsFocusedAsState()
     return focused
+}
+
+/** Mouse-hover state, for revealing a hover-only affordance (e.g. an edit icon) on a card. */
+@Composable
+fun MutableInteractionSource.isHovered(): Boolean {
+    val hovered by collectIsHoveredAsState()
+    return hovered
 }

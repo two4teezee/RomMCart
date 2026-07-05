@@ -93,7 +93,25 @@ data class GameFile(
     val fileSizeBytes: Long = 0,
     val localPath: String? = null,
     val discIndex: Int? = null,
-)
+) {
+    val isDownloaded: Boolean get() = localPath != null
+    /** A launchable alternate version (translation/hack/patch/…), as opposed to the base ROM. */
+    val isVariant: Boolean get() = category?.lowercase() in VARIANT_CATEGORIES
+    /** Launchable as a ROM: the base game (null / "game") or a playable variant — not a manual/soundtrack/etc. */
+    val isPlayable: Boolean get() = category == null || category.lowercase() in PLAYABLE_CATEGORIES
+
+    /** A human label for the file, e.g. "Base game", "Translation", "Hack". */
+    val variantLabel: String get() = when (val c = category?.lowercase()) {
+        null, "game" -> "Base game"
+        else -> c.replaceFirstChar { it.uppercase() }
+    }
+
+    companion object {
+        /** RomM RomFileCategory values that are alternate playable ROMs (not the base, not media). */
+        val VARIANT_CATEGORIES = setOf("hack", "translation", "patch", "mod", "update", "demo", "prototype", "dlc")
+        val PLAYABLE_CATEGORIES = VARIANT_CATEGORIES + setOf("game")
+    }
+}
 
 /** A user or virtual/smart collection. */
 data class Collection(
@@ -107,6 +125,8 @@ data class Collection(
     val gameIds: List<Long> = emptyList(),
     val isPinned: Boolean = false,
     val pinOrder: Int = 0,
+    val addedAt: Long = System.currentTimeMillis(),
+    val isHidden: Boolean = false,
 )
 
 private fun String?.toPipeList(): List<String> =
@@ -199,13 +219,22 @@ data class PlaySession(
     val uploaded: Boolean = false,
 )
 
-/** Save sync bookkeeping for a game/emulator pair. */
+/**
+ * RomM treats saves (in-game save files) and states (emulator save-states) as two distinct
+ * kinds of asset — separate server endpoints (`/api/saves` vs `/api/states`), separate schemas,
+ * and no cross-sync between them. This mirrors that split locally rather than lumping both into
+ * one "saves" bucket.
+ */
+enum class SaveKind { SAVE, STATE }
+
+/** Save/state sync bookkeeping for a game/emulator pair. [kind] disambiguates which server resource [serverSaveId] refers to. */
 data class SaveSyncRecord(
     val id: Long = 0,
     val gameId: Long,
     val rommId: Long,
     val emulator: String?,
     val fileName: String,
+    val kind: SaveKind = SaveKind.SAVE,
     val slot: String? = null,
     val localPath: String? = null,
     val localHash: String? = null,
@@ -215,6 +244,12 @@ data class SaveSyncRecord(
     val serverUpdatedAt: String? = null,
     val lastUploadedHash: String? = null,
     val status: SaveSyncStatus = SaveSyncStatus.UNKNOWN,
+    /**
+     * The server's stored filename, which can differ from [fileName]: RomM rewrites slotted
+     * uploads with a " [YYYY-MM-DD_HH-MM-SS]" datetime tag. [fileName] stays the local name
+     * (what scanLocal matches on); this holds the server's name for download/matching.
+     */
+    val serverFileName: String? = null,
 )
 
 enum class SaveSyncStatus { UNKNOWN, SYNCED, LOCAL_NEWER, SERVER_NEWER, CONFLICT }

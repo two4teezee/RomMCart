@@ -38,7 +38,7 @@ fun DownloadsScreen(app: AppState) {
         Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
             Text("Downloads", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
             Box(Modifier.weight(1f))
-            FilterChip("Clear completed", false) { app.downloadManager.clearCompleted() }
+            FilterChip("Clear Completed and Failed", false) { app.downloadManager.clearCompletedAndFailed() }
         }
         if (queue.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -46,20 +46,26 @@ fun DownloadsScreen(app: AppState) {
             }
         } else {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(queue, key = { it.id }) { item -> DownloadRow(item) }
+                items(queue, key = { it.id }) { item ->
+                    DownloadRow(item) { app.downloadManager.cancel(item.id) }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun DownloadRow(item: DownloadItem) {
+private fun DownloadRow(item: DownloadItem, onCancel: () -> Unit) {
     val colors = LocalArgosyColors.current
+    val cancellable = item.status == DownloadStatus.QUEUED || item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.EXTRACTING
     GlassPanel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(item.title, color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(statusLabel(item), color = statusColor(item, colors), fontSize = Tokens.FontSm)
+                if (cancellable) {
+                    Box(Modifier.padding(start = 8.dp)) { FilterChip("Cancel", false, onClick = onCancel) }
+                }
             }
             Text("${item.platformSlug} • ${item.fileName}", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
             if (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.EXTRACTING) {

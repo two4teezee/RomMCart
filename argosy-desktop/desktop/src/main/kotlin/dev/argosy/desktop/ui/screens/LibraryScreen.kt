@@ -46,64 +46,81 @@ fun LibraryScreen(app: AppState, platformId: Long?) {
     // (otherwise a stale platform selection from the all-library view could zero out results here).
     var filters by remember(platformId) { mutableStateOf(LibraryFilterState()) }
     var showFilters by remember { mutableStateOf(false) }
+    var showHiddenOnly by remember(platformId) { mutableStateOf(false) }
 
-    val baseGames = remember(library, platformId) {
-        if (platformId != null) app.gamesForPlatform(platformId) else library.allGames
+    val baseGames = remember(library, platformId, showHiddenOnly) {
+        if (showHiddenOnly) {
+            app.hiddenGames(platformId)
+        } else if (platformId != null) {
+            app.gamesForPlatform(platformId)
+        } else {
+            library.allGames
+        }
     }
     val options = remember(baseGames, platformId) {
         LibraryFilterOptions(baseGames, showPlatform = platformId == null) { id -> app.platformById(id)?.displayName ?: "Unknown" }
     }
     val games = remember(baseGames, filters) { baseGames.applyLibraryFilters(filters) }
 
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().background(colors.base)) {
-            Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Text(title, color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 24.dp))
-                LibrarySearchField(filters.searchTerm, onValueChange = { filters = filters.copy(searchTerm = it) }, modifier = Modifier.width(220.dp).padding(end = 16.dp))
-                FilterChip("A-Z", filters.sort == LibrarySort.ALPHA) { filters = filters.copy(sort = LibrarySort.ALPHA) }
-                FilterChip("Recent", filters.sort == LibrarySort.RECENT) { filters = filters.copy(sort = LibrarySort.RECENT) }
-                FilterChip("Favorites", filters.favoritesOnly) { filters = filters.copy(favoritesOnly = !filters.favoritesOnly) }
-                FilterChip(
-                    if (filters.activeFacetCount > 0) "Filters (${filters.activeFacetCount})" else "Filters",
-                    filters.activeFacetCount > 0,
-                ) { showFilters = true }
-                Box(Modifier.weight(1f))
-                Text("${games.size} games", color = colors.onMuted)
+    Column(Modifier.fillMaxSize().background(colors.base)) {
+        Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.padding(end = 24.dp)) {
+                Text(title, color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
+                Text("${games.size} games", color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 2.dp))
             }
+            LibrarySearchField(filters.searchTerm, onValueChange = { filters = filters.copy(searchTerm = it) }, modifier = Modifier.width(220.dp).padding(end = 16.dp))
+            FilterChip("A-Z", filters.sort == LibrarySort.ALPHA) { filters = filters.copy(sort = LibrarySort.ALPHA) }
+            FilterChip("Recent", filters.sort == LibrarySort.RECENT) { filters = filters.copy(sort = LibrarySort.RECENT) }
+            FilterChip("Favorites", filters.favoritesOnly) { filters = filters.copy(favoritesOnly = !filters.favoritesOnly) }
+            FilterChip("Downloaded", filters.downloadedOnly) { filters = filters.copy(downloadedOnly = !filters.downloadedOnly) }
+            FilterChip("Hidden", showHiddenOnly) { showHiddenOnly = !showHiddenOnly }
+            FilterChip(
+                if (filters.activeFacetCount > 0) "Filters (${filters.activeFacetCount})" else "Filters",
+                showFilters || filters.activeFacetCount > 0,
+            ) { showFilters = !showFilters }
+        }
 
+        Row(Modifier.fillMaxSize()) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 150.dp),
-                modifier = Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp),
+                modifier = Modifier.weight(1f).fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp),
                 contentPadding = PaddingValues(bottom = 48.dp),
             ) {
                 items(games, key = { it.id }) { game ->
                     GameCard(
                         game,
                         onOpen = { app.navigate(Screen.GameDetail(game.id)) },
-                        onContext = { app.toggleFavorite(game) },
+                        // While browsing hidden games, the useful quick action is unhiding them
+                        // rather than favoriting — there'd otherwise be no way to unhide short
+                        // of visiting the detail page for a game the grid doesn't even show.
+                        onContext = { if (showHiddenOnly) app.toggleHidden(game) else app.toggleFavorite(game) },
                     )
                 }
             }
-        }
 
-        if (showFilters) {
-            LibraryFilterPopup(options, filters, onChange = { filters = it }) { showFilters = false }
+            if (showFilters) {
+                LibraryFilterPanel(options, filters, onChange = { filters = it })
+            }
         }
     }
 }
 
 @Composable
-fun FilterChip(label: String, active: Boolean, onClick: () -> Unit) {
+fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
-    val focused = interaction.isFocused()
+    val focused = enabled && interaction.isFocused()
     Box(
         Modifier.padding(end = 8.dp)
             .clip(RoundedCornerShape(Tokens.RadiusPill))
-            .background(if (active) colors.primary else if (focused) colors.surfaceStrong else colors.surface)
-            .focusItem(interaction, onConfirm = onClick)
+            .background(if (active && enabled) colors.primary else if (focused) colors.surfaceStrong else colors.surface)
+            .focusItem(interaction, onConfirm = { if (enabled) onClick() })
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        Text(label, color = if (active) androidx.compose.ui.graphics.Color.White else colors.onMuted, fontSize = Tokens.FontSm)
+        Text(
+            label,
+            color = if (!enabled) colors.onFaint else if (active) androidx.compose.ui.graphics.Color.White else colors.onMuted,
+            fontSize = Tokens.FontSm,
+        )
     }
 }
