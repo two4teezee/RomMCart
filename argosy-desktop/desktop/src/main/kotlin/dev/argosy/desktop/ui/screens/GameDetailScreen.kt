@@ -29,8 +29,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Adjust
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.DoNotDisturb
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
@@ -47,9 +54,7 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.LocalFireDepartment
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Slider
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -149,7 +154,7 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
                 Text(game.title, color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
                 GameInfoRow(app, game)
                 Spacer(Modifier.height(16.dp))
-                ActionRow(app, game, onAddToCollection = { showCollections = true })
+                ActionRow(app, game, onAddToCollection = { showCollections = true }, onShowFiles = { tab = DetailTab.FILES })
                 Spacer(Modifier.height(20.dp))
                 DetailTabBar(app, game, tab, mediaCount) { tab = it }
                 Spacer(Modifier.height(16.dp))
@@ -293,46 +298,116 @@ private fun PillBadge(text: String) {
 
 /** Play + Download(picker) + secondary circle actions, with rating/difficulty pickers pushed right. */
 @Composable
-private fun ActionRow(app: AppState, game: Game, onAddToCollection: () -> Unit) {
+private fun ActionRow(app: AppState, game: Game, onAddToCollection: () -> Unit, onShowFiles: () -> Unit) {
     val downloadQueue by app.downloadQueue.collectAsState()
-    val hasVariants = remember(game.id) { app.hasVariants(game) }
-    val files = remember(game.id, game.localPath, downloadQueue) {
-        if (hasVariants) app.gameFiles(game).filter { it.isPlayable }.sortedBy { it.isVariant } else emptyList()
+    // Playable files already on disk — when there's more than one, the Play pill gains a file picker.
+    val localFiles = remember(game.id, game.localPath, downloadQueue) {
+        app.gameFiles(game).filter { it.isPlayable && it.isDownloaded }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        PlayPill(enabled = game.isDownloaded) { app.launch(game) }
-        DownloadControl(app, game, files)
+        PlayPill(
+            enabled = game.isDownloaded,
+            files = localFiles,
+            activePath = game.localPath,
+            onPlay = { app.launch(game) },
+            onPick = { app.launchFile(game, it) },
+        )
+        DownloadControl(app, game, onShowFiles)
         CircleAction(Icons.Filled.Share, "Share", enabled = false) {}
         CircleAction(
             if (game.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
             "Favorite", active = game.isFavorite,
         ) { app.toggleFavorite(game) }
         CircleAction(Icons.Filled.BookmarkBorder, "Add to collection") { onAddToCollection() }
-        CircleAction(Icons.Filled.Adjust, "Status", enabled = false) {}
+        StatusPicker(app, game)
         Spacer(Modifier.weight(1f))
         CompletionPicker(game.completion) { app.setUserCompletion(game, it) }
         ValuePicker("Rating", Icons.Filled.Star, Icons.Filled.StarBorder, game.userRating, Tokens.RatingGold) { app.setUserRating(game, it) }
-        ValuePicker("Difficulty", Icons.Filled.LocalFireDepartment, Icons.Outlined.LocalFireDepartment, game.userDifficulty, Tokens.Warning) { app.setUserDifficulty(game, it) }
+        ValuePicker("Difficulty", Icons.Filled.LocalFireDepartment, Icons.Outlined.LocalFireDepartment, game.userDifficulty, Tokens.Danger) { app.setUserDifficulty(game, it) }
     }
 }
 
 @Composable
-private fun PlayPill(enabled: Boolean, onClick: () -> Unit) {
+private fun PlayPill(
+    enabled: Boolean,
+    files: List<dev.argosy.core.model.GameFile>,
+    activePath: String?,
+    onPlay: () -> Unit,
+    onPick: (dev.argosy.core.model.GameFile) -> Unit,
+) {
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
-    Row(
-        Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
-            .background(if (!enabled) colors.surface else if (focused) Tokens.OverlayEmphasis else colors.primary)
-            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-            .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier)
-            .padding(horizontal = 24.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val fg = if (!enabled) colors.onFaint else if (focused) Tokens.OverlayEmphasisText else Color.White
-        Icon(Icons.Filled.PlayArrow, null, tint = fg, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(6.dp))
-        Text("Play", color = fg, fontWeight = FontWeight.Bold)
+    val multi = enabled && files.size > 1
+    var open by remember { mutableStateOf(false) }
+    var anchorHeight by remember { mutableStateOf(0) }
+    val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+    val bg = if (!enabled) colors.surface else if (focused) Tokens.OverlayEmphasis else colors.primary
+    val fg = if (!enabled) colors.onFaint else if (focused) Tokens.OverlayEmphasisText else Color.White
+    Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
+        Row(
+            Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
+                .background(bg)
+                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Left: Play the current file.
+            Row(
+                Modifier.then(if (enabled) Modifier.focusItem(interaction, onConfirm = onPlay) else Modifier)
+                    .padding(start = 24.dp, end = if (multi) 14.dp else 24.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.PlayArrow, null, tint = fg, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Play", color = fg, fontWeight = FontWeight.Bold)
+            }
+            // Right: divider + caret to pick which file to play.
+            if (multi) {
+                Box(Modifier.width(1.dp).height(22.dp).background(fg.copy(alpha = 0.5f)))
+                Box(
+                    Modifier.clickable { open = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.ArrowDropDown, "Choose file to play", tint = fg, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+        if (open && multi) {
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, anchorHeight + gap),
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Column(
+                    Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                        .clip(RoundedCornerShape(10.dp)).background(colors.panel)
+                        .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(vertical = 8.dp),
+                ) {
+                    Text(
+                        "Play with…",
+                        color = colors.onMuted, fontSize = Tokens.FontXs, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                    files.forEach { file ->
+                        val active = file.localPath != null && file.localPath == activePath
+                        Row(
+                            Modifier.fillMaxWidth().clickable { open = false; onPick(file) }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(file.variantLabel, color = if (active) colors.primary else colors.onBase, fontSize = Tokens.FontMd, maxLines = 1)
+                                Text(file.fileName, color = colors.onFaint, fontSize = Tokens.FontXs, maxLines = 1)
+                            }
+                            if (active) Icon(Icons.Filled.Check, null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -360,43 +435,139 @@ private fun CircleAction(icon: ImageVector, desc: String, enabled: Boolean = tru
     }
 }
 
-/** Download action: a circle button that downloads directly, or opens a file picker for multi-file games. */
+/** A RomM play status: server enum value, its menu label, and icon. */
+private data class StatusOption(val value: String, val label: String, val icon: ImageVector)
+
+private val STATUS_OPTIONS = listOf(
+    StatusOption("incomplete", "Incomplete", Icons.Filled.HourglassEmpty),
+    StatusOption("finished", "Finished", Icons.Filled.Flag),
+    StatusOption("completed_100", "Completed 100%", Icons.Filled.EmojiEvents),
+    StatusOption("retired", "Retired", Icons.Filled.DoNotDisturb),
+    StatusOption("never_playing", "Never Playing", Icons.Filled.Block),
+)
+
+/**
+ * Status circle button: shows the current status's icon (or a neutral one) and opens a menu to set the
+ * play status (single-select enum), toggle Now Playing / Backlogged, and toggle Hidden. All synced.
+ */
 @Composable
-private fun DownloadControl(app: AppState, game: Game, files: List<dev.argosy.core.model.GameFile>) {
+private fun StatusPicker(app: AppState, game: Game) {
     val colors = LocalArgosyColors.current
-    var menuOpen by remember { mutableStateOf(false) }
-    Box {
-        CircleAction(Icons.Filled.Download, "Download") {
-            if (files.isEmpty()) app.download(game) else menuOpen = true
-        }
-        if (files.isNotEmpty()) {
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                files.forEach { file ->
-                    val isActive = file.isDownloaded && file.localPath == game.localPath
-                    val state = when {
-                        isActive -> "Active · press Play to launch"
-                        file.isDownloaded -> "Downloaded · tap to set active"
-                        else -> "Not downloaded · tap to download"
-                    }
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(
-                                    file.variantLabel + if (isActive) "  ●" else "",
-                                    color = if (isActive) Tokens.Success else colors.onBase,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text("$state  ·  ${file.fileName}", color = colors.onFaint, fontSize = Tokens.FontXs)
-                            }
-                        },
-                        onClick = {
-                            menuOpen = false
-                            if (file.isDownloaded) app.setActiveFile(game, file) else app.downloadFile(game, file)
-                        },
-                    )
+    var open by remember { mutableStateOf(false) }
+    var anchorHeight by remember { mutableStateOf(0) }
+    val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+    val current = STATUS_OPTIONS.firstOrNull { it.value == game.status }
+    val interaction = rememberInteraction()
+    val focused = interaction.isFocused()
+    // Icons for every active state (status enum in the accent colour; the toggles muted). A pill grows
+    // to fit them; with nothing set it's a single neutral icon (circle-like).
+    val activeIcons = buildList {
+        current?.let { add(it.icon to true) }
+        if (game.nowPlaying) add(Icons.Filled.SportsEsports to false)
+        if (game.backlogged) add(Icons.Filled.Schedule to false)
+        if (game.isHidden) add(Icons.Filled.VisibilityOff to false)
+    }
+    Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
+        Row(
+            Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
+                .background(if (focused) colors.surfaceStrong else colors.surface)
+                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+                .focusItem(interaction, onConfirm = { open = true })
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (activeIcons.isEmpty()) {
+                Icon(Icons.Filled.Adjust, "Status", tint = colors.onMuted, modifier = Modifier.size(20.dp))
+            } else {
+                activeIcons.forEach { (ic, primary) ->
+                    Icon(ic, null, tint = if (primary) colors.primary else colors.onMuted, modifier = Modifier.size(20.dp))
                 }
             }
         }
+        if (open) {
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, anchorHeight + gap),
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Column(
+                    Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.panel)
+                        .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(vertical = 8.dp),
+                ) {
+                    STATUS_OPTIONS.forEach { opt ->
+                        StatusRow(opt.icon, opt.label, active = game.status == opt.value) {
+                            // Re-selecting the current status clears it.
+                            app.setUserStatus(game, if (game.status == opt.value) null else opt.value)
+                            open = false
+                        }
+                    }
+                    StatusDivider()
+                    StatusRow(Icons.Filled.SportsEsports, "Now Playing", active = game.nowPlaying, check = true) { app.setNowPlaying(game, !game.nowPlaying); open = false }
+                    StatusRow(Icons.Filled.Schedule, "Backlogged", active = game.backlogged, check = true) { app.setBacklogged(game, !game.backlogged); open = false }
+                    StatusDivider()
+                    StatusRow(Icons.Filled.VisibilityOff, "Hidden", active = game.isHidden, check = true) { app.setHidden(game, !game.isHidden); open = false }
+                    StatusDivider()
+                    // Clear every status, flag and hidden state in one go.
+                    val anySet = game.status != null || game.nowPlaying || game.backlogged || game.isHidden
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable(enabled = anySet) {
+                                if (game.status != null) app.setUserStatus(game, null)
+                                if (game.nowPlaying) app.setNowPlaying(game, false)
+                                if (game.backlogged) app.setBacklogged(game, false)
+                                if (game.isHidden) app.setHidden(game, false)
+                                open = false
+                            }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        val danger = if (anySet) Tokens.Danger else colors.onFaint
+                        Icon(Icons.Filled.Cancel, null, tint = danger, modifier = Modifier.size(20.dp))
+                        Text("Clear all", color = danger, fontSize = Tokens.FontMd)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusRow(icon: ImageVector, label: String, active: Boolean, check: Boolean = false, onClick: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, null, tint = if (active) colors.primary else colors.onMuted, modifier = Modifier.size(20.dp))
+        Text(label, color = if (active) colors.primary else colors.onBase, fontSize = Tokens.FontMd, maxLines = 1, modifier = Modifier.weight(1f))
+        // Toggle items show a check when on (matching the reference menu); enum rows don't.
+        if (check && active) Icon(Icons.Filled.Check, null, tint = colors.primary, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun StatusDivider() {
+    Box(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 12.dp)
+            .height(1.dp).background(LocalArgosyColors.current.onFaint.copy(alpha = 0.2f)),
+    )
+}
+
+/** Download action: a circle button that downloads directly, or opens a file picker for multi-file games. */
+@Composable
+private fun DownloadControl(app: AppState, game: Game, onShowFiles: () -> Unit) {
+    // Single-file games download straight from the button; multi-file games send the user to the
+    // Files tab to pick which file(s) to download.
+    val fileCount = remember(game.id) { app.gameFiles(game).size }
+    CircleAction(Icons.Filled.Download, "Download") {
+        if (fileCount > 1) onShowFiles() else app.download(game)
     }
 }
 

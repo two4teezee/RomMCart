@@ -243,6 +243,17 @@ class SaveSyncEngine(
 
     private fun handlerFor(emulator: Emulator): SaveHandler? = handlers.firstOrNull { it.handles(emulator) }
 
+    /** The save + state directories to watch during a play session ("watch saves during play"). */
+    fun watchDirsFor(game: Game): List<java.nio.file.Path> {
+        val emulator = emulatorFor(game) ?: return emptyList()
+        val handler = handlerFor(emulator) ?: return emptyList()
+        val coreId = coreIdFor(game)
+        return listOfNotNull(
+            handler.targetDir(game, emulator, SaveKind.SAVE, coreId),
+            handler.targetDir(game, emulator, SaveKind.STATE, coreId),
+        ).map { it.toPath() }.distinct()
+    }
+
     /** Discovers local saves and states for a game and updates their sync records. */
     fun scanLocal(game: Game): List<LocalSave> {
         val emulator = emulatorFor(game) ?: return emptyList()

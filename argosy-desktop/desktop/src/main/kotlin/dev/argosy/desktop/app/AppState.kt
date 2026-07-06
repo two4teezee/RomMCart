@@ -102,6 +102,7 @@ class AppState(
     private val gameLauncher: GameLauncher,
     private val playSessionTracker: PlaySessionTracker,
     val saveSyncEngine: SaveSyncEngine,
+    private val saveWatcher: dev.argosy.core.savesync.SaveWatcher,
     val achievementService: AchievementService,
     private val backgroundScheduler: BackgroundScheduler,
     private val storageManager: StorageManager,
@@ -138,8 +139,26 @@ class AppState(
 
     init {
         playSessionTracker.onSessionEnd = { game ->
-            // Post-session save sync.
-            saveSyncEngine.syncGame(game)
+            // Stop watching, then (when the feature is on) reconcile saves and upload any states that
+            // changed during the session — the automatic half of "watch saves during play". Progress
+            // shows in the dock while it runs, then a brief "synced" flash that fades out.
+            saveWatcher.stop()
+            if (settings.current.saveWatcherEnabled) {
+                _saveSyncProgress.value = SaveSyncProgress(running = true, message = game.title)
+                var states = 0
+                val ok = runCatching {
+                    saveSyncEngine.syncGame(game).getOrThrow()
+                    states = saveSyncEngine.uploadChangedStates(game)
+                }.isSuccess
+                _saveSyncProgress.value = SaveSyncProgress(running = false)
+                flashSaveSync(
+                    if (ok) {
+                        "Saves synced — ${game.title}" + if (states > 0) " · uploaded $states state${if (states == 1) "" else "s"}" else ""
+                    } else {
+                        "Save sync failed — ${game.title}"
+                    },
+                )
+            }
             reloadLibrary()
         }
         // Refresh the library whenever a download finishes, so screens reading `game.isDownloaded`
@@ -318,6 +337,17 @@ class AppState(
     private val _saveSyncProgress = MutableStateFlow(SaveSyncProgress())
     val saveSyncProgress: StateFlow<SaveSyncProgress> = _saveSyncProgress.asStateFlow()
 
+    // A short-lived "saves synced" message shown in the dock after a sync completes, then auto-cleared
+    // (the UI fades it out). Used for the automatic post-play sync.
+    private val _saveSyncFlash = MutableStateFlow<String?>(null)
+    val saveSyncFlash: StateFlow<String?> = _saveSyncFlash.asStateFlow()
+    private var saveSyncFlashJob: kotlinx.coroutines.Job? = null
+    private fun flashSaveSync(message: String) {
+        saveSyncFlashJob?.cancel()
+        _saveSyncFlash.value = message
+        saveSyncFlashJob = scope.launch { kotlinx.coroutines.delay(4500); _saveSyncFlash.value = null }
+    }
+
     /**
      * Reconciles saves (bidirectional, via the negotiate API) and uploads any changed save-states,
      * across every downloaded game. Fire-and-forget action (like [syncDownloaded]) — progress shows in
@@ -409,8 +439,7 @@ class AppState(
     }
 
     fun toggleHidden(game: Game) {
-        gameDao.setHidden(game.id, !game.isHidden)
-        reloadLibrary()
+        setHidden(game, !game.isHidden)
     }
 
     /** Current server user's id, for distinguishing "my" notes from other users' public ones. */
@@ -558,6 +587,52 @@ class AppState(
         }
     }
 
+    /** Sets (or clears, with null) the play status enum and syncs it to the server. */
+    fun setUserStatus(game: Game, status: String?) {
+        gameDao.setStatus(game.id, status)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching { connection.api?.updateRomStatus(rommId, status) }
+            }
+        }
+    }
+
+    fun setNowPlaying(game: Game, value: Boolean) {
+        gameDao.setNowPlaying(game.id, value)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching { connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(nowPlaying = value)) }
+            }
+        }
+    }
+
+    fun setBacklogged(game: Game, value: Boolean) {
+        gameDao.setBacklogged(game.id, value)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching { connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(backlogged = value)) }
+            }
+        }
+    }
+
+    /** Sets hidden state and syncs it to the server. */
+    fun setHidden(game: Game, hidden: Boolean) {
+        gameDao.setHidden(game.id, hidden)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching { connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(hidden = hidden)) }
+            }
+        }
+    }
+
     /** Number of known local save + state records for a game, for the Save Data tab badge. */
     fun saveDataCount(game: Game): Int = saveSyncEngine.localRecordCount(game.id)
 
@@ -601,12 +676,16 @@ class AppState(
 
     fun launch(game: Game, chosenDiscPath: String? = null) {
         scope.launch {
-            // Pre-launch save sync (download newer server saves).
-            if (connection.isConnected) saveSyncEngine.syncGame(game)
+            // Pre-launch save sync (download newer server saves), when "watch saves during play" is on.
+            if (settings.current.saveWatcherEnabled && connection.isConnected) saveSyncEngine.syncGame(game)
             val result = withContext(Dispatchers.IO) { gameLauncher.launch(game, chosenDiscPath) }
             when (result) {
                 is LaunchResult.Started -> {
                     playSessionTracker.track(result.game, result.process)
+                    // Watch the emulator's save/state dirs during the session so changes are picked up.
+                    if (settings.current.saveWatcherEnabled) {
+                        runCatching { saveWatcher.start(result.game, saveSyncEngine.watchDirsFor(result.game)) }
+                    }
                     showToast("Launching ${game.title}")
                 }
                 is LaunchResult.NeedsDiscChoice, is LaunchResult.NeedsEmulator -> _launchResult.value = result

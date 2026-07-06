@@ -357,6 +357,14 @@ class GameDao(private val db: Database) {
         c.prepareStatement("UPDATE games SET status=? WHERE id=?").use { it.setString(1, status); it.setLong(2, id); it.executeUpdate() }
     }
 
+    fun setBacklogged(id: Long, value: Boolean) = db.write { c ->
+        c.prepareStatement("UPDATE games SET backlogged=? WHERE id=?").use { it.setInt(1, if (value) 1 else 0); it.setLong(2, id); it.executeUpdate() }
+    }
+
+    fun setNowPlaying(id: Long, value: Boolean) = db.write { c ->
+        c.prepareStatement("UPDATE games SET nowPlaying=? WHERE id=?").use { it.setInt(1, if (value) 1 else 0); it.setLong(2, id); it.executeUpdate() }
+    }
+
     fun recordPlay(id: Long, addedMinutes: Int, playedAt: Long) = db.write { c ->
         c.prepareStatement("UPDATE games SET playCount=playCount+1, playTimeMinutes=playTimeMinutes+?, lastPlayed=? WHERE id=?").use {
             it.setInt(1, addedMinutes); it.setLong(2, playedAt); it.setLong(3, id); it.executeUpdate()

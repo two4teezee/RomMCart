@@ -35,6 +35,9 @@ import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -285,6 +288,20 @@ class RomMApi(
 
     suspend fun getRom(id: Long): RomMRom =
         client.get(url("api/roms/$id")) { auth() }.parse()
+
+    /**
+     * Sets (or clears, with null) the play status. Uses an explicit JSON body so `null` is actually
+     * sent — the [RomUserProps] path omits nulls (explicitNulls=false), which can't clear a status.
+     */
+    suspend fun updateRomStatus(romId: Long, status: String?) {
+        val body = buildJsonObject { put("status", status?.let { JsonPrimitive(it) } ?: JsonNull) }
+        val response = client.put(url("api/roms/$romId/props")) {
+            auth()
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        if (!response.status.isSuccess()) throw RomMApiException(response.status.value, response.bodyAsText().take(300))
+    }
 
     suspend fun updateRomProps(romId: Long, props: RomUserProps) {
         // The endpoint takes RomUserData as an unembedded Body, so the props object is the request

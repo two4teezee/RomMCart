@@ -3,6 +3,7 @@ package dev.argosy.desktop.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -170,19 +171,26 @@ fun RootShell(app: AppState) {
             }
 
             // Persistent floating progress dock (bottom-right); shows live sync + download + save-sync
-            // progress, plus a tappable conflict card. Stays put as the user navigates; idle = nothing.
+            // progress, plus a tappable conflict card and a fading post-play "saves synced" flash.
             val syncProgress by app.syncProgress.collectAsState()
             val downloadQueue by app.downloadQueue.collectAsState()
             val saveSyncProgress by app.saveSyncProgress.collectAsState()
             val saveConflicts by app.saveConflicts.collectAsState()
-            ProgressDock(
-                syncProgress,
-                downloadQueue,
-                saveSyncProgress,
-                saveConflicts.size,
-                onResolveConflicts = { app.navigate(Screen.SaveSync) },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
-            )
+            val saveSyncFlash by app.saveSyncFlash.collectAsState()
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(20.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SaveSyncFlash(saveSyncFlash)
+                ProgressDock(
+                    syncProgress,
+                    downloadQueue,
+                    saveSyncProgress,
+                    saveConflicts.size,
+                    onResolveConflicts = { app.navigate(Screen.SaveSync) },
+                )
+            }
 
             if (quickMenuOpen) QuickMenu(app) { quickMenuOpen = false }
             if (quickSettingsOpen) QuickSettings(app) { quickSettingsOpen = false }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Download
@@ -29,6 +30,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -168,6 +172,37 @@ fun ProgressDock(
                 else -> "${activeDownloads.size} queued"
             }
             ProgressRow(icon = Icons.Filled.Download, title = title, detail = detail, fraction = frac)
+        }
+    }
+}
+
+/**
+ * Transient "saves synced" card shown after the automatic post-play sync. Stays for a few seconds
+ * (while [message] is non-null) then fades out. Renders nothing when idle.
+ */
+@Composable
+fun SaveSyncFlash(message: String?, modifier: Modifier = Modifier) {
+    val colors = LocalArgosyColors.current
+    // Keep the last message around so it stays rendered during the fade-out after [message] clears.
+    var last by remember { mutableStateOf("") }
+    if (message != null) last = message
+    androidx.compose.animation.AnimatedVisibility(
+        visible = message != null,
+        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)),
+        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(800)),
+        modifier = modifier,
+    ) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.width(320.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.panel)
+                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Tokens.Success, modifier = Modifier.size(18.dp))
+            Text(last, color = colors.onBase, fontSize = Tokens.FontSm, modifier = Modifier.weight(1f))
         }
     }
 }

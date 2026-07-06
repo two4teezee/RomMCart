@@ -28,6 +28,7 @@ val desktopModule = module {
             gameLauncher = get(),
             playSessionTracker = get(),
             saveSyncEngine = get(),
+            saveWatcher = get(),
             achievementService = get(),
             backgroundScheduler = get(),
             storageManager = get(),
