@@ -149,9 +149,11 @@ fun RootShell(app: AppState) {
                 }
             }
 
-            // Section back/forward arrows (top-right of Library/Collections).
+            // Section back/forward arrows (top-right of Library/Collections). Hidden while a
+            // right-docked panel is open so the panel sits on top of everything.
             val arrows by app.navArrows.collectAsState()
-            if (arrows.visible) {
+            val rightPanelOpen by app.rightPanelOpen.collectAsState()
+            if (arrows.visible && !rightPanelOpen) {
                 SectionNavArrows(
                     arrows,
                     onBack = { app.sectionBack() },

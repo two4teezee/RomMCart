@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
@@ -67,6 +68,9 @@ fun NavRail(app: AppState) {
             NavButton(item.label, item.icon, activeTab == item.screen) { app.goTop(item.screen) }
         }
         Spacer(Modifier.weight(1f))
+        val syncingDownloaded by app.syncingDownloaded.collectAsState()
+        // Action button (not a destination): reconciles only downloaded games with the server.
+        NavButton(if (syncingDownloaded) "Syncing…" else "Sync Downloaded Games", Icons.Filled.CloudSync, selected = false) { app.syncDownloaded() }
         NavButton("Settings", Icons.Filled.Settings, activeTab == Screen.Settings) { app.goTop(Screen.Settings) }
     }
 }
@@ -92,7 +96,12 @@ private fun NavButton(label: String, icon: ImageVector, selected: Boolean, onCli
             tint = if (selected) colors.primary else colors.onMuted,
             modifier = Modifier.size(22.dp),
         )
-        Text(label, color = if (selected) colors.onBase else colors.onMuted, fontSize = Tokens.FontXs)
+        Text(
+            label,
+            color = if (selected) colors.onBase else colors.onMuted,
+            fontSize = Tokens.FontXs,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 

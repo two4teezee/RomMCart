@@ -173,6 +173,12 @@ class AppState(
     private val _navArrows = MutableStateFlow(NavArrows())
     val navArrows: StateFlow<NavArrows> = _navArrows.asStateFlow()
 
+    // True while a right-docked panel (filter sidebar, collection picker) is open, so the nav arrows
+    // overlay can hide behind it.
+    private val _rightPanelOpen = MutableStateFlow(false)
+    val rightPanelOpen: StateFlow<Boolean> = _rightPanelOpen.asStateFlow()
+    fun setRightPanelOpen(open: Boolean) { _rightPanelOpen.value = open }
+
     /** Applies a (screen, tab) pair as the current view and refreshes derived nav state. */
     private fun setCurrent(screen: Screen, tab: Screen) {
         _screen.value = screen
@@ -279,6 +285,33 @@ class AppState(
                 reloadLibrary()
                 showToast("Library synced")
             }.onFailure { showToast("Sync failed: ${it.message}") }
+        }
+    }
+
+    private val _syncingDownloaded = MutableStateFlow(false)
+    val syncingDownloaded: StateFlow<Boolean> = _syncingDownloaded.asStateFlow()
+
+    /**
+     * Syncs only downloaded games with the server: refreshes their metadata/props and reconciles
+     * their saves — no full library scan.
+     */
+    fun syncDownloaded() {
+        if (_syncingDownloaded.value) return
+        scope.launch(Dispatchers.IO) {
+            val downloaded = gameDao.getAllVisible().filter { it.isDownloaded }
+            when {
+                downloaded.isEmpty() -> { showToast("No downloaded games to sync"); return@launch }
+                !connection.isConnected -> { showToast("Not connected to the server"); return@launch }
+            }
+            _syncingDownloaded.value = true
+            try {
+                librarySync.syncGames(downloaded)
+                downloaded.forEach { runCatching { saveSyncEngine.syncGame(it) } }
+                reloadLibrary()
+                showToast("Synced ${downloaded.size} downloaded game${if (downloaded.size == 1) "" else "s"}")
+            } finally {
+                _syncingDownloaded.value = false
+            }
         }
     }
 

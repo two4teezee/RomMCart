@@ -162,6 +162,11 @@ private fun CollectionPickerPanel(app: AppState, game: Game, onDismiss: () -> Un
     var checked by remember(initial) { mutableStateOf(initial) }
     val dirty = checked != initial
     val blocker = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    // Sit on top of the nav arrows overlay while open.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        app.setRightPanelOpen(true)
+        onDispose { app.setRightPanelOpen(false) }
+    }
 
     Box(Modifier.fillMaxSize().background(colors.scrim).clickable(onClick = onDismiss)) {
         GlassPanel(
@@ -374,9 +379,9 @@ private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
     val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
         Row(
-            Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+            Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
                 .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-                .clickable { open = true }.padding(horizontal = 14.dp, vertical = 10.dp),
+                .clickable { open = true }.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -448,9 +453,9 @@ private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: Ima
     val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
         Row(
-            Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+            Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
                 .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-                .clickable { open = true }.padding(horizontal = 14.dp, vertical = 10.dp),
+                .clickable { open = true }.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {

@@ -104,6 +104,11 @@ fun LibraryScreen(app: AppState, platformId: Long?) {
             }
 
             if (showFilters) {
+                // Tell the shell a right panel is open so it hides the nav arrows behind us.
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    app.setRightPanelOpen(true)
+                    onDispose { app.setRightPanelOpen(false) }
+                }
                 LibraryFilterPanel(options, filters, onChange = { filters = it })
             }
         }

@@ -148,6 +148,23 @@ class LibrarySync(
         }
     }
 
+    /**
+     * Refreshes just the given games' metadata/props from the server (re-fetches each ROM and upserts
+     * it), leaving the rest of the library untouched. Returns how many were successfully refreshed.
+     */
+    suspend fun syncGames(games: List<Game>): Result<Int> = runCatching {
+        val api = connection.api ?: throw IllegalStateException("Not connected")
+        var count = 0
+        for (game in games) {
+            val rommId = game.rommId ?: continue
+            runCatching {
+                upsertRom(api.getRom(rommId), game.platformId)
+                count++
+            }
+        }
+        count
+    }
+
     private suspend fun syncCollectionRoms(collectionRommId: Long, platformMap: Map<Long, dev.argosy.core.model.Platform>) {
         val api = connection.api ?: return
         var offset = 0
