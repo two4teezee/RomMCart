@@ -13,23 +13,32 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Adjust
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -79,6 +88,7 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
 
     var tab by remember { mutableStateOf(DetailTab.OVERVIEW) }
     var achievements by remember { mutableStateOf<List<Achievement>>(emptyList()) }
+    var showCollections by remember { mutableStateOf(false) }
 
     LaunchedEffect(gameId) {
         if (game.raId != null) {
@@ -93,15 +103,15 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
             // Cover column
             Column(Modifier.width(280.dp)) {
                 BoxArtTile(rememberLocalPainter(game.coverPath), game.title, focused = false, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(16.dp))
-                ActionButtons(app, game)
             }
 
             // Detail column
             Column(Modifier.weight(1f)) {
                 Text(game.title, color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
-                MetaLine(game)
-                Spacer(Modifier.height(12.dp))
+                GameInfoRow(app, game)
+                Spacer(Modifier.height(16.dp))
+                ActionRow(app, game, onAddToCollection = { showCollections = true })
+                Spacer(Modifier.height(20.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TabButton("Overview", tab == DetailTab.OVERVIEW) { tab = DetailTab.OVERVIEW }
                     if (game.raId != null) TabButton("Achievements", tab == DetailTab.ACHIEVEMENTS) { tab = DetailTab.ACHIEVEMENTS }
@@ -117,49 +127,250 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
                 }
             }
         }
+
+        if (showCollections) {
+            CollectionPickerPanel(app, game, onDismiss = { showCollections = false })
+        }
     }
 }
 
+/**
+ * Right-side panel (like Quick Settings) for editing the game's collection membership. Each checkbox
+ * reflects desired membership; checking adds, unchecking removes. Add applies the diff, Cancel dismisses.
+ */
 @Composable
-private fun MetaLine(game: Game) {
+private fun CollectionPickerPanel(app: AppState, game: Game, onDismiss: () -> Unit) {
     val colors = LocalArgosyColors.current
-    val parts = buildList {
-        game.releaseYear?.let { add(it.toString()) }
-        game.companies?.split("|")?.firstOrNull()?.let { add(it) }
-        game.genreList.firstOrNull()?.let { add(it) }
-        game.rating?.let { add("★ ${"%.1f".format(it)}") }
+    val library by app.library.collectAsState()
+    val collections = remember(library.collections) {
+        library.collections.filter { it.type == dev.argosy.core.model.CollectionType.USER && !it.isHidden }
     }
-    Text(parts.joinToString("  •  "), color = colors.onMuted, fontSize = Tokens.FontMd, modifier = Modifier.padding(top = 6.dp))
-}
+    // Collections the game is currently in — the baseline the checkboxes start from.
+    val initial = remember(collections, game.id) { collections.filter { game.id in it.gameIds }.map { it.id }.toSet() }
+    var checked by remember(initial) { mutableStateOf(initial) }
+    val dirty = checked != initial
+    val blocker = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
 
-@Composable
-private fun ActionButtons(app: AppState, game: Game) {
-    val hasManual = remember(game.id) { app.hasManual(game) }
-    val hasVariants = remember(game.id) { app.hasVariants(game) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (hasVariants) {
-            MultiFileAction(app, game)
-        } else if (game.isDownloaded) {
-            PrimaryAction("Play", Icons.Filled.PlayArrow, color = Tokens.Success) { app.launch(game) }
-        } else {
-            PrimaryAction("Download", Icons.Filled.Download) { app.download(game) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryAction(
-                if (game.isFavorite) "Unfavorite" else "Favorite",
-                if (game.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-            ) { app.toggleFavorite(game) }
-            SecondaryAction(
-                if (game.isHidden) "Unhide" else "Hide",
-                if (game.isHidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-            ) { app.toggleHidden(game) }
-        }
-        if (hasManual) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryAction("Manual", Icons.Filled.Description) { app.openManual(game) }
+    Box(Modifier.fillMaxSize().background(colors.scrim).clickable(onClick = onDismiss)) {
+        GlassPanel(
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(360.dp)
+                // Consume clicks so tapping the panel doesn't dismiss it.
+                .clickable(interactionSource = blocker, indication = null) {},
+            cornerRadius = 0.dp,
+        ) {
+            Column(Modifier.fillMaxHeight().padding(20.dp)) {
+                Text("Collections", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                if (collections.isEmpty()) {
+                    Text("No collections yet. Create one in the Collections tab first.", color = colors.onFaint, fontSize = Tokens.FontSm, modifier = Modifier.weight(1f))
+                } else {
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        items(collections, key = { it.id }) { col ->
+                            val isChecked = col.id in checked
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard))
+                                    .clickable {
+                                        checked = if (isChecked) checked - col.id else checked + col.id
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                androidx.compose.material3.Checkbox(checked = isChecked, onCheckedChange = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(col.name, color = colors.onBase, fontSize = Tokens.FontMd, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip("Add", active = dirty, enabled = dirty) {
+                        val byId = collections.associateBy { it.id }
+                        val toAdd = (checked - initial).mapNotNull { byId[it] }
+                        val toRemove = (initial - checked).mapNotNull { byId[it] }
+                        app.updateGameCollections(game, toAdd, toRemove)
+                        onDismiss()
+                    }
+                    Spacer(Modifier.weight(1f))
+                    FilterChip("Cancel", false, onClick = onDismiss)
+                }
             }
         }
-        RatingStars(game) { app.setUserRating(game, it) }
+    }
+}
+
+/** System icon + name · year · downloaded ✓/✗ · region badges. */
+@Composable
+private fun GameInfoRow(app: AppState, game: Game) {
+    val colors = LocalArgosyColors.current
+    val platformName = remember(game.platformId) { app.platformById(game.platformId)?.displayName ?: game.platformSlug }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 10.dp),
+    ) {
+        // Generic system icon for now; per-platform icons can be swapped in later.
+        Icon(Icons.Filled.SportsEsports, null, tint = colors.onMuted, modifier = Modifier.size(18.dp))
+        Text(platformName, color = colors.onBase, fontSize = Tokens.FontMd)
+        game.releaseYear?.let {
+            Dot()
+            Text(it.toString(), color = colors.onMuted, fontSize = Tokens.FontMd)
+        }
+        Dot()
+        Icon(
+            if (game.isDownloaded) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
+            if (game.isDownloaded) "Downloaded" else "Not downloaded",
+            tint = if (game.isDownloaded) Tokens.Success else colors.onFaint,
+            modifier = Modifier.size(18.dp),
+        )
+        game.regionList.take(3).forEach { PillBadge(it) }
+    }
+}
+
+@Composable
+private fun Dot() {
+    Text("•", color = LocalArgosyColors.current.onFaint, fontSize = Tokens.FontMd)
+}
+
+@Composable
+private fun PillBadge(text: String) {
+    val colors = LocalArgosyColors.current
+    Box(
+        Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+    ) {
+        Text(text, color = colors.onMuted, fontSize = Tokens.FontXs)
+    }
+}
+
+/** Play + Download(picker) + secondary circle actions, with rating/difficulty pickers pushed right. */
+@Composable
+private fun ActionRow(app: AppState, game: Game, onAddToCollection: () -> Unit) {
+    val downloadQueue by app.downloadQueue.collectAsState()
+    val hasVariants = remember(game.id) { app.hasVariants(game) }
+    val files = remember(game.id, game.localPath, downloadQueue) {
+        if (hasVariants) app.gameFiles(game).filter { it.isPlayable }.sortedBy { it.isVariant } else emptyList()
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PlayPill(enabled = game.isDownloaded) { app.launch(game) }
+        DownloadControl(app, game, files)
+        CircleAction(Icons.Filled.Share, "Share", enabled = false) {}
+        CircleAction(
+            if (game.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            "Favorite", active = game.isFavorite,
+        ) { app.toggleFavorite(game) }
+        CircleAction(Icons.Filled.BookmarkBorder, "Add to collection") { onAddToCollection() }
+        CircleAction(Icons.Filled.Adjust, "Status", enabled = false) {}
+        Spacer(Modifier.weight(1f))
+        CircleAction(Icons.Filled.Adjust, "Status", enabled = false) {}
+        ValuePicker(Icons.Filled.Star, "Rating", game.userRating, Tokens.RatingGold) { app.setUserRating(game, it) }
+        ValuePicker(Icons.Filled.LocalFireDepartment, "Difficulty", game.userDifficulty, Tokens.Warning) { app.setUserDifficulty(game, it) }
+    }
+}
+
+@Composable
+private fun PlayPill(enabled: Boolean, onClick: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    val interaction = rememberInteraction()
+    val focused = interaction.isFocused()
+    Row(
+        Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
+            .background(if (!enabled) colors.surface else if (focused) Tokens.OverlayEmphasis else colors.primary)
+            .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier)
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val fg = if (!enabled) colors.onFaint else if (focused) Tokens.OverlayEmphasisText else Color.White
+        Icon(Icons.Filled.PlayArrow, null, tint = fg, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("Play", color = fg, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun CircleAction(icon: ImageVector, desc: String, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    val interaction = rememberInteraction()
+    val focused = interaction.isFocused()
+    Box(
+        Modifier.size(44.dp).clip(CircleShape)
+            .background(if (focused) colors.surfaceStrong else colors.surface)
+            .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon, desc,
+            tint = when {
+                !enabled -> colors.onFaint
+                active -> colors.primary
+                else -> colors.onMuted
+            },
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** Download action: a circle button that downloads directly, or opens a file picker for multi-file games. */
+@Composable
+private fun DownloadControl(app: AppState, game: Game, files: List<dev.argosy.core.model.GameFile>) {
+    val colors = LocalArgosyColors.current
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        CircleAction(Icons.Filled.Download, "Download") {
+            if (files.isEmpty()) app.download(game) else menuOpen = true
+        }
+        if (files.isNotEmpty()) {
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                files.forEach { file ->
+                    val isActive = file.isDownloaded && file.localPath == game.localPath
+                    val state = when {
+                        isActive -> "Active · press Play to launch"
+                        file.isDownloaded -> "Downloaded · tap to set active"
+                        else -> "Not downloaded · tap to download"
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(
+                                    file.variantLabel + if (isActive) "  ●" else "",
+                                    color = if (isActive) Tokens.Success else colors.onBase,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                                Text("$state  ·  ${file.fileName}", color = colors.onFaint, fontSize = Tokens.FontXs)
+                            }
+                        },
+                        onClick = {
+                            menuOpen = false
+                            if (file.isDownloaded) app.setActiveFile(game, file) else app.downloadFile(game, file)
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Pill showing a 1–10 value (rating/difficulty); tap to pick a new value or clear. */
+@Composable
+private fun ValuePicker(icon: ImageVector, desc: String, value: Int, tint: Color, onSet: (Int) -> Unit) {
+    val colors = LocalArgosyColors.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(
+            Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+                .clickable { open = true }.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(icon, desc, tint = if (value > 0) tint else colors.onFaint, modifier = Modifier.size(18.dp))
+            Text(if (value > 0) "$value" else "—", color = colors.onMuted, fontSize = Tokens.FontSm)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            (1..10).forEach { n ->
+                DropdownMenuItem(text = { Text("$n / 10", color = colors.onBase) }, onClick = { open = false; onSet(n) })
+            }
+            DropdownMenuItem(text = { Text("Clear", color = colors.onFaint) }, onClick = { open = false; onSet(0) })
+        }
     }
 }
 
@@ -168,75 +379,6 @@ private fun ActionButtons(app: AppState, game: Game) {
  * only *selects* a file; the main button then acts on it — Download if the selection isn't on disk,
  * or Play if it is. Re-reads file state as the download queue changes.
  */
-@Composable
-private fun MultiFileAction(app: AppState, game: Game) {
-    val colors = LocalArgosyColors.current
-    val downloadQueue by app.downloadQueue.collectAsState()
-    val files = remember(game.id, game.localPath, downloadQueue) {
-        app.gameFiles(game).filter { it.isPlayable }.sortedBy { it.isVariant }
-    }
-    val activeFile = files.firstOrNull { it.isDownloaded && it.localPath == game.localPath }
-    var menuOpen by remember { mutableStateOf(false) }
-    // The dropdown's chosen file, tracked by id so it survives list refreshes. Defaults to the
-    // active (playing) file, else the base ROM.
-    var selectedId by remember(game.id) { mutableStateOf<Long?>(null) }
-    val selected = files.firstOrNull { it.rommFileId == selectedId }
-        ?: activeFile
-        ?: files.firstOrNull { !it.isVariant }
-        ?: files.firstOrNull()
-
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.weight(1f)) {
-            val suffix = selected?.takeIf { it.isVariant }?.let { " · ${it.variantLabel}" } ?: ""
-            if (selected?.isDownloaded == true) {
-                PrimaryAction("Play$suffix", Icons.Filled.PlayArrow, color = Tokens.Success) { app.launchFile(game, selected) }
-            } else {
-                PrimaryAction("Download$suffix", Icons.Filled.Download) { selected?.let { app.downloadFile(game, it) } }
-            }
-        }
-        Box {
-            // Down-arrow: fixed-width button matching the primary action's height.
-            Row(
-                Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
-                    .background(colors.surfaceStrong)
-                    .clickable { menuOpen = true }
-                    .padding(vertical = 12.dp, horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.ArrowDropDown, contentDescription = "Choose file", tint = colors.onBase)
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                files.forEach { file ->
-                    val isSelected = file.rommFileId == selected?.rommFileId
-                    val state = when {
-                        file.isDownloaded && file.localPath == game.localPath -> "Downloaded · currently active"
-                        file.isDownloaded -> "Downloaded"
-                        else -> "Not downloaded"
-                    }
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(
-                                    file.variantLabel + if (isSelected) "  ●" else "",
-                                    color = if (isSelected) Tokens.Success else colors.onBase,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    "$state  ·  ${file.fileName}",
-                                    color = colors.onFaint,
-                                    fontSize = Tokens.FontXs,
-                                )
-                            }
-                        },
-                        // Selection only — the main button performs the download/launch.
-                        onClick = { selectedId = file.rommFileId; menuOpen = false },
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Composable
 fun PrimaryAction(label: String, icon: ImageVector, color: Color? = null, onClick: () -> Unit) {
     val colors = LocalArgosyColors.current
@@ -274,21 +416,6 @@ fun androidx.compose.foundation.layout.RowScope.SecondaryAction(label: String, i
         Icon(icon, contentDescription = null, tint = colors.onMuted, modifier = Modifier.width(18.dp))
         Spacer(Modifier.width(6.dp))
         Text(label, color = colors.onMuted, fontSize = Tokens.FontSm)
-    }
-}
-
-@Composable
-private fun RatingStars(game: Game, onRate: (Int) -> Unit) {
-    Row {
-        (1..5).forEach { star ->
-            val interaction = rememberInteraction()
-            Icon(
-                Icons.Filled.Star,
-                contentDescription = "Rate $star",
-                tint = if (star <= game.userRating) Tokens.RatingGold else LocalArgosyColors.current.onFaint,
-                modifier = Modifier.width(28.dp).focusItem(interaction, onConfirm = { onRate(star) }).padding(2.dp),
-            )
-        }
     }
 }
 

@@ -287,10 +287,12 @@ class RomMApi(
         client.get(url("api/roms/$id")) { auth() }.parse()
 
     suspend fun updateRomProps(romId: Long, props: RomUserProps) {
+        // The endpoint takes RomUserData as an unembedded Body, so the props object is the request
+        // body directly — wrapping it in {"data": {...}} made the server see no fields and no-op.
         val response = client.put(url("api/roms/$romId/props")) {
             auth()
             contentType(ContentType.Application.Json)
-            setBody(RomUserPropsUpdate(props))
+            setBody(props)
         }
         if (!response.status.isSuccess()) throw RomMApiException(response.status.value, response.bodyAsText().take(300))
     }
@@ -384,6 +386,22 @@ class RomMApi(
     suspend fun deleteCollection(collectionId: Long) {
         client.delete(url("api/collections/$collectionId")) { auth() }
     }
+
+    /** Atomically adds ROMs to a collection (e.g. Favorites) without replacing its full list. */
+    suspend fun addRomsToCollection(collectionId: Long, romIds: List<Long>): RomMCollection =
+        client.post(url("api/collections/$collectionId/roms")) {
+            auth()
+            contentType(ContentType.Application.Json)
+            setBody(CollectionRomsPayload(romIds))
+        }.parse()
+
+    /** Atomically removes ROMs from a collection without replacing its full list. */
+    suspend fun removeRomsFromCollection(collectionId: Long, romIds: List<Long>): RomMCollection =
+        client.delete(url("api/collections/$collectionId/roms")) {
+            auth()
+            contentType(ContentType.Application.Json)
+            setBody(CollectionRomsPayload(romIds))
+        }.parse()
 
     // -- Saves ---------------------------------------------------------------
 

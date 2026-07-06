@@ -288,8 +288,22 @@ class AppState(
     }
 
     fun toggleFavorite(game: Game) {
-        gameDao.setFavorite(game.id, !game.isFavorite)
+        val nowFavorite = !game.isFavorite
+        gameDao.setFavorite(game.id, nowFavorite)
         reloadLibrary()
+        // Mirror to RomM's Favorites collection (found by is_favorite), creating it if needed.
+        val rommId = game.rommId ?: return
+        scope.launch(Dispatchers.IO) {
+            val api = connection.api?.takeIf { connection.isConnected } ?: return@launch
+            runCatching {
+                val favId = api.getCollections().firstOrNull { it.isFavorite }?.id
+                    ?: if (nowFavorite) api.createCollection("Favorites", null, isFavorite = true).id else null
+                favId?.let {
+                    if (nowFavorite) api.addRomsToCollection(it, listOf(rommId))
+                    else api.removeRomsFromCollection(it, listOf(rommId))
+                }
+            }.onFailure { showToast("Couldn't sync favorite: ${it.message}") }
+        }
     }
 
     fun toggleHidden(game: Game) {
@@ -350,6 +364,7 @@ class AppState(
 
     fun setUserRating(game: Game, rating: Int) {
         gameDao.setUserRating(game.id, rating)
+        reloadLibrary()
         val rommId = game.rommId
         scope.launch(Dispatchers.IO) {
             if (rommId != null && connection.isConnected) {
@@ -358,6 +373,57 @@ class AppState(
                 }
             }
         }
+    }
+
+    fun setUserDifficulty(game: Game, difficulty: Int) {
+        gameDao.setUserDifficulty(game.id, difficulty)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching {
+                    connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(difficulty = difficulty))
+                }
+            }
+        }
+    }
+
+    /** Applies collection-membership changes for [game]: adds to [toAdd], removes from [toRemove]. */
+    fun updateGameCollections(game: Game, toAdd: List<Collection>, toRemove: List<Collection>) {
+        if (toAdd.isEmpty() && toRemove.isEmpty()) return
+        toAdd.forEach { collectionDao.addGame(it.id, game.id) }
+        toRemove.forEach { collectionDao.removeGame(it.id, game.id) }
+        reloadLibrary()
+        val rommId = game.rommId
+        if (rommId != null) {
+            scope.launch(Dispatchers.IO) {
+                val api = connection.api?.takeIf { connection.isConnected } ?: return@launch
+                toAdd.filter { it.rommId != null }.forEach { col ->
+                    runCatching { api.addRomsToCollection(col.rommId!!, listOf(rommId)) }
+                        .onFailure { showToast("Couldn't add to ${col.name}: ${it.message}") }
+                }
+                toRemove.filter { it.rommId != null }.forEach { col ->
+                    runCatching { api.removeRomsFromCollection(col.rommId!!, listOf(rommId)) }
+                        .onFailure { showToast("Couldn't remove from ${col.name}: ${it.message}") }
+                }
+            }
+        }
+        val added = toAdd.size
+        val removed = toRemove.size
+        showToast(
+            when {
+                added > 0 && removed > 0 -> "Added to $added, removed from $removed"
+                added > 0 -> "Added to $added collection${if (added == 1) "" else "s"}"
+                else -> "Removed from $removed collection${if (removed == 1) "" else "s"}"
+            },
+        )
+    }
+
+    /** Makes [file] the active file to play, without launching (used by the download picker). */
+    fun setActiveFile(game: Game, file: dev.argosy.core.model.GameFile) {
+        val path = file.localPath?.takeIf { java.io.File(it).exists() } ?: return
+        gameDao.setLocalPath(game.id, path, java.io.File(path).length())
+        reloadLibrary()
     }
 
     fun launch(game: Game, chosenDiscPath: String? = null) {

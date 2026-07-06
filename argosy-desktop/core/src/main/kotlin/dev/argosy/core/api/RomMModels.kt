@@ -318,6 +318,9 @@ data class RomUserProps(
 // ---------------------------------------------------------------------------
 
 @Serializable
+data class CollectionRomsPayload(@SerialName("rom_ids") val romIds: List<Long>)
+
+@Serializable
 data class RomMCollection(
     val id: Long? = null,
     val name: String = "",

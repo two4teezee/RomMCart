@@ -342,6 +342,10 @@ class GameDao(private val db: Database) {
         c.prepareStatement("UPDATE games SET userRating=? WHERE id=?").use { it.setInt(1, rating); it.setLong(2, id); it.executeUpdate() }
     }
 
+    fun setUserDifficulty(id: Long, difficulty: Int) = db.write { c ->
+        c.prepareStatement("UPDATE games SET userDifficulty=? WHERE id=?").use { it.setInt(1, difficulty); it.setLong(2, id); it.executeUpdate() }
+    }
+
     fun setStatus(id: Long, status: String?) = db.write { c ->
         c.prepareStatement("UPDATE games SET status=? WHERE id=?").use { it.setString(1, status); it.setLong(2, id); it.executeUpdate() }
     }
@@ -496,6 +500,18 @@ class CollectionDao(private val db: Database) {
         }
         setGames(id, col.gameIds)
         id
+    }
+
+    fun addGame(collectionId: Long, gameId: Long) = db.write { c ->
+        c.prepareStatement("INSERT OR IGNORE INTO collection_games(collectionId, gameId) VALUES(?,?)").use {
+            it.setLong(1, collectionId); it.setLong(2, gameId); it.executeUpdate()
+        }
+    }
+
+    fun removeGame(collectionId: Long, gameId: Long) = db.write { c ->
+        c.prepareStatement("DELETE FROM collection_games WHERE collectionId=? AND gameId=?").use {
+            it.setLong(1, collectionId); it.setLong(2, gameId); it.executeUpdate()
+        }
     }
 
     fun setGames(collectionId: Long, gameIds: List<Long>) = db.write { c ->
