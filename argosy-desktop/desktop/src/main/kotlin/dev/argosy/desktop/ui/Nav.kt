@@ -2,6 +2,7 @@ package dev.argosy.desktop.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VideogameAsset
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -53,7 +55,6 @@ fun NavRail(app: AppState) {
         NavItem("Collections", Icons.Outlined.Bookmarks, Screen.Collections),
         NavItem("Search", Icons.Filled.Search, Screen.Search),
         NavItem("Downloads", Icons.Filled.Download, Screen.Downloads),
-        NavItem("Save Sync", Icons.Filled.Sync, Screen.SaveSync),
     )
     Column(
         Modifier
@@ -69,8 +70,10 @@ fun NavRail(app: AppState) {
             NavButton(item.label, item.icon, activeTab == item.screen) { app.goTop(item.screen) }
         }
         Spacer(Modifier.weight(1f))
+        // Action buttons (not destinations): they kick off work and report progress in the floating dock.
+        val savesProgress by app.saveSyncProgress.collectAsState()
+        NavButton(if (savesProgress.running) "Syncing…" else "Save Sync", Icons.Filled.Sync, selected = false) { app.syncAllSaves() }
         val syncingDownloaded by app.syncingDownloaded.collectAsState()
-        // Action button (not a destination): reconciles only downloaded games with the server.
         NavButton(if (syncingDownloaded) "Syncing…" else "Sync Downloaded Games", Icons.Filled.CloudSync, selected = false) { app.syncDownloaded() }
         NavButton("Settings", Icons.Filled.Settings, activeTab == Screen.Settings) { app.goTop(Screen.Settings) }
     }
@@ -111,12 +114,19 @@ private fun NavButton(label: String, icon: ImageVector, selected: Boolean, onCli
  * visible across screens while work is in flight, and renders nothing when everything is idle.
  */
 @Composable
-fun ProgressDock(sync: dev.argosy.core.sync.SyncProgress, queue: List<DownloadItem>, modifier: Modifier = Modifier) {
+fun ProgressDock(
+    sync: dev.argosy.core.sync.SyncProgress,
+    queue: List<DownloadItem>,
+    saveSync: dev.argosy.desktop.app.SaveSyncProgress,
+    conflictCount: Int,
+    onResolveConflicts: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalArgosyColors.current
     val activeDownloads = queue.filter {
         it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.EXTRACTING || it.status == DownloadStatus.QUEUED
     }
-    if (!sync.running && activeDownloads.isEmpty()) return
+    if (!sync.running && activeDownloads.isEmpty() && !saveSync.running && conflictCount <= 0) return
 
     Column(
         modifier
@@ -134,6 +144,18 @@ fun ProgressDock(sync: dev.argosy.core.sync.SyncProgress, queue: List<DownloadIt
                 detail = if (sync.platformsTotal > 0) "${sync.platformsDone}/${sync.platformsTotal}" else null,
                 fraction = sync.fraction,
             )
+        }
+        if (saveSync.running) {
+            ProgressRow(
+                icon = Icons.Filled.Sync,
+                title = "Syncing saves — ${saveSync.message}",
+                detail = if (saveSync.total > 0) "${saveSync.done}/${saveSync.total}" else null,
+                fraction = saveSync.fraction,
+            )
+        }
+        // Persistent, tappable while any conflicts remain — takes the user to the resolution screen.
+        if (conflictCount > 0) {
+            ConflictCard(conflictCount, onResolveConflicts)
         }
         if (activeDownloads.isNotEmpty()) {
             val inFlight = activeDownloads.filter { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.EXTRACTING }
@@ -183,6 +205,31 @@ private fun ProgressRow(icon: ImageVector, title: String, detail: String?, fract
                 color = colors.primary,
                 trackColor = colors.surfaceStrong,
             )
+        }
+    }
+}
+
+/** Persistent, tappable card shown while save-sync conflicts await a decision; opens the resolution screen. */
+@Composable
+private fun ConflictCard(count: Int, onClick: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    androidx.compose.foundation.layout.Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Tokens.Warning.copy(alpha = 0.12f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Filled.Warning, contentDescription = null, tint = Tokens.Warning, modifier = Modifier.size(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "$count save ${if (count == 1) "conflict needs" else "conflicts need"} resolution",
+                color = colors.onBase,
+                fontSize = Tokens.FontSm,
+            )
+            Text("Tap to resolve", color = colors.onMuted, fontSize = Tokens.FontXs)
         }
     }
 }

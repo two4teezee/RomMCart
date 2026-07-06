@@ -218,6 +218,29 @@ class SaveSyncEngine(
         }
     }
 
+    /**
+     * Uploads local save-states that changed since their last upload (a state is "changed" when its
+     * local hash differs from the last uploaded hash, which also covers never-uploaded states). States
+     * are never auto-downloaded — this mirrors the per-session "upload states on end" behaviour, but in
+     * bulk for a "Sync Now" run. Returns the number of states uploaded.
+     */
+    suspend fun uploadChangedStates(game: Game): Int = withContext(Dispatchers.IO) {
+        if (!settings.current.saveSyncEnabled) return@withContext 0
+        connection.api ?: return@withContext 0
+        if (game.rommId == null) return@withContext 0
+        val emulator = emulatorFor(game) ?: return@withContext 0
+        handlerFor(emulator) ?: return@withContext 0
+
+        scanLocal(game)
+        var uploaded = 0
+        saveSyncDao.getByGame(game.id, SaveKind.STATE).forEach { record ->
+            val onDevice = record.localPath?.let { File(it).exists() } == true
+            val changed = onDevice && record.localHash != null && record.localHash != record.lastUploadedHash
+            if (changed) runCatching { uploadState(game, emulator, record) }.onSuccess { uploaded++ }
+        }
+        uploaded
+    }
+
     private fun handlerFor(emulator: Emulator): SaveHandler? = handlers.firstOrNull { it.handles(emulator) }
 
     /** Discovers local saves and states for a game and updates their sync records. */

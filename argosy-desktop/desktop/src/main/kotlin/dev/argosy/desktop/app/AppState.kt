@@ -54,6 +54,17 @@ sealed interface Screen {
 /** State for the back/forward arrows shown top-right. */
 data class NavArrows(val visible: Boolean = false, val canBack: Boolean = false, val canForward: Boolean = false)
 
+/** Progress of a bulk "Save Sync" run (saves + changed states across downloaded games). */
+data class SaveSyncProgress(
+    val running: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val message: String = "",
+) {
+    /** 0f..1f, or -1f while the total isn't known yet. */
+    val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else -1f
+}
+
 /** Snapshot of the library for the UI. */
 data class LibraryState(
     /** Full catalog of known platforms (for the sync picker / selection). */
@@ -176,9 +187,15 @@ class AppState(
 
     // True while a right-docked panel (filter sidebar, collection picker) is open, so the nav arrows
     // overlay can hide behind it.
+    // A docked right-side panel (filters, collection picker). Nav arrows stay visible but shift left of it.
     private val _rightPanelOpen = MutableStateFlow(false)
     val rightPanelOpen: StateFlow<Boolean> = _rightPanelOpen.asStateFlow()
     fun setRightPanelOpen(open: Boolean) { _rightPanelOpen.value = open }
+
+    // A full-screen overlay (e.g. the media lightbox). Nav arrows are hidden entirely while it's up.
+    private val _overlayOpen = MutableStateFlow(false)
+    val overlayOpen: StateFlow<Boolean> = _overlayOpen.asStateFlow()
+    fun setOverlayOpen(open: Boolean) { _overlayOpen.value = open }
 
     /** Applies a (screen, tab) pair as the current view and refreshes derived nav state. */
     private fun setCurrent(screen: Screen, tab: Screen) {
@@ -297,6 +314,46 @@ class AppState(
 
     private val _syncingDownloaded = MutableStateFlow(false)
     val syncingDownloaded: StateFlow<Boolean> = _syncingDownloaded.asStateFlow()
+
+    private val _saveSyncProgress = MutableStateFlow(SaveSyncProgress())
+    val saveSyncProgress: StateFlow<SaveSyncProgress> = _saveSyncProgress.asStateFlow()
+
+    /**
+     * Reconciles saves (bidirectional, via the negotiate API) and uploads any changed save-states,
+     * across every downloaded game. Fire-and-forget action (like [syncDownloaded]) — progress shows in
+     * the floating dock, and any conflicts surface there as a link to the Save Sync resolution screen.
+     */
+    fun syncAllSaves() {
+        if (_saveSyncProgress.value.running) return
+        scope.launch(Dispatchers.IO) {
+            val downloaded = gameDao.getAllVisible().filter { it.isDownloaded }
+            when {
+                downloaded.isEmpty() -> { showToast("No downloaded games to sync"); return@launch }
+                !connection.isConnected -> { showToast("Not connected to the server"); return@launch }
+            }
+            _saveSyncProgress.value = SaveSyncProgress(running = true, total = downloaded.size, message = "Starting…")
+            try {
+                var games = 0; var states = 0; var failed = 0
+                downloaded.forEachIndexed { index, g ->
+                    _saveSyncProgress.value = SaveSyncProgress(running = true, done = index, total = downloaded.size, message = g.title)
+                    runCatching {
+                        saveSyncEngine.syncGame(g).getOrThrow()
+                        states += saveSyncEngine.uploadChangedStates(g)
+                        games++
+                    }.onFailure { failed++ }
+                }
+                reloadLibrary()
+                val summary = buildString {
+                    append("Synced saves for $games game${if (games == 1) "" else "s"}")
+                    if (states > 0) append(" · uploaded $states state${if (states == 1) "" else "s"}")
+                    if (failed > 0) append(" · $failed failed")
+                }
+                showToast(summary)
+            } finally {
+                _saveSyncProgress.value = SaveSyncProgress(running = false)
+            }
+        }
+    }
 
     /**
      * Syncs only downloaded games with the server: refreshes their metadata/props and reconciles

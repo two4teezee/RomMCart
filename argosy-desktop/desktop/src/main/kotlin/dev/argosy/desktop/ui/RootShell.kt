@@ -149,11 +149,12 @@ fun RootShell(app: AppState) {
                 }
             }
 
-            // Section back/forward arrows (top-right of Library/Collections). Hidden while a
-            // right-docked panel is open so the panel sits on top of everything.
+            // Section back/forward arrows (top-right of Library/Collections). A full-screen overlay
+            // (media lightbox) hides them entirely; a docked right panel (filters/collection picker)
+            // leaves them in place, on top of the panel.
             val arrows by app.navArrows.collectAsState()
-            val rightPanelOpen by app.rightPanelOpen.collectAsState()
-            if (arrows.visible && !rightPanelOpen) {
+            val overlayOpen by app.overlayOpen.collectAsState()
+            if (arrows.visible && !overlayOpen) {
                 SectionNavArrows(
                     arrows,
                     onBack = { app.sectionBack() },
@@ -168,13 +169,18 @@ fun RootShell(app: AppState) {
                 OfflineBadge(Modifier.align(Alignment.TopEnd).padding(top = if (arrows.visible) 60.dp else 16.dp, end = 16.dp))
             }
 
-            // Persistent floating progress dock (bottom-right); shows live sync + download progress
-            // and stays put as the user navigates. Renders nothing when idle.
+            // Persistent floating progress dock (bottom-right); shows live sync + download + save-sync
+            // progress, plus a tappable conflict card. Stays put as the user navigates; idle = nothing.
             val syncProgress by app.syncProgress.collectAsState()
             val downloadQueue by app.downloadQueue.collectAsState()
+            val saveSyncProgress by app.saveSyncProgress.collectAsState()
+            val saveConflicts by app.saveConflicts.collectAsState()
             ProgressDock(
                 syncProgress,
                 downloadQueue,
+                saveSyncProgress,
+                saveConflicts.size,
+                onResolveConflicts = { app.navigate(Screen.SaveSync) },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
             )
 

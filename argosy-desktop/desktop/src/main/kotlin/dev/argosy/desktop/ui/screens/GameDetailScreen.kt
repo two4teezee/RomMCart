@@ -1270,11 +1270,10 @@ private fun ScreenshotTile(app: AppState, game: Game, url: String, fileName: Str
 private fun MediaLightbox(app: AppState, url: String, onDismiss: () -> Unit) {
     val colors = LocalArgosyColors.current
     val painter = rememberRemoteImage(url, app::fetchMediaTemp)
-    // Hide the section back/forward arrows while the full-screen preview is up (same flag the
-    // filter/collection panels use), so nothing floats over the image.
+    // Fully hide the section back/forward arrows while the full-screen preview is up.
     androidx.compose.runtime.DisposableEffect(Unit) {
-        app.setRightPanelOpen(true)
-        onDispose { app.setRightPanelOpen(false) }
+        app.setOverlayOpen(true)
+        onDispose { app.setOverlayOpen(false) }
     }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.9f)).clickable(onClick = onDismiss).padding(48.dp),
