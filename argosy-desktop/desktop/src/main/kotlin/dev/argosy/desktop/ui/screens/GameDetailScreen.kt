@@ -771,36 +771,6 @@ private fun SavesTab(app: AppState, game: Game) {
     val snap = snapshot
 
     Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
-            // Text("Save data", color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            // snapshot() already rescans local saves+states and re-fetches both from the server, so
-            // a plain re-trigger covers "refresh everything" — works offline too (local rescan only).
-            FilterChip(if (refreshing) "Refreshing..." else "Refresh", false) {
-                if (!refreshing) {
-                    refreshing = true
-                    app.scope.launch {
-                        snapshot = app.saveSyncEngine.snapshot(game)
-                        refreshing = false
-                    }
-                }
-            }
-            if (snap?.connected == true && game.rommId != null) {
-                FilterChip(if (busy) "Working..." else "Sync now", false) {
-                    if (!busy) {
-                        busy = true
-                        app.scope.launch {
-                            val outcome = app.saveSyncEngine.syncGame(game)
-                            refresh++; busy = false
-                            app.showToast(
-                                outcome.getOrNull()?.summary()
-                                    ?: "Sync failed: ${outcome.exceptionOrNull()?.message ?: "unknown error"}",
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         if (snap == null) {
             Text("Loading saves...", color = colors.onMuted)
             return
@@ -823,9 +793,40 @@ private fun SavesTab(app: AppState, game: Game) {
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-            FilterChip("Saves", kind == dev.argosy.core.model.SaveKind.SAVE) { kind = dev.argosy.core.model.SaveKind.SAVE }
-            FilterChip("States", kind == dev.argosy.core.model.SaveKind.STATE) { kind = dev.argosy.core.model.SaveKind.STATE }
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip("Saves", kind == dev.argosy.core.model.SaveKind.SAVE, outlined = true) { kind = dev.argosy.core.model.SaveKind.SAVE }
+            FilterChip("States", kind == dev.argosy.core.model.SaveKind.STATE, outlined = true) { kind = dev.argosy.core.model.SaveKind.STATE }
+            Spacer(Modifier.weight(1f))
+            // snapshot() rescans local saves+states and re-fetches both from the server, so a plain
+            // re-trigger covers "refresh everything" — works offline too (local rescan only).
+            FilterChip(if (refreshing) "Refreshing..." else "Refresh", false, outlined = true) {
+                if (!refreshing) {
+                    refreshing = true
+                    app.scope.launch {
+                        snapshot = app.saveSyncEngine.snapshot(game)
+                        refreshing = false
+                    }
+                }
+            }
+            if (snap.connected && game.rommId != null) {
+                FilterChip(if (busy) "Working..." else "Sync now", false, outlined = true) {
+                    if (!busy) {
+                        busy = true
+                        app.scope.launch {
+                            val outcome = app.saveSyncEngine.syncGame(game)
+                            refresh++; busy = false
+                            app.showToast(
+                                outcome.getOrNull()?.summary()
+                                    ?: "Sync failed: ${outcome.exceptionOrNull()?.message ?: "unknown error"}",
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         Text(

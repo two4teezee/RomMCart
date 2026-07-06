@@ -1,6 +1,7 @@
 package dev.argosy.desktop.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -167,6 +168,7 @@ fun LibrarySearchField(
     val focusActions = LocalFocusActions.current
     Box(
         modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         if (value.isEmpty()) Text(placeholder, color = colors.onFaint, fontSize = Tokens.FontSm)
