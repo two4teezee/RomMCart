@@ -753,6 +753,7 @@ private fun SyncSection(app: AppState) {
 
     var collections by remember { mutableStateOf<List<dev.argosy.core.api.RomMCollection>>(emptyList()) }
     var loadingCatalog by remember { mutableStateOf(false) }
+    var showSyncMediaWarning by remember { mutableStateOf(false) }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
         item { SectionTitle("Sync") }
@@ -762,6 +763,14 @@ private fun SyncSection(app: AppState) {
                     ToggleRow("Save sync enabled", settings.saveSyncEnabled) { app.settings.update { it.copy(saveSyncEnabled = !it.saveSyncEnabled) } }
                     ToggleRow("Watch saves during play", settings.saveWatcherEnabled) { app.settings.update { it.copy(saveWatcherEnabled = !it.saveWatcherEnabled) } }
                     ToggleRow("Delete orphaned games on sync", settings.deleteOrphansOnSync) { app.settings.update { it.copy(deleteOrphansOnSync = !it.deleteOrphansOnSync) } }
+                    ToggleRow("Download all Media for Downloaded Games", settings.autoDownloadMediaOnDownload) {
+                        app.settings.update { it.copy(autoDownloadMediaOnDownload = !it.autoDownloadMediaOnDownload) }
+                    }
+                    ToggleRow("Download all Media for Sync'd Games", settings.autoDownloadMediaOnSync) {
+                        // Turning ON has a real storage cost, so confirm first; turning OFF is immediate.
+                        if (!settings.autoDownloadMediaOnSync) showSyncMediaWarning = true
+                        else app.settings.update { it.copy(autoDownloadMediaOnSync = false) }
+                    }
                 }
             }
         }
@@ -801,6 +810,21 @@ private fun SyncSection(app: AppState) {
                 }
             }
         }
+    }
+
+    if (showSyncMediaWarning) {
+        ConfirmDialog(
+            title = "Download media for every synced game?",
+            message = "This downloads covers, screenshots, logos and manuals for your entire synced library " +
+                "on each sync. Storage requirements can be significant. We recommend leaving this off unless " +
+                "you specifically want a fully offline media library.",
+            confirmLabel = "Turn on anyway",
+            onConfirm = {
+                app.settings.update { it.copy(autoDownloadMediaOnSync = true) }
+                showSyncMediaWarning = false
+            },
+            onCancel = { showSyncMediaWarning = false },
+        )
     }
 }
 

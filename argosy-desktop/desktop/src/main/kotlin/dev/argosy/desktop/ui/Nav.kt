@@ -1,6 +1,8 @@
 package dev.argosy.desktop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -12,19 +14,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VideogameAsset
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Bookmarks
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,7 +59,6 @@ fun NavRail(app: AppState) {
         NavItem("Collections", Icons.Outlined.Bookmarks, Screen.Collections),
         NavItem("Search", Icons.Filled.Search, Screen.Search),
         NavItem("Downloads", Icons.Filled.Download, Screen.Downloads),
-        NavItem("Save Sync", Icons.Filled.Sync, Screen.SaveSync),
     )
     Column(
         Modifier
@@ -67,6 +74,11 @@ fun NavRail(app: AppState) {
             NavButton(item.label, item.icon, activeTab == item.screen) { app.goTop(item.screen) }
         }
         Spacer(Modifier.weight(1f))
+        // Action buttons (not destinations): they kick off work and report progress in the floating dock.
+        val savesProgress by app.saveSyncProgress.collectAsState()
+        NavButton(if (savesProgress.running) "Syncing…" else "Save Sync", Icons.Filled.Sync, selected = false) { app.syncAllSaves() }
+        val syncingDownloaded by app.syncingDownloaded.collectAsState()
+        NavButton(if (syncingDownloaded) "Syncing…" else "Sync Downloaded Games", Icons.Filled.CloudSync, selected = false) { app.syncDownloaded() }
         NavButton("Settings", Icons.Filled.Settings, activeTab == Screen.Settings) { app.goTop(Screen.Settings) }
     }
 }
@@ -92,90 +104,167 @@ private fun NavButton(label: String, icon: ImageVector, selected: Boolean, onCli
             tint = if (selected) colors.primary else colors.onMuted,
             modifier = Modifier.size(22.dp),
         )
-        Text(label, color = if (selected) colors.onBase else colors.onMuted, fontSize = Tokens.FontXs)
+        Text(
+            label,
+            color = if (selected) colors.onBase else colors.onMuted,
+            fontSize = Tokens.FontXs,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
     }
 }
 
+/**
+ * Persistent floating dock (bottom-right overlay) showing live sync and download progress. Stays
+ * visible across screens while work is in flight, and renders nothing when everything is idle.
+ */
 @Composable
-fun SyncProgressBar(progress: dev.argosy.core.sync.SyncProgress, modifier: Modifier = Modifier) {
+fun ProgressDock(
+    sync: dev.argosy.core.sync.SyncProgress,
+    queue: List<DownloadItem>,
+    saveSync: dev.argosy.desktop.app.SaveSyncProgress,
+    conflictCount: Int,
+    onResolveConflicts: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalArgosyColors.current
-    androidx.compose.foundation.layout.Column(
-        modifier
-            .fillMaxWidth()
-            .background(colors.panel)
-            .padding(horizontal = Tokens.RowPad, vertical = 8.dp),
-    ) {
-        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (progress.message.isNotBlank()) progress.message else "Syncing library...",
-                color = colors.onBase,
-                fontSize = Tokens.FontSm,
-                modifier = Modifier.weight(1f),
-            )
-            if (progress.platformsTotal > 0) {
-                Text(
-                    "${progress.platformsDone}/${progress.platformsTotal}" +
-                        (if (progress.gamesInPlatform > 0) "  •  ${progress.gamesInPlatform} games" else ""),
-                    color = colors.onMuted,
-                    fontSize = Tokens.FontXs,
-                )
-            }
-        }
-        val frac = progress.fraction
-        if (frac >= 0f) {
-            androidx.compose.material3.LinearProgressIndicator(
-                progress = { frac },
-                modifier = Modifier.fillMaxWidth().height(4.dp).padding(top = 6.dp),
-                color = colors.primary,
-                trackColor = colors.surfaceStrong,
-            )
-        } else {
-            androidx.compose.material3.LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(4.dp).padding(top = 6.dp),
-                color = colors.primary,
-                trackColor = colors.surfaceStrong,
-            )
-        }
-    }
-}
-
-/** Subtle integrated progress bar for active downloads, mirroring [SyncProgressBar]'s look. Renders nothing when idle. */
-@Composable
-fun DownloadProgressBar(queue: List<DownloadItem>, modifier: Modifier = Modifier) {
-    val active = queue.filter {
+    val activeDownloads = queue.filter {
         it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.EXTRACTING || it.status == DownloadStatus.QUEUED
     }
-    if (active.isEmpty()) return
+    if (!sync.running && activeDownloads.isEmpty() && !saveSync.running && conflictCount <= 0) return
 
-    val colors = LocalArgosyColors.current
-    val inFlight = active.filter { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.EXTRACTING }
-    val totalBytes = inFlight.sumOf { it.totalBytes }
-    val downloadedBytes = inFlight.sumOf { it.downloadedBytes }
-    val frac = if (totalBytes > 0) (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else null
-
-    androidx.compose.foundation.layout.Column(
+    Column(
         modifier
-            .fillMaxWidth()
+            .width(320.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(colors.panel)
-            .padding(horizontal = Tokens.RowPad, vertical = 8.dp),
+            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-            val label = if (active.size == 1) "Downloading ${active.first().title}..." else "Downloading ${active.size} games..."
-            Text(label, color = colors.onBase, fontSize = Tokens.FontSm, modifier = Modifier.weight(1f))
+        if (sync.running) {
+            ProgressRow(
+                icon = Icons.Filled.Sync,
+                title = sync.message.ifBlank { "Syncing library..." },
+                detail = if (sync.platformsTotal > 0) "${sync.platformsDone}/${sync.platformsTotal}" else null,
+                fraction = sync.fraction,
+            )
         }
-        if (frac != null) {
+        if (saveSync.running) {
+            ProgressRow(
+                icon = Icons.Filled.Sync,
+                title = "Syncing saves — ${saveSync.message}",
+                detail = if (saveSync.total > 0) "${saveSync.done}/${saveSync.total}" else null,
+                fraction = saveSync.fraction,
+            )
+        }
+        // Persistent, tappable while any conflicts remain — takes the user to the resolution screen.
+        if (conflictCount > 0) {
+            ConflictCard(conflictCount, onResolveConflicts)
+        }
+        if (activeDownloads.isNotEmpty()) {
+            val inFlight = activeDownloads.filter { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.EXTRACTING }
+            val totalBytes = inFlight.sumOf { it.totalBytes }
+            val downloadedBytes = inFlight.sumOf { it.downloadedBytes }
+            val frac = if (totalBytes > 0) (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else -1f
+            val title = if (activeDownloads.size == 1) "Downloading ${activeDownloads.first().title}" else "Downloading ${activeDownloads.size} games"
+            val detail = when {
+                frac >= 0f -> "${(frac * 100).toInt()}%"
+                else -> "${activeDownloads.size} queued"
+            }
+            ProgressRow(icon = Icons.Filled.Download, title = title, detail = detail, fraction = frac)
+        }
+    }
+}
+
+/**
+ * Transient "saves synced" card shown after the automatic post-play sync. Stays for a few seconds
+ * (while [message] is non-null) then fades out. Renders nothing when idle.
+ */
+@Composable
+fun SaveSyncFlash(message: String?, modifier: Modifier = Modifier) {
+    val colors = LocalArgosyColors.current
+    // Keep the last message around so it stays rendered during the fade-out after [message] clears.
+    var last by remember { mutableStateOf("") }
+    if (message != null) last = message
+    androidx.compose.animation.AnimatedVisibility(
+        visible = message != null,
+        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200)),
+        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(800)),
+        modifier = modifier,
+    ) {
+        androidx.compose.foundation.layout.Row(
+            Modifier.width(320.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.panel)
+                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Tokens.Success, modifier = Modifier.size(18.dp))
+            Text(last, color = colors.onBase, fontSize = Tokens.FontSm, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+/** One labelled progress line: icon + title + right-aligned detail, with a determinate/indeterminate bar. */
+@Composable
+private fun ProgressRow(icon: ImageVector, title: String, detail: String?, fraction: Float) {
+    val colors = LocalArgosyColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        androidx.compose.foundation.layout.Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+            Text(
+                title,
+                color = colors.onBase,
+                fontSize = Tokens.FontSm,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            detail?.let { Text(it, color = colors.onMuted, fontSize = Tokens.FontXs) }
+        }
+        if (fraction >= 0f) {
             androidx.compose.material3.LinearProgressIndicator(
-                progress = { frac },
-                modifier = Modifier.fillMaxWidth().height(4.dp).padding(top = 6.dp),
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                 color = colors.primary,
                 trackColor = colors.surfaceStrong,
             )
         } else {
             androidx.compose.material3.LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(4.dp).padding(top = 6.dp),
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                 color = colors.primary,
                 trackColor = colors.surfaceStrong,
             )
+        }
+    }
+}
+
+/** Persistent, tappable card shown while save-sync conflicts await a decision; opens the resolution screen. */
+@Composable
+private fun ConflictCard(count: Int, onClick: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    androidx.compose.foundation.layout.Row(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Tokens.Warning.copy(alpha = 0.12f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(Icons.Filled.Warning, contentDescription = null, tint = Tokens.Warning, modifier = Modifier.size(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "$count save ${if (count == 1) "conflict needs" else "conflicts need"} resolution",
+                color = colors.onBase,
+                fontSize = Tokens.FontSm,
+            )
+            Text("Tap to resolve", color = colors.onMuted, fontSize = Tokens.FontXs)
         }
     }
 }

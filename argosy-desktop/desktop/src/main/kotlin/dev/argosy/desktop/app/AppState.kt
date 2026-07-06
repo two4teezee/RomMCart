@@ -54,6 +54,17 @@ sealed interface Screen {
 /** State for the back/forward arrows shown top-right. */
 data class NavArrows(val visible: Boolean = false, val canBack: Boolean = false, val canForward: Boolean = false)
 
+/** Progress of a bulk "Save Sync" run (saves + changed states across downloaded games). */
+data class SaveSyncProgress(
+    val running: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val message: String = "",
+) {
+    /** 0f..1f, or -1f while the total isn't known yet. */
+    val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else -1f
+}
+
 /** Snapshot of the library for the UI. */
 data class LibraryState(
     /** Full catalog of known platforms (for the sync picker / selection). */
@@ -86,10 +97,12 @@ class AppState(
     val librarySync: LibrarySync,
     val downloadManager: DownloadManager,
     val imageCache: ImageCache,
+    private val mediaStore: dev.argosy.core.cache.MediaStore,
     private val emulatorDetector: EmulatorDetector,
     private val gameLauncher: GameLauncher,
     private val playSessionTracker: PlaySessionTracker,
     val saveSyncEngine: SaveSyncEngine,
+    private val saveWatcher: dev.argosy.core.savesync.SaveWatcher,
     val achievementService: AchievementService,
     private val backgroundScheduler: BackgroundScheduler,
     private val storageManager: StorageManager,
@@ -126,8 +139,26 @@ class AppState(
 
     init {
         playSessionTracker.onSessionEnd = { game ->
-            // Post-session save sync.
-            saveSyncEngine.syncGame(game)
+            // Stop watching, then (when the feature is on) reconcile saves and upload any states that
+            // changed during the session — the automatic half of "watch saves during play". Progress
+            // shows in the dock while it runs, then a brief "synced" flash that fades out.
+            saveWatcher.stop()
+            if (settings.current.saveWatcherEnabled) {
+                _saveSyncProgress.value = SaveSyncProgress(running = true, message = game.title)
+                var states = 0
+                val ok = runCatching {
+                    saveSyncEngine.syncGame(game).getOrThrow()
+                    states = saveSyncEngine.uploadChangedStates(game)
+                }.isSuccess
+                _saveSyncProgress.value = SaveSyncProgress(running = false)
+                flashSaveSync(
+                    if (ok) {
+                        "Saves synced — ${game.title}" + if (states > 0) " · uploaded $states state${if (states == 1) "" else "s"}" else ""
+                    } else {
+                        "Save sync failed — ${game.title}"
+                    },
+                )
+            }
             reloadLibrary()
         }
         // Refresh the library whenever a download finishes, so screens reading `game.isDownloaded`
@@ -172,6 +203,18 @@ class AppState(
 
     private val _navArrows = MutableStateFlow(NavArrows())
     val navArrows: StateFlow<NavArrows> = _navArrows.asStateFlow()
+
+    // True while a right-docked panel (filter sidebar, collection picker) is open, so the nav arrows
+    // overlay can hide behind it.
+    // A docked right-side panel (filters, collection picker). Nav arrows stay visible but shift left of it.
+    private val _rightPanelOpen = MutableStateFlow(false)
+    val rightPanelOpen: StateFlow<Boolean> = _rightPanelOpen.asStateFlow()
+    fun setRightPanelOpen(open: Boolean) { _rightPanelOpen.value = open }
+
+    // A full-screen overlay (e.g. the media lightbox). Nav arrows are hidden entirely while it's up.
+    private val _overlayOpen = MutableStateFlow(false)
+    val overlayOpen: StateFlow<Boolean> = _overlayOpen.asStateFlow()
+    fun setOverlayOpen(open: Boolean) { _overlayOpen.value = open }
 
     /** Applies a (screen, tab) pair as the current view and refreshes derived nav state. */
     private fun setCurrent(screen: Screen, tab: Screen) {
@@ -278,7 +321,96 @@ class AppState(
                 imageCache.refreshMissing()
                 reloadLibrary()
                 showToast("Library synced")
+                // Opt-in: pull every synced game's full media set locally (potentially large).
+                if (settings.current.autoDownloadMediaOnSync) {
+                    scope.launch(Dispatchers.IO) {
+                        gameDao.getAllVisible().forEach { runCatching { downloadManager.downloadAllMedia(it) } }
+                    }
+                }
             }.onFailure { showToast("Sync failed: ${it.message}") }
+        }
+    }
+
+    private val _syncingDownloaded = MutableStateFlow(false)
+    val syncingDownloaded: StateFlow<Boolean> = _syncingDownloaded.asStateFlow()
+
+    private val _saveSyncProgress = MutableStateFlow(SaveSyncProgress())
+    val saveSyncProgress: StateFlow<SaveSyncProgress> = _saveSyncProgress.asStateFlow()
+
+    // A short-lived "saves synced" message shown in the dock after a sync completes, then auto-cleared
+    // (the UI fades it out). Used for the automatic post-play sync.
+    private val _saveSyncFlash = MutableStateFlow<String?>(null)
+    val saveSyncFlash: StateFlow<String?> = _saveSyncFlash.asStateFlow()
+    private var saveSyncFlashJob: kotlinx.coroutines.Job? = null
+    private fun flashSaveSync(message: String) {
+        saveSyncFlashJob?.cancel()
+        _saveSyncFlash.value = message
+        saveSyncFlashJob = scope.launch { kotlinx.coroutines.delay(4500); _saveSyncFlash.value = null }
+    }
+
+    /**
+     * Reconciles saves (bidirectional, via the negotiate API) and uploads any changed save-states,
+     * across every downloaded game. Fire-and-forget action (like [syncDownloaded]) — progress shows in
+     * the floating dock, and any conflicts surface there as a link to the Save Sync resolution screen.
+     */
+    fun syncAllSaves() {
+        if (_saveSyncProgress.value.running) return
+        scope.launch(Dispatchers.IO) {
+            val downloaded = gameDao.getAllVisible().filter { it.isDownloaded }
+            when {
+                downloaded.isEmpty() -> { showToast("No downloaded games to sync"); return@launch }
+                !connection.isConnected -> { showToast("Not connected to the server"); return@launch }
+            }
+            _saveSyncProgress.value = SaveSyncProgress(running = true, total = downloaded.size, message = "Starting…")
+            try {
+                var games = 0; var states = 0; var failed = 0
+                downloaded.forEachIndexed { index, g ->
+                    _saveSyncProgress.value = SaveSyncProgress(running = true, done = index, total = downloaded.size, message = g.title)
+                    runCatching {
+                        saveSyncEngine.syncGame(g).getOrThrow()
+                        states += saveSyncEngine.uploadChangedStates(g)
+                        games++
+                    }.onFailure { failed++ }
+                }
+                reloadLibrary()
+                val summary = buildString {
+                    append("Synced saves for $games game${if (games == 1) "" else "s"}")
+                    if (states > 0) append(" · uploaded $states state${if (states == 1) "" else "s"}")
+                    if (failed > 0) append(" · $failed failed")
+                }
+                showToast(summary)
+            } finally {
+                _saveSyncProgress.value = SaveSyncProgress(running = false)
+            }
+        }
+    }
+
+    /**
+     * Syncs only downloaded games with the server: refreshes their metadata/props and reconciles
+     * their saves — no full library scan.
+     */
+    fun syncDownloaded() {
+        if (_syncingDownloaded.value) return
+        scope.launch(Dispatchers.IO) {
+            val downloaded = gameDao.getAllVisible().filter { it.isDownloaded }
+            when {
+                downloaded.isEmpty() -> { showToast("No downloaded games to sync"); return@launch }
+                !connection.isConnected -> { showToast("Not connected to the server"); return@launch }
+            }
+            _syncingDownloaded.value = true
+            try {
+                librarySync.syncGames(downloaded)
+                downloaded.forEach { runCatching { saveSyncEngine.syncGame(it) } }
+                // Honor the auto-media preference here too — re-read each game so we use the media
+                // URLs the sync just refreshed, rather than the pre-sync snapshot.
+                if (settings.current.autoDownloadMediaOnDownload) {
+                    downloaded.forEach { g -> gameDao.getById(g.id)?.let { runCatching { downloadManager.downloadAllMedia(it) } } }
+                }
+                reloadLibrary()
+                showToast("Synced ${downloaded.size} downloaded game${if (downloaded.size == 1) "" else "s"}")
+            } finally {
+                _syncingDownloaded.value = false
+            }
         }
     }
 
@@ -288,13 +420,26 @@ class AppState(
     }
 
     fun toggleFavorite(game: Game) {
-        gameDao.setFavorite(game.id, !game.isFavorite)
+        val nowFavorite = !game.isFavorite
+        gameDao.setFavorite(game.id, nowFavorite)
         reloadLibrary()
+        // Mirror to RomM's Favorites collection (found by is_favorite), creating it if needed.
+        val rommId = game.rommId ?: return
+        scope.launch(Dispatchers.IO) {
+            val api = connection.api?.takeIf { connection.isConnected } ?: return@launch
+            runCatching {
+                val favId = api.getCollections().firstOrNull { it.isFavorite }?.id
+                    ?: if (nowFavorite) api.createCollection("Favorites", null, isFavorite = true).id else null
+                favId?.let {
+                    if (nowFavorite) api.addRomsToCollection(it, listOf(rommId))
+                    else api.removeRomsFromCollection(it, listOf(rommId))
+                }
+            }.onFailure { showToast("Couldn't sync favorite: ${it.message}") }
+        }
     }
 
     fun toggleHidden(game: Game) {
-        gameDao.setHidden(game.id, !game.isHidden)
-        reloadLibrary()
+        setHidden(game, !game.isHidden)
     }
 
     /** Current server user's id, for distinguishing "my" notes from other users' public ones. */
@@ -305,6 +450,57 @@ class AppState(
         val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
         return runCatching { withContext(Dispatchers.IO) { api.getRomNotes(rommId) } }
+    }
+
+    /** Fresh server-side ROM detail (files with hashes, Hasheous match) for the Files tab. */
+    suspend fun loadServerRom(game: Game): Result<dev.argosy.core.api.RomMRom> {
+        val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
+        val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+        return runCatching { withContext(Dispatchers.IO) { api.getRom(rommId) } }
+    }
+
+    /** Queues a single server file (by its RomM file id) for download — used by the Files tab. */
+    fun downloadServerFile(game: Game, fileId: Long, fileName: String, sizeBytes: Long) {
+        downloadManager.enqueueGameFile(game, fileId, fileName, sizeBytes, discIndex = null)
+        showToast("Queued $fileName — ${game.title}")
+    }
+
+    /** Which of [serverFileNames] are already present in the game's roms folder on disk. */
+    fun downloadedServerFiles(game: Game, serverFileNames: List<String>): Set<String> =
+        downloadManager.downloadedServerFiles(game, serverFileNames)
+
+    /** True when the game's manual is already downloaded to the Manuals folder. */
+    fun manualOnDisk(game: Game): Boolean = downloadManager.manualOnDisk(game)
+
+    /**
+     * Fetches a media asset to the ephemeral display cache and returns its local path (for the Media
+     * tab's transient rendering). Null when offline or on failure. Never persists past the session.
+     */
+    suspend fun fetchMediaTemp(pathOrUrl: String): String? {
+        if (!connection.isConnected) return null
+        return mediaStore.fetchToTemp(pathOrUrl)?.path
+    }
+
+    /** Opens an external URL (e.g. a YouTube watch link) in the system browser. */
+    fun openUrl(url: String) {
+        scope.launch(Dispatchers.IO) {
+            runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
+                .onFailure { showToast("Couldn't open link: ${it.message}") }
+        }
+    }
+
+    /** True when this media file is already saved to the library for the game. */
+    fun mediaSaved(game: Game, fileName: String): Boolean = mediaStore.isSaved(game.platformSlug, game.title, fileName)
+
+    /**
+     * Explicitly saves a media asset to the persistent media folder — the only disk write for media.
+     * Returns true if it's now on disk (suspending so the UI can reflect the result immediately).
+     */
+    suspend fun saveMediaAsset(game: Game, pathOrUrl: String, fileName: String): Boolean {
+        if (!connection.isConnected) { showToast("Not connected to the server"); return false }
+        val saved = mediaStore.saveToLibrary(pathOrUrl, game.platformSlug, game.title, fileName)
+        if (saved != null) showToast("Saved ${saved.name}") else showToast("Couldn't save $fileName")
+        return saved != null
     }
 
     suspend fun createNote(game: Game, title: String, content: String, isPublic: Boolean): Result<dev.argosy.core.api.RomMNote> {
@@ -336,20 +532,25 @@ class AppState(
     /** Whether this game has a manual, for gating a "Manual" button in the UI. */
     fun hasManual(game: Game): Boolean = downloadManager.hasManual(game)
 
-    /** Opens the game's manual, downloading it first if it isn't local yet. */
+    /** Opens the game's manual, downloading it to the Manuals folder first if it isn't local yet. */
     fun openManual(game: Game) {
-        scope.launch(Dispatchers.IO) {
-            downloadManager.fetchManual(game)
-                .onSuccess { f ->
-                    runCatching { java.awt.Desktop.getDesktop().open(f) }
-                        .onFailure { showToast("Couldn't open manual: ${it.message}") }
-                }
-                .onFailure { showToast("Couldn't download manual: ${it.message}") }
-        }
+        scope.launch(Dispatchers.IO) { openManualAwait(game) }
+    }
+
+    /** Suspending variant: downloads (if needed) + opens the manual; returns true if it's now on disk. */
+    suspend fun openManualAwait(game: Game): Boolean {
+        downloadManager.fetchManual(game)
+            .onSuccess { f ->
+                runCatching { java.awt.Desktop.getDesktop().open(f) }
+                    .onFailure { showToast("Couldn't open manual: ${it.message}") }
+            }
+            .onFailure { showToast("Couldn't download manual: ${it.message}") }
+        return downloadManager.manualOnDisk(game)
     }
 
     fun setUserRating(game: Game, rating: Int) {
         gameDao.setUserRating(game.id, rating)
+        reloadLibrary()
         val rommId = game.rommId
         scope.launch(Dispatchers.IO) {
             if (rommId != null && connection.isConnected) {
@@ -360,14 +561,131 @@ class AppState(
         }
     }
 
+    fun setUserDifficulty(game: Game, difficulty: Int) {
+        gameDao.setUserDifficulty(game.id, difficulty)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching {
+                    connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(difficulty = difficulty))
+                }
+            }
+        }
+    }
+
+    fun setUserCompletion(game: Game, completion: Int) {
+        gameDao.setCompletion(game.id, completion)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching {
+                    connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(completion = completion))
+                }
+            }
+        }
+    }
+
+    /** Sets (or clears, with null) the play status enum and syncs it to the server. */
+    fun setUserStatus(game: Game, status: String?) {
+        gameDao.setStatus(game.id, status)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching { connection.api?.updateRomStatus(rommId, status) }
+            }
+        }
+    }
+
+    fun setNowPlaying(game: Game, value: Boolean) {
+        gameDao.setNowPlaying(game.id, value)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching { connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(nowPlaying = value)) }
+            }
+        }
+    }
+
+    fun setBacklogged(game: Game, value: Boolean) {
+        gameDao.setBacklogged(game.id, value)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching { connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(backlogged = value)) }
+            }
+        }
+    }
+
+    /** Sets hidden state and syncs it to the server. */
+    fun setHidden(game: Game, hidden: Boolean) {
+        gameDao.setHidden(game.id, hidden)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching { connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(hidden = hidden)) }
+            }
+        }
+    }
+
+    /** Number of known local save + state records for a game, for the Save Data tab badge. */
+    fun saveDataCount(game: Game): Int = saveSyncEngine.localRecordCount(game.id)
+
+    /** Applies collection-membership changes for [game]: adds to [toAdd], removes from [toRemove]. */
+    fun updateGameCollections(game: Game, toAdd: List<Collection>, toRemove: List<Collection>) {
+        if (toAdd.isEmpty() && toRemove.isEmpty()) return
+        toAdd.forEach { collectionDao.addGame(it.id, game.id) }
+        toRemove.forEach { collectionDao.removeGame(it.id, game.id) }
+        reloadLibrary()
+        val rommId = game.rommId
+        if (rommId != null) {
+            scope.launch(Dispatchers.IO) {
+                val api = connection.api?.takeIf { connection.isConnected } ?: return@launch
+                toAdd.filter { it.rommId != null }.forEach { col ->
+                    runCatching { api.addRomsToCollection(col.rommId!!, listOf(rommId)) }
+                        .onFailure { showToast("Couldn't add to ${col.name}: ${it.message}") }
+                }
+                toRemove.filter { it.rommId != null }.forEach { col ->
+                    runCatching { api.removeRomsFromCollection(col.rommId!!, listOf(rommId)) }
+                        .onFailure { showToast("Couldn't remove from ${col.name}: ${it.message}") }
+                }
+            }
+        }
+        val added = toAdd.size
+        val removed = toRemove.size
+        showToast(
+            when {
+                added > 0 && removed > 0 -> "Added to $added, removed from $removed"
+                added > 0 -> "Added to $added collection${if (added == 1) "" else "s"}"
+                else -> "Removed from $removed collection${if (removed == 1) "" else "s"}"
+            },
+        )
+    }
+
+    /** Makes [file] the active file to play, without launching (used by the download picker). */
+    fun setActiveFile(game: Game, file: dev.argosy.core.model.GameFile) {
+        val path = file.localPath?.takeIf { java.io.File(it).exists() } ?: return
+        gameDao.setLocalPath(game.id, path, java.io.File(path).length())
+        reloadLibrary()
+    }
+
     fun launch(game: Game, chosenDiscPath: String? = null) {
         scope.launch {
-            // Pre-launch save sync (download newer server saves).
-            if (connection.isConnected) saveSyncEngine.syncGame(game)
+            // Pre-launch save sync (download newer server saves), when "watch saves during play" is on.
+            if (settings.current.saveWatcherEnabled && connection.isConnected) saveSyncEngine.syncGame(game)
             val result = withContext(Dispatchers.IO) { gameLauncher.launch(game, chosenDiscPath) }
             when (result) {
                 is LaunchResult.Started -> {
                     playSessionTracker.track(result.game, result.process)
+                    // Watch the emulator's save/state dirs during the session so changes are picked up.
+                    if (settings.current.saveWatcherEnabled) {
+                        runCatching { saveWatcher.start(result.game, saveSyncEngine.watchDirsFor(result.game)) }
+                    }
                     showToast("Launching ${game.title}")
                 }
                 is LaunchResult.NeedsDiscChoice, is LaunchResult.NeedsEmulator -> _launchResult.value = result

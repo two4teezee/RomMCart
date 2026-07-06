@@ -35,6 +35,9 @@ import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -286,11 +289,27 @@ class RomMApi(
     suspend fun getRom(id: Long): RomMRom =
         client.get(url("api/roms/$id")) { auth() }.parse()
 
-    suspend fun updateRomProps(romId: Long, props: RomUserProps) {
+    /**
+     * Sets (or clears, with null) the play status. Uses an explicit JSON body so `null` is actually
+     * sent — the [RomUserProps] path omits nulls (explicitNulls=false), which can't clear a status.
+     */
+    suspend fun updateRomStatus(romId: Long, status: String?) {
+        val body = buildJsonObject { put("status", status?.let { JsonPrimitive(it) } ?: JsonNull) }
         val response = client.put(url("api/roms/$romId/props")) {
             auth()
             contentType(ContentType.Application.Json)
-            setBody(RomUserPropsUpdate(props))
+            setBody(body)
+        }
+        if (!response.status.isSuccess()) throw RomMApiException(response.status.value, response.bodyAsText().take(300))
+    }
+
+    suspend fun updateRomProps(romId: Long, props: RomUserProps) {
+        // The endpoint takes RomUserData as an unembedded Body, so the props object is the request
+        // body directly — wrapping it in {"data": {...}} made the server see no fields and no-op.
+        val response = client.put(url("api/roms/$romId/props")) {
+            auth()
+            contentType(ContentType.Application.Json)
+            setBody(props)
         }
         if (!response.status.isSuccess()) throw RomMApiException(response.status.value, response.bodyAsText().take(300))
     }
@@ -384,6 +403,22 @@ class RomMApi(
     suspend fun deleteCollection(collectionId: Long) {
         client.delete(url("api/collections/$collectionId")) { auth() }
     }
+
+    /** Atomically adds ROMs to a collection (e.g. Favorites) without replacing its full list. */
+    suspend fun addRomsToCollection(collectionId: Long, romIds: List<Long>): RomMCollection =
+        client.post(url("api/collections/$collectionId/roms")) {
+            auth()
+            contentType(ContentType.Application.Json)
+            setBody(CollectionRomsPayload(romIds))
+        }.parse()
+
+    /** Atomically removes ROMs from a collection without replacing its full list. */
+    suspend fun removeRomsFromCollection(collectionId: Long, romIds: List<Long>): RomMCollection =
+        client.delete(url("api/collections/$collectionId/roms")) {
+            auth()
+            contentType(ContentType.Application.Json)
+            setBody(CollectionRomsPayload(romIds))
+        }.parse()
 
     // -- Saves ---------------------------------------------------------------
 
@@ -568,7 +603,10 @@ class RomMApi(
         onProgress: suspend (Long, Long) -> Unit,
     ) {
         client.prepareGet(fullUrl) {
-            auth()
+            // Only attach our Bearer token to our own server. Absolute third-party asset URLs
+            // (IGDB / ScreenScraper / YouTube thumbnails) are fetched anonymously so the token
+            // never leaks off-origin.
+            if (fullUrl.startsWith(baseUrl)) auth()
             if (resumeFrom > 0) header(HttpHeaders.Range, "bytes=$resumeFrom-")
         }.execute { response ->
             when {

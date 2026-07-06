@@ -1,6 +1,7 @@
 package dev.argosy.desktop.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -73,23 +74,25 @@ fun LibraryScreen(app: AppState, platformId: Long?) {
                 Text("${games.size} games", color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 2.dp))
             }
             LibrarySearchField(filters.searchTerm, onValueChange = { filters = filters.copy(searchTerm = it) }, modifier = Modifier.width(220.dp).padding(end = 16.dp))
-            FilterChip("A-Z", filters.sort == LibrarySort.ALPHA) { filters = filters.copy(sort = LibrarySort.ALPHA) }
-            FilterChip("Recent", filters.sort == LibrarySort.RECENT) { filters = filters.copy(sort = LibrarySort.RECENT) }
-            FilterChip("Favorites", filters.favoritesOnly) { filters = filters.copy(favoritesOnly = !filters.favoritesOnly) }
-            FilterChip("Downloaded", filters.downloadedOnly) { filters = filters.copy(downloadedOnly = !filters.downloadedOnly) }
-            FilterChip("Hidden", showHiddenOnly) { showHiddenOnly = !showHiddenOnly }
+            FilterChip("A-Z", filters.sort == LibrarySort.ALPHA, outlined = true) { filters = filters.copy(sort = LibrarySort.ALPHA) }
+            FilterChip("Recent", filters.sort == LibrarySort.RECENT, outlined = true) { filters = filters.copy(sort = LibrarySort.RECENT) }
+            FilterChip("Favorites", filters.favoritesOnly, outlined = true) { filters = filters.copy(favoritesOnly = !filters.favoritesOnly) }
+            FilterChip("Downloaded", filters.downloadedOnly, outlined = true) { filters = filters.copy(downloadedOnly = !filters.downloadedOnly) }
+            FilterChip("Hidden", showHiddenOnly, outlined = true) { showHiddenOnly = !showHiddenOnly }
             FilterChip(
                 if (filters.activeFacetCount > 0) "Filters (${filters.activeFacetCount})" else "Filters",
                 showFilters || filters.activeFacetCount > 0,
+                outlined = true,
             ) { showFilters = !showFilters }
         }
 
         Row(Modifier.fillMaxSize()) {
-            LazyVerticalGrid(
+            dev.argosy.desktop.ui.IndexedGrid(
+                gridState = gridState,
+                sortKeys = games.map { it.sortTitle },
                 columns = GridCells.Adaptive(minSize = 150.dp),
-                state = gridState,
-                modifier = Modifier.weight(1f).fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp),
-                contentPadding = PaddingValues(bottom = 48.dp),
+                modifier = Modifier.weight(1f).fillMaxSize().padding(start = Tokens.RowPad - 6.dp),
+                showAlphabet = filters.sort == LibrarySort.ALPHA,
             ) {
                 items(games, key = { it.id }) { game ->
                     GameCard(
@@ -104,6 +107,11 @@ fun LibraryScreen(app: AppState, platformId: Long?) {
             }
 
             if (showFilters) {
+                // Tell the shell a right panel is open so it hides the nav arrows behind us.
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    app.setRightPanelOpen(true)
+                    onDispose { app.setRightPanelOpen(false) }
+                }
                 LibraryFilterPanel(options, filters, onChange = { filters = it })
             }
         }
@@ -111,7 +119,7 @@ fun LibraryScreen(app: AppState, platformId: Long?) {
 }
 
 @Composable
-fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, outlined: Boolean = false, onClick: () -> Unit) {
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = enabled && interaction.isFocused()
@@ -119,6 +127,7 @@ fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, onClick:
         Modifier.padding(end = 8.dp)
             .clip(RoundedCornerShape(Tokens.RadiusPill))
             .background(if (active && enabled) colors.primary else if (focused) colors.surfaceStrong else colors.surface)
+            .then(if (outlined) Modifier.border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill)) else Modifier)
             .focusItem(interaction, onConfirm = { if (enabled) onClick() })
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {

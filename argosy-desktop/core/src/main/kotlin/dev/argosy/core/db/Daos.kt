@@ -145,6 +145,7 @@ class GameDao(private val db: Database) {
         youtubeVideoId = rs.getString("youtubeVideoId"),
         igdbId = rs.longOrNull("igdbId"),
         raId = rs.longOrNull("raId"),
+        hasheousId = rs.longOrNull("hasheousId"),
         coverPath = rs.getString("coverPath"),
         urlCover = rs.getString("urlCover"),
         backgroundPath = rs.getString("backgroundPath"),
@@ -234,8 +235,8 @@ class GameDao(private val db: Database) {
                 gameModes, regions, languages, players, rating, youtubeVideoId, igdbId, raId, coverPath, urlCover,
                 backgroundPath, gradientColors, screenshotUrls, manualUrl, userRating, userDifficulty, completion, status,
                 backlogged, nowPlaying, isFavorite, isHidden, playCount, playTimeMinutes, lastPlayed, addedAt,
-                achievementCount, earnedAchievementCount, achievementsFetchedAt, syncDirty, collections)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                achievementCount, earnedAchievementCount, achievementsFetchedAt, syncDirty, collections, hasheousId)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(rommId) DO UPDATE SET
                 platformId=excluded.platformId, platformSlug=excluded.platformSlug, title=excluded.title,
                 sortTitle=excluded.sortTitle, searchTitle=excluded.searchTitle, fileName=excluded.fileName,
@@ -245,6 +246,7 @@ class GameDao(private val db: Database) {
                 gameModes=excluded.gameModes, regions=excluded.regions, languages=excluded.languages,
                 players=excluded.players, rating=excluded.rating,
                 youtubeVideoId=excluded.youtubeVideoId, igdbId=excluded.igdbId, raId=excluded.raId,
+                hasheousId=excluded.hasheousId,
                 urlCover=excluded.urlCover, screenshotUrls=excluded.screenshotUrls, manualUrl=excluded.manualUrl,
                 userRating=excluded.userRating,
                 userDifficulty=excluded.userDifficulty, completion=excluded.completion, status=excluded.status,
@@ -304,6 +306,7 @@ class GameDao(private val db: Database) {
         ps.setObject(46, g.achievementsFetchedAt)
         ps.setInt(47, if (g.syncDirty) 1 else 0)
         ps.setString(48, g.collections)
+        ps.setObject(49, g.hasheousId)
     }
 
     fun setLocalPath(id: Long, path: String?, sizeBytes: Long?) = db.write { c ->
@@ -342,8 +345,24 @@ class GameDao(private val db: Database) {
         c.prepareStatement("UPDATE games SET userRating=? WHERE id=?").use { it.setInt(1, rating); it.setLong(2, id); it.executeUpdate() }
     }
 
+    fun setUserDifficulty(id: Long, difficulty: Int) = db.write { c ->
+        c.prepareStatement("UPDATE games SET userDifficulty=? WHERE id=?").use { it.setInt(1, difficulty); it.setLong(2, id); it.executeUpdate() }
+    }
+
+    fun setCompletion(id: Long, completion: Int) = db.write { c ->
+        c.prepareStatement("UPDATE games SET completion=? WHERE id=?").use { it.setInt(1, completion); it.setLong(2, id); it.executeUpdate() }
+    }
+
     fun setStatus(id: Long, status: String?) = db.write { c ->
         c.prepareStatement("UPDATE games SET status=? WHERE id=?").use { it.setString(1, status); it.setLong(2, id); it.executeUpdate() }
+    }
+
+    fun setBacklogged(id: Long, value: Boolean) = db.write { c ->
+        c.prepareStatement("UPDATE games SET backlogged=? WHERE id=?").use { it.setInt(1, if (value) 1 else 0); it.setLong(2, id); it.executeUpdate() }
+    }
+
+    fun setNowPlaying(id: Long, value: Boolean) = db.write { c ->
+        c.prepareStatement("UPDATE games SET nowPlaying=? WHERE id=?").use { it.setInt(1, if (value) 1 else 0); it.setLong(2, id); it.executeUpdate() }
     }
 
     fun recordPlay(id: Long, addedMinutes: Int, playedAt: Long) = db.write { c ->
@@ -496,6 +515,18 @@ class CollectionDao(private val db: Database) {
         }
         setGames(id, col.gameIds)
         id
+    }
+
+    fun addGame(collectionId: Long, gameId: Long) = db.write { c ->
+        c.prepareStatement("INSERT OR IGNORE INTO collection_games(collectionId, gameId) VALUES(?,?)").use {
+            it.setLong(1, collectionId); it.setLong(2, gameId); it.executeUpdate()
+        }
+    }
+
+    fun removeGame(collectionId: Long, gameId: Long) = db.write { c ->
+        c.prepareStatement("DELETE FROM collection_games WHERE collectionId=? AND gameId=?").use {
+            it.setLong(1, collectionId); it.setLong(2, gameId); it.executeUpdate()
+        }
     }
 
     fun setGames(collectionId: Long, gameIds: List<Long>) = db.write { c ->

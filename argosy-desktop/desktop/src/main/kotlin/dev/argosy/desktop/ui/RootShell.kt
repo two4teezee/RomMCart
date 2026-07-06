@@ -3,6 +3,7 @@ package dev.argosy.desktop.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -149,9 +150,12 @@ fun RootShell(app: AppState) {
                 }
             }
 
-            // Section back/forward arrows (top-right of Library/Collections).
+            // Section back/forward arrows (top-right of Library/Collections). A full-screen overlay
+            // (media lightbox) hides them entirely; a docked right panel (filters/collection picker)
+            // leaves them in place, on top of the panel.
             val arrows by app.navArrows.collectAsState()
-            if (arrows.visible) {
+            val overlayOpen by app.overlayOpen.collectAsState()
+            if (arrows.visible && !overlayOpen) {
                 SectionNavArrows(
                     arrows,
                     onBack = { app.sectionBack() },
@@ -166,14 +170,26 @@ fun RootShell(app: AppState) {
                 OfflineBadge(Modifier.align(Alignment.TopEnd).padding(top = if (arrows.visible) 60.dp else 16.dp, end = 16.dp))
             }
 
-            // Integrated sync/download progress bars (top of the content area); stacked so both can show at once.
-            Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
-                val syncProgress by app.syncProgress.collectAsState()
-                if (syncProgress.running) {
-                    SyncProgressBar(syncProgress)
-                }
-                val downloadQueue by app.downloadQueue.collectAsState()
-                DownloadProgressBar(downloadQueue)
+            // Persistent floating progress dock (bottom-right); shows live sync + download + save-sync
+            // progress, plus a tappable conflict card and a fading post-play "saves synced" flash.
+            val syncProgress by app.syncProgress.collectAsState()
+            val downloadQueue by app.downloadQueue.collectAsState()
+            val saveSyncProgress by app.saveSyncProgress.collectAsState()
+            val saveConflicts by app.saveConflicts.collectAsState()
+            val saveSyncFlash by app.saveSyncFlash.collectAsState()
+            Column(
+                Modifier.align(Alignment.BottomEnd).padding(20.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SaveSyncFlash(saveSyncFlash)
+                ProgressDock(
+                    syncProgress,
+                    downloadQueue,
+                    saveSyncProgress,
+                    saveConflicts.size,
+                    onResolveConflicts = { app.navigate(Screen.SaveSync) },
+                )
             }
 
             if (quickMenuOpen) QuickMenu(app) { quickMenuOpen = false }

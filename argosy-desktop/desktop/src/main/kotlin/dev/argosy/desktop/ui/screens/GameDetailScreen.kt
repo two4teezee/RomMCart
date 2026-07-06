@@ -1,10 +1,14 @@
 package dev.argosy.desktop.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -13,25 +17,44 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Adjust
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.DoNotDisturb
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Flag
+import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,17 +66,29 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import dev.argosy.core.model.Achievement
 import dev.argosy.core.model.Game
 import dev.argosy.desktop.app.AppState
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import dev.argosy.desktop.input.LocalFocusActions
 import dev.argosy.desktop.theme.ArtBackdrop
@@ -62,11 +97,12 @@ import dev.argosy.desktop.theme.GlassPanel
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.theme.rememberLocalPainter
+import dev.argosy.desktop.theme.rememberRemoteImage
 import dev.argosy.desktop.ui.focusItem
 import dev.argosy.desktop.ui.isFocused
 import dev.argosy.desktop.ui.rememberInteraction
 
-private enum class DetailTab { OVERVIEW, ACHIEVEMENTS, SAVES, PERSONAL }
+private enum class DetailTab { OVERVIEW, FILES, MEDIA, ACHIEVEMENTS, SAVES, PERSONAL }
 
 @Composable
 fun GameDetailScreen(app: AppState, gameId: Long) {
@@ -79,11 +115,29 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
 
     var tab by remember { mutableStateOf(DetailTab.OVERVIEW) }
     var achievements by remember { mutableStateOf<List<Achievement>>(emptyList()) }
+    var showCollections by remember { mutableStateOf(false) }
+    // Hoisted so the full-screen media lightbox overlays the whole detail view.
+    var lightbox by remember(gameId) { mutableStateOf<String?>(null) }
+    // Detailed server rom (screenshots live only here, not on the list-synced Game) — used to give the
+    // Media tab an accurate item count in its badge.
+    var serverRom by remember(gameId) { mutableStateOf<dev.argosy.core.api.RomMRom?>(null) }
 
     LaunchedEffect(gameId) {
         if (game.raId != null) {
             achievements = app.achievementService.fetchForGame(game)
         }
+        if (game.rommId != null) {
+            app.loadServerRom(game).onSuccess { serverRom = it }
+        }
+    }
+
+    val mediaCount = run {
+        val shots = serverRom
+            ?.let { (it.pathScreenshots + it.urlScreenshots + it.mergedScreenshots).filter { s -> s.isNotBlank() }.distinct().size }
+            ?: (game.screenshotUrls?.split("|")?.count { it.isNotBlank() } ?: 0)
+        val hasVideo = (serverRom?.youtubeVideoId ?: game.youtubeVideoId) != null
+        val hasManual = game.manualUrl != null || serverRom?.hasManual == true
+        shots + (if (hasVideo) 1 else 0) + (if (hasManual) 1 else 0)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -93,73 +147,577 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
             // Cover column
             Column(Modifier.width(280.dp)) {
                 BoxArtTile(rememberLocalPainter(game.coverPath), game.title, focused = false, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(16.dp))
-                ActionButtons(app, game)
             }
 
             // Detail column
             Column(Modifier.weight(1f)) {
                 Text(game.title, color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
-                MetaLine(game)
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TabButton("Overview", tab == DetailTab.OVERVIEW) { tab = DetailTab.OVERVIEW }
-                    if (game.raId != null) TabButton("Achievements", tab == DetailTab.ACHIEVEMENTS) { tab = DetailTab.ACHIEVEMENTS }
-                    TabButton("Saves", tab == DetailTab.SAVES) { tab = DetailTab.SAVES }
-                    TabButton("Personal", tab == DetailTab.PERSONAL) { tab = DetailTab.PERSONAL }
-                }
-                Spacer(Modifier.height(12.dp))
+                GameInfoRow(app, game)
+                Spacer(Modifier.height(16.dp))
+                ActionRow(app, game, onAddToCollection = { showCollections = true }, onShowFiles = { tab = DetailTab.FILES })
+                Spacer(Modifier.height(20.dp))
+                DetailTabBar(app, game, tab, mediaCount) { tab = it }
+                Spacer(Modifier.height(16.dp))
                 when (tab) {
                     DetailTab.OVERVIEW -> OverviewTab(app, game)
+                    DetailTab.FILES -> FilesTab(app, game)
+                    DetailTab.MEDIA -> MediaTab(app, game, onOpenLightbox = { lightbox = it })
                     DetailTab.ACHIEVEMENTS -> AchievementsTab(achievements)
                     DetailTab.SAVES -> SavesTab(app, game)
                     DetailTab.PERSONAL -> PersonalTab(app, game)
                 }
             }
         }
+
+        if (showCollections) {
+            CollectionPickerPanel(app, game, onDismiss = { showCollections = false })
+        }
+
+        lightbox?.let { url ->
+            MediaLightbox(app, url, onDismiss = { lightbox = null })
+        }
     }
 }
 
+/**
+ * Right-side panel (like Quick Settings) for editing the game's collection membership. Each checkbox
+ * reflects desired membership; checking adds, unchecking removes. Add applies the diff, Cancel dismisses.
+ */
 @Composable
-private fun MetaLine(game: Game) {
+private fun CollectionPickerPanel(app: AppState, game: Game, onDismiss: () -> Unit) {
     val colors = LocalArgosyColors.current
-    val parts = buildList {
-        game.releaseYear?.let { add(it.toString()) }
-        game.companies?.split("|")?.firstOrNull()?.let { add(it) }
-        game.genreList.firstOrNull()?.let { add(it) }
-        game.rating?.let { add("★ ${"%.1f".format(it)}") }
+    val library by app.library.collectAsState()
+    val collections = remember(library.collections) {
+        library.collections.filter { it.type == dev.argosy.core.model.CollectionType.USER && !it.isHidden }
     }
-    Text(parts.joinToString("  •  "), color = colors.onMuted, fontSize = Tokens.FontMd, modifier = Modifier.padding(top = 6.dp))
-}
+    // Collections the game is currently in — the baseline the checkboxes start from.
+    val initial = remember(collections, game.id) { collections.filter { game.id in it.gameIds }.map { it.id }.toSet() }
+    var checked by remember(initial) { mutableStateOf(initial) }
+    val dirty = checked != initial
+    val blocker = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    // Sit on top of the nav arrows overlay while open.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        app.setRightPanelOpen(true)
+        onDispose { app.setRightPanelOpen(false) }
+    }
 
-@Composable
-private fun ActionButtons(app: AppState, game: Game) {
-    val hasManual = remember(game.id) { app.hasManual(game) }
-    val hasVariants = remember(game.id) { app.hasVariants(game) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (hasVariants) {
-            MultiFileAction(app, game)
-        } else if (game.isDownloaded) {
-            PrimaryAction("Play", Icons.Filled.PlayArrow, color = Tokens.Success) { app.launch(game) }
-        } else {
-            PrimaryAction("Download", Icons.Filled.Download) { app.download(game) }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SecondaryAction(
-                if (game.isFavorite) "Unfavorite" else "Favorite",
-                if (game.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-            ) { app.toggleFavorite(game) }
-            SecondaryAction(
-                if (game.isHidden) "Unhide" else "Hide",
-                if (game.isHidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-            ) { app.toggleHidden(game) }
-        }
-        if (hasManual) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SecondaryAction("Manual", Icons.Filled.Description) { app.openManual(game) }
+    Box(Modifier.fillMaxSize().background(colors.scrim).clickable(onClick = onDismiss)) {
+        GlassPanel(
+            Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(360.dp)
+                // Consume clicks so tapping the panel doesn't dismiss it.
+                .clickable(interactionSource = blocker, indication = null) {},
+            cornerRadius = 0.dp,
+        ) {
+            Column(Modifier.fillMaxHeight().padding(20.dp)) {
+                Text("Collections", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(12.dp))
+                if (collections.isEmpty()) {
+                    Text("No collections yet. Create one in the Collections tab first.", color = colors.onFaint, fontSize = Tokens.FontSm, modifier = Modifier.weight(1f))
+                } else {
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        items(collections, key = { it.id }) { col ->
+                            val isChecked = col.id in checked
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard))
+                                    .clickable {
+                                        checked = if (isChecked) checked - col.id else checked + col.id
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                androidx.compose.material3.Checkbox(checked = isChecked, onCheckedChange = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(col.name, color = colors.onBase, fontSize = Tokens.FontMd, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    FilterChip("Add", active = dirty, enabled = dirty) {
+                        val byId = collections.associateBy { it.id }
+                        val toAdd = (checked - initial).mapNotNull { byId[it] }
+                        val toRemove = (initial - checked).mapNotNull { byId[it] }
+                        app.updateGameCollections(game, toAdd, toRemove)
+                        onDismiss()
+                    }
+                    Spacer(Modifier.weight(1f))
+                    FilterChip("Cancel", false, onClick = onDismiss)
+                }
             }
         }
-        RatingStars(game) { app.setUserRating(game, it) }
+    }
+}
+
+/** System icon + name · year · downloaded ✓/✗ · region badges. */
+@Composable
+private fun GameInfoRow(app: AppState, game: Game) {
+    val colors = LocalArgosyColors.current
+    val platformName = remember(game.platformId) { app.platformById(game.platformId)?.displayName ?: game.platformSlug }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(top = 10.dp),
+    ) {
+        // Generic system icon for now; per-platform icons can be swapped in later.
+        Icon(Icons.Filled.SportsEsports, null, tint = colors.onMuted, modifier = Modifier.size(18.dp))
+        Text(platformName, color = colors.onBase, fontSize = Tokens.FontMd)
+        game.releaseYear?.let {
+            Dot()
+            Text(it.toString(), color = colors.onMuted, fontSize = Tokens.FontMd)
+        }
+        Dot()
+        // Hasheous verification (ROM-level): filled green when matched to the known-good database.
+        val verified = game.hasheousId != null
+        Icon(
+            if (verified) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+            if (verified) "Verified via Hasheous" else "Not verified",
+            tint = if (verified) Tokens.Success else colors.onFaint,
+            modifier = Modifier.size(18.dp),
+        )
+        Dot()
+        game.regionList.take(3).forEach { PillBadge(it) }
+    }
+}
+
+@Composable
+private fun Dot() {
+    Text("•", color = LocalArgosyColors.current.onFaint, fontSize = Tokens.FontMd)
+}
+
+@Composable
+private fun PillBadge(text: String) {
+    val colors = LocalArgosyColors.current
+    Box(
+        Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+    ) {
+        Text(text, color = colors.onMuted, fontSize = Tokens.FontXs)
+    }
+}
+
+/** Play + Download(picker) + secondary circle actions, with rating/difficulty pickers pushed right. */
+@Composable
+private fun ActionRow(app: AppState, game: Game, onAddToCollection: () -> Unit, onShowFiles: () -> Unit) {
+    val downloadQueue by app.downloadQueue.collectAsState()
+    // Playable files already on disk — when there's more than one, the Play pill gains a file picker.
+    val localFiles = remember(game.id, game.localPath, downloadQueue) {
+        app.gameFiles(game).filter { it.isPlayable && it.isDownloaded }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PlayPill(
+            enabled = game.isDownloaded,
+            files = localFiles,
+            activePath = game.localPath,
+            onPlay = { app.launch(game) },
+            onPick = { app.launchFile(game, it) },
+        )
+        DownloadControl(app, game, onShowFiles)
+        CircleAction(Icons.Filled.Share, "Share", enabled = false) {}
+        CircleAction(
+            if (game.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            "Favorite", active = game.isFavorite,
+        ) { app.toggleFavorite(game) }
+        CircleAction(Icons.Filled.BookmarkBorder, "Add to collection") { onAddToCollection() }
+        StatusPicker(app, game)
+        Spacer(Modifier.weight(1f))
+        CompletionPicker(game.completion) { app.setUserCompletion(game, it) }
+        ValuePicker("Rating", Icons.Filled.Star, Icons.Filled.StarBorder, game.userRating, Tokens.RatingGold) { app.setUserRating(game, it) }
+        ValuePicker("Difficulty", Icons.Filled.LocalFireDepartment, Icons.Outlined.LocalFireDepartment, game.userDifficulty, Tokens.Danger) { app.setUserDifficulty(game, it) }
+    }
+}
+
+@Composable
+private fun PlayPill(
+    enabled: Boolean,
+    files: List<dev.argosy.core.model.GameFile>,
+    activePath: String?,
+    onPlay: () -> Unit,
+    onPick: (dev.argosy.core.model.GameFile) -> Unit,
+) {
+    val colors = LocalArgosyColors.current
+    val interaction = rememberInteraction()
+    val focused = interaction.isFocused()
+    val multi = enabled && files.size > 1
+    var open by remember { mutableStateOf(false) }
+    var anchorHeight by remember { mutableStateOf(0) }
+    val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+    val bg = if (!enabled) colors.surface else if (focused) Tokens.OverlayEmphasis else colors.primary
+    val fg = if (!enabled) colors.onFaint else if (focused) Tokens.OverlayEmphasisText else Color.White
+    Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
+        Row(
+            Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
+                .background(bg)
+                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Left: Play the current file.
+            Row(
+                Modifier.then(if (enabled) Modifier.focusItem(interaction, onConfirm = onPlay) else Modifier)
+                    .padding(start = 24.dp, end = if (multi) 14.dp else 24.dp, top = 12.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.PlayArrow, null, tint = fg, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Play", color = fg, fontWeight = FontWeight.Bold)
+            }
+            // Right: divider + caret to pick which file to play.
+            if (multi) {
+                Box(Modifier.width(1.dp).height(22.dp).background(fg.copy(alpha = 0.5f)))
+                Box(
+                    Modifier.clickable { open = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Filled.ArrowDropDown, "Choose file to play", tint = fg, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+        if (open && multi) {
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, anchorHeight + gap),
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Column(
+                    Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                        .clip(RoundedCornerShape(10.dp)).background(colors.panel)
+                        .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(vertical = 8.dp),
+                ) {
+                    Text(
+                        "Play with…",
+                        color = colors.onMuted, fontSize = Tokens.FontXs, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                    files.forEach { file ->
+                        val active = file.localPath != null && file.localPath == activePath
+                        Row(
+                            Modifier.fillMaxWidth().clickable { open = false; onPick(file) }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(file.variantLabel, color = if (active) colors.primary else colors.onBase, fontSize = Tokens.FontMd, maxLines = 1)
+                                Text(file.fileName, color = colors.onFaint, fontSize = Tokens.FontXs, maxLines = 1)
+                            }
+                            if (active) Icon(Icons.Filled.Check, null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CircleAction(icon: ImageVector, desc: String, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    val interaction = rememberInteraction()
+    val focused = interaction.isFocused()
+    Box(
+        Modifier.size(44.dp).clip(CircleShape)
+            .background(if (focused) colors.surfaceStrong else colors.surface)
+            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), CircleShape)
+            .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon, desc,
+            tint = when {
+                !enabled -> colors.onFaint
+                active -> colors.primary
+                else -> colors.onMuted
+            },
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** A RomM play status: server enum value, its menu label, and icon. */
+private data class StatusOption(val value: String, val label: String, val icon: ImageVector)
+
+private val STATUS_OPTIONS = listOf(
+    StatusOption("incomplete", "Incomplete", Icons.Filled.HourglassEmpty),
+    StatusOption("finished", "Finished", Icons.Filled.Flag),
+    StatusOption("completed_100", "Completed 100%", Icons.Filled.EmojiEvents),
+    StatusOption("retired", "Retired", Icons.Filled.DoNotDisturb),
+    StatusOption("never_playing", "Never Playing", Icons.Filled.Block),
+)
+
+/**
+ * Status circle button: shows the current status's icon (or a neutral one) and opens a menu to set the
+ * play status (single-select enum), toggle Now Playing / Backlogged, and toggle Hidden. All synced.
+ */
+@Composable
+private fun StatusPicker(app: AppState, game: Game) {
+    val colors = LocalArgosyColors.current
+    var open by remember { mutableStateOf(false) }
+    var anchorHeight by remember { mutableStateOf(0) }
+    val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+    val current = STATUS_OPTIONS.firstOrNull { it.value == game.status }
+    val interaction = rememberInteraction()
+    val focused = interaction.isFocused()
+    // Icons for every active state (status enum in the accent colour; the toggles muted). A pill grows
+    // to fit them; with nothing set it's a single neutral icon (circle-like).
+    val activeIcons = buildList {
+        current?.let { add(it.icon to true) }
+        if (game.nowPlaying) add(Icons.Filled.SportsEsports to false)
+        if (game.backlogged) add(Icons.Filled.Schedule to false)
+        if (game.isHidden) add(Icons.Filled.VisibilityOff to false)
+    }
+    Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
+        Row(
+            Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
+                .background(if (focused) colors.surfaceStrong else colors.surface)
+                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+                .focusItem(interaction, onConfirm = { open = true })
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (activeIcons.isEmpty()) {
+                Icon(Icons.Filled.Adjust, "Status", tint = colors.onMuted, modifier = Modifier.size(20.dp))
+            } else {
+                activeIcons.forEach { (ic, primary) ->
+                    Icon(ic, null, tint = if (primary) colors.primary else colors.onMuted, modifier = Modifier.size(20.dp))
+                }
+            }
+        }
+        if (open) {
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, anchorHeight + gap),
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Column(
+                    Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.panel)
+                        .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(vertical = 8.dp),
+                ) {
+                    STATUS_OPTIONS.forEach { opt ->
+                        StatusRow(opt.icon, opt.label, active = game.status == opt.value) {
+                            // Re-selecting the current status clears it.
+                            app.setUserStatus(game, if (game.status == opt.value) null else opt.value)
+                            open = false
+                        }
+                    }
+                    StatusDivider()
+                    StatusRow(Icons.Filled.SportsEsports, "Now Playing", active = game.nowPlaying, check = true) { app.setNowPlaying(game, !game.nowPlaying); open = false }
+                    StatusRow(Icons.Filled.Schedule, "Backlogged", active = game.backlogged, check = true) { app.setBacklogged(game, !game.backlogged); open = false }
+                    StatusDivider()
+                    StatusRow(Icons.Filled.VisibilityOff, "Hidden", active = game.isHidden, check = true) { app.setHidden(game, !game.isHidden); open = false }
+                    StatusDivider()
+                    // Clear every status, flag and hidden state in one go.
+                    val anySet = game.status != null || game.nowPlaying || game.backlogged || game.isHidden
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable(enabled = anySet) {
+                                if (game.status != null) app.setUserStatus(game, null)
+                                if (game.nowPlaying) app.setNowPlaying(game, false)
+                                if (game.backlogged) app.setBacklogged(game, false)
+                                if (game.isHidden) app.setHidden(game, false)
+                                open = false
+                            }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        val danger = if (anySet) Tokens.Danger else colors.onFaint
+                        Icon(Icons.Filled.Cancel, null, tint = danger, modifier = Modifier.size(20.dp))
+                        Text("Clear all", color = danger, fontSize = Tokens.FontMd)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusRow(icon: ImageVector, label: String, active: Boolean, check: Boolean = false, onClick: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, null, tint = if (active) colors.primary else colors.onMuted, modifier = Modifier.size(20.dp))
+        Text(label, color = if (active) colors.primary else colors.onBase, fontSize = Tokens.FontMd, maxLines = 1, modifier = Modifier.weight(1f))
+        // Toggle items show a check when on (matching the reference menu); enum rows don't.
+        if (check && active) Icon(Icons.Filled.Check, null, tint = colors.primary, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun StatusDivider() {
+    Box(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 12.dp)
+            .height(1.dp).background(LocalArgosyColors.current.onFaint.copy(alpha = 0.2f)),
+    )
+}
+
+/** Download action: a circle button that downloads directly, or opens a file picker for multi-file games. */
+@Composable
+private fun DownloadControl(app: AppState, game: Game, onShowFiles: () -> Unit) {
+    // Single-file games download straight from the button; multi-file games send the user to the
+    // Files tab to pick which file(s) to download.
+    val fileCount = remember(game.id) { app.gameFiles(game).size }
+    CircleAction(Icons.Filled.Download, "Download") {
+        if (fileCount > 1) onShowFiles() else app.download(game)
+    }
+}
+
+/** Pill showing a completion percentage; tap to open a 0–100% slider (5% steps) or clear. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
+    val colors = LocalArgosyColors.current
+    var open by remember { mutableStateOf(false) }
+    var anchorHeight by remember { mutableStateOf(0) }
+    val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+    Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
+        Row(
+            Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+                .clickable { open = true }.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(Icons.Outlined.CheckCircle, "Completion", tint = if (value > 0) colors.primary else colors.onFaint, modifier = Modifier.size(18.dp))
+            Text(if (value > 0) "$value%" else "—", color = if (value > 0) colors.primary else colors.onMuted, fontSize = Tokens.FontSm)
+        }
+        if (open) {
+            var slider by remember { mutableStateOf(value.toFloat()) }
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, anchorHeight + gap),
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Column(
+                    Modifier.width(260.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.panel)
+                        .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.CheckCircle, null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Completion", color = colors.onBase, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("${slider.roundToInt()}%", color = colors.onMuted, fontSize = Tokens.FontMd)
+                    }
+                    Slider(
+                        value = slider,
+                        onValueChange = { slider = it },
+                        onValueChangeFinished = { onSet(slider.roundToInt()) },
+                        valueRange = 0f..100f,
+                        steps = 19,
+                        thumb = { Box(Modifier.size(18.dp).clip(CircleShape).background(colors.primary)) },
+                        // Continuous custom track: no tick dots, and no gap around the thumb (so there's
+                        // no panel-colored fill showing behind the marker).
+                        track = {
+                            val fraction = (slider / 100f).coerceIn(0f, 1f)
+                            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.onFaint.copy(alpha = 0.35f))) {
+                                Box(Modifier.fillMaxWidth(fraction).height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.primary))
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = value > 0) { open = false; onSet(0) }
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Close, null, tint = if (value > 0) colors.onBase else colors.onFaint, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Clear completion", color = if (value > 0) colors.onBase else colors.onFaint, fontSize = Tokens.FontSm)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Pill showing a 1–10 value (rating/difficulty); tap to open a hover-fill picker or clear. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: ImageVector, value: Int, tint: Color, onSet: (Int) -> Unit) {
+    val colors = LocalArgosyColors.current
+    var open by remember { mutableStateOf(false) }
+    var anchorHeight by remember { mutableStateOf(0) }
+    val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+    Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
+        Row(
+            Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+                .clickable { open = true }.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(filledIcon, label, tint = if (value > 0) tint else colors.onFaint, modifier = Modifier.size(18.dp))
+            Text(if (value > 0) "$value" else "—", color = colors.onMuted, fontSize = Tokens.FontSm)
+        }
+        if (open) {
+            // Custom Popup (not DropdownMenu) so the border sits flush at the panel edge.
+            var hovered by remember { mutableStateOf(-1) }
+            val threshold = if (hovered > 0) hovered else value
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, anchorHeight + gap),
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Column(
+                    // Size to content (the star row) so the popup fits its contents instead of the
+                    // whole window; the fillMaxWidth children below then fill this, not the screen.
+                    Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.panel)
+                        .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(filledIcon, null, tint = tint, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(label, color = colors.onBase, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(if (value > 0) "$value" else "—", color = colors.onMuted, fontSize = Tokens.FontMd)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        (1..10).forEach { n ->
+                            val lit = n <= threshold
+                            Icon(
+                                if (lit) filledIcon else outlineIcon,
+                                "$n",
+                                tint = if (lit) tint else colors.onFaint,
+                                modifier = Modifier.size(26.dp)
+                                    .onPointerEvent(PointerEventType.Enter) { hovered = n }
+                                    .onPointerEvent(PointerEventType.Exit) { if (hovered == n) hovered = -1 }
+                                    .clickable { open = false; onSet(n) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = value > 0) { open = false; onSet(0) }
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Close, null, tint = if (value > 0) colors.onBase else colors.onFaint, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Clear ${label.lowercase()}", color = if (value > 0) colors.onBase else colors.onFaint, fontSize = Tokens.FontSm)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -168,75 +726,6 @@ private fun ActionButtons(app: AppState, game: Game) {
  * only *selects* a file; the main button then acts on it — Download if the selection isn't on disk,
  * or Play if it is. Re-reads file state as the download queue changes.
  */
-@Composable
-private fun MultiFileAction(app: AppState, game: Game) {
-    val colors = LocalArgosyColors.current
-    val downloadQueue by app.downloadQueue.collectAsState()
-    val files = remember(game.id, game.localPath, downloadQueue) {
-        app.gameFiles(game).filter { it.isPlayable }.sortedBy { it.isVariant }
-    }
-    val activeFile = files.firstOrNull { it.isDownloaded && it.localPath == game.localPath }
-    var menuOpen by remember { mutableStateOf(false) }
-    // The dropdown's chosen file, tracked by id so it survives list refreshes. Defaults to the
-    // active (playing) file, else the base ROM.
-    var selectedId by remember(game.id) { mutableStateOf<Long?>(null) }
-    val selected = files.firstOrNull { it.rommFileId == selectedId }
-        ?: activeFile
-        ?: files.firstOrNull { !it.isVariant }
-        ?: files.firstOrNull()
-
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.weight(1f)) {
-            val suffix = selected?.takeIf { it.isVariant }?.let { " · ${it.variantLabel}" } ?: ""
-            if (selected?.isDownloaded == true) {
-                PrimaryAction("Play$suffix", Icons.Filled.PlayArrow, color = Tokens.Success) { app.launchFile(game, selected) }
-            } else {
-                PrimaryAction("Download$suffix", Icons.Filled.Download) { selected?.let { app.downloadFile(game, it) } }
-            }
-        }
-        Box {
-            // Down-arrow: fixed-width button matching the primary action's height.
-            Row(
-                Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
-                    .background(colors.surfaceStrong)
-                    .clickable { menuOpen = true }
-                    .padding(vertical = 12.dp, horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Filled.ArrowDropDown, contentDescription = "Choose file", tint = colors.onBase)
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                files.forEach { file ->
-                    val isSelected = file.rommFileId == selected?.rommFileId
-                    val state = when {
-                        file.isDownloaded && file.localPath == game.localPath -> "Downloaded · currently active"
-                        file.isDownloaded -> "Downloaded"
-                        else -> "Not downloaded"
-                    }
-                    DropdownMenuItem(
-                        text = {
-                            Column {
-                                Text(
-                                    file.variantLabel + if (isSelected) "  ●" else "",
-                                    color = if (isSelected) Tokens.Success else colors.onBase,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Text(
-                                    "$state  ·  ${file.fileName}",
-                                    color = colors.onFaint,
-                                    fontSize = Tokens.FontXs,
-                                )
-                            }
-                        },
-                        // Selection only — the main button performs the download/launch.
-                        onClick = { selectedId = file.rommFileId; menuOpen = false },
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Composable
 fun PrimaryAction(label: String, icon: ImageVector, color: Color? = null, onClick: () -> Unit) {
     val colors = LocalArgosyColors.current
@@ -277,23 +766,88 @@ fun androidx.compose.foundation.layout.RowScope.SecondaryAction(label: String, i
     }
 }
 
+/** A tab spec: [tab] is null for not-yet-implemented (inactive) tabs, which render greyed & unclickable. */
+private data class TabSpec(val label: String, val tab: DetailTab?, val badge: String? = null)
+
+/**
+ * RomM-style tab bar: grey titles, the selected one stark white with a colored underline spanning its
+ * text, over a hairline that runs the full width of the view.
+ */
 @Composable
-private fun RatingStars(game: Game, onRate: (Int) -> Unit) {
-    Row {
-        (1..5).forEach { star ->
-            val interaction = rememberInteraction()
-            Icon(
-                Icons.Filled.Star,
-                contentDescription = "Rate $star",
-                tint = if (star <= game.userRating) Tokens.RatingGold else LocalArgosyColors.current.onFaint,
-                modifier = Modifier.width(28.dp).focusItem(interaction, onConfirm = { onRate(star) }).padding(2.dp),
-            )
+private fun DetailTabBar(app: AppState, game: Game, selected: DetailTab, mediaCount: Int, onSelect: (DetailTab) -> Unit) {
+    val colors = LocalArgosyColors.current
+    val fileCount = remember(game.id) { app.gameFiles(game).size }
+    val saveCount = remember(game.id, game.localPath) { app.saveDataCount(game) }
+    val specs = listOf(
+        TabSpec("Overview", DetailTab.OVERVIEW),
+        TabSpec("Files", DetailTab.FILES, if (fileCount > 0) "$fileCount" else null),
+        TabSpec("Media", DetailTab.MEDIA, if (mediaCount > 0) "$mediaCount" else null),
+        TabSpec("Notes", DetailTab.PERSONAL),
+        TabSpec("Achievements", DetailTab.ACHIEVEMENTS, "${game.earnedAchievementCount}/${game.achievementCount}"),
+        TabSpec("Save Data", DetailTab.SAVES, if (saveCount > 0) "$saveCount" else null),
+        TabSpec("Metadata", null),
+    )
+    Box(Modifier.fillMaxWidth()) {
+        // Full-width hairline sitting under all the tab titles.
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp).background(colors.onFaint.copy(alpha = 0.25f)))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+            specs.forEach { spec ->
+                TabItem(spec, selected = spec.tab != null && spec.tab == selected, enabled = spec.tab != null) {
+                    spec.tab?.let(onSelect)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun TabButton(label: String, active: Boolean, onClick: () -> Unit) = FilterChip(label, active, onClick = onClick)
+private fun TabItem(spec: TabSpec, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    val textColor = when {
+        selected -> Color.White
+        enabled -> colors.onMuted
+        else -> colors.onFaint
+    }
+    Column(
+        (if (enabled) Modifier.clickable { onClick() } else Modifier)
+            // Size to the title so the underline (fillMaxWidth) spans just this tab, not the whole row.
+            .width(androidx.compose.foundation.layout.IntrinsicSize.Max),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
+        ) {
+            Text(spec.label, color = textColor, fontSize = Tokens.FontMd, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            spec.badge?.let { CountBadge(it, selected) }
+        }
+        // Colored underline for the selected tab, drawn 10px past each end of the title (draw-time,
+        // so the bleed doesn't affect layout).
+        val underline = colors.primary
+        Box(
+            Modifier.fillMaxWidth().height(2.5.dp).drawBehind {
+                if (selected) {
+                    val bleed = 10.dp.toPx()
+                    drawRoundRect(
+                        color = underline,
+                        topLeft = androidx.compose.ui.geometry.Offset(-bleed, 0f),
+                        size = androidx.compose.ui.geometry.Size(size.width + bleed * 2f, size.height),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+                    )
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CountBadge(text: String, selected: Boolean) {
+    val colors = LocalArgosyColors.current
+    Box(Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface).padding(horizontal = 7.dp, vertical = 1.dp)) {
+        Text(text, color = if (selected) colors.onBase else colors.onFaint, fontSize = Tokens.FontXs)
+    }
+}
 
 @Composable
 private fun OverviewTab(app: AppState, game: Game) {
@@ -419,36 +973,6 @@ private fun SavesTab(app: AppState, game: Game) {
     val snap = snapshot
 
     Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
-            Text("Save data", color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            // snapshot() already rescans local saves+states and re-fetches both from the server, so
-            // a plain re-trigger covers "refresh everything" — works offline too (local rescan only).
-            FilterChip(if (refreshing) "Refreshing..." else "Refresh", false) {
-                if (!refreshing) {
-                    refreshing = true
-                    app.scope.launch {
-                        snapshot = app.saveSyncEngine.snapshot(game)
-                        refreshing = false
-                    }
-                }
-            }
-            if (snap?.connected == true && game.rommId != null) {
-                FilterChip(if (busy) "Working..." else "Sync now", false) {
-                    if (!busy) {
-                        busy = true
-                        app.scope.launch {
-                            val outcome = app.saveSyncEngine.syncGame(game)
-                            refresh++; busy = false
-                            app.showToast(
-                                outcome.getOrNull()?.summary()
-                                    ?: "Sync failed: ${outcome.exceptionOrNull()?.message ?: "unknown error"}",
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         if (snap == null) {
             Text("Loading saves...", color = colors.onMuted)
             return
@@ -471,9 +995,40 @@ private fun SavesTab(app: AppState, game: Game) {
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-            FilterChip("Saves", kind == dev.argosy.core.model.SaveKind.SAVE) { kind = dev.argosy.core.model.SaveKind.SAVE }
-            FilterChip("States", kind == dev.argosy.core.model.SaveKind.STATE) { kind = dev.argosy.core.model.SaveKind.STATE }
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip("Saves", kind == dev.argosy.core.model.SaveKind.SAVE, outlined = true) { kind = dev.argosy.core.model.SaveKind.SAVE }
+            FilterChip("States", kind == dev.argosy.core.model.SaveKind.STATE, outlined = true) { kind = dev.argosy.core.model.SaveKind.STATE }
+            Spacer(Modifier.weight(1f))
+            // snapshot() rescans local saves+states and re-fetches both from the server, so a plain
+            // re-trigger covers "refresh everything" — works offline too (local rescan only).
+            FilterChip(if (refreshing) "Refreshing..." else "Refresh", false, outlined = true) {
+                if (!refreshing) {
+                    refreshing = true
+                    app.scope.launch {
+                        snapshot = app.saveSyncEngine.snapshot(game)
+                        refreshing = false
+                    }
+                }
+            }
+            if (snap.connected && game.rommId != null) {
+                FilterChip(if (busy) "Working..." else "Sync now", false, outlined = true) {
+                    if (!busy) {
+                        busy = true
+                        app.scope.launch {
+                            val outcome = app.saveSyncEngine.syncGame(game)
+                            refresh++; busy = false
+                            app.showToast(
+                                outcome.getOrNull()?.summary()
+                                    ?: "Sync failed: ${outcome.exceptionOrNull()?.message ?: "unknown error"}",
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         Text(
@@ -597,6 +1152,308 @@ private fun SavesTab(app: AppState, game: Game) {
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FilesTab(app: AppState, game: Game) {
+    val colors = LocalArgosyColors.current
+    if (game.rommId == null) {
+        Text("This game isn't linked to a RomM server, so there are no server files to list.", color = colors.onMuted)
+        return
+    }
+
+    var rom by remember(game.id) { mutableStateOf<dev.argosy.core.api.RomMRom?>(null) }
+    var error by remember(game.id) { mutableStateOf<String?>(null) }
+    var loading by remember(game.id) { mutableStateOf(true) }
+    var reloadKey by remember(game.id) { mutableStateOf(0) }
+    // Persisted files carry the DB-tracked local download state.
+    val persisted = remember(game.id, reloadKey) { app.gameFiles(game) }
+
+    LaunchedEffect(game.id, reloadKey) {
+        loading = true; error = null
+        app.loadServerRom(game)
+            .onSuccess { rom = it }
+            .onFailure { error = it.message ?: "Failed to load files" }
+        loading = false
+    }
+
+    // Server file names actually present in the game's roms folder on disk — computed here (a
+    // @Composable scope) since it can't be called from within the LazyColumn's item builder.
+    val onDisk = remember(rom, reloadKey) {
+        rom?.files?.takeIf { it.isNotEmpty() }?.let { app.downloadedServerFiles(game, it.map { f -> f.fileName }) }.orEmpty()
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Files stored on the server for this game.",
+                color = colors.onFaint,
+                fontSize = Tokens.FontSm,
+                modifier = Modifier.weight(1f),
+            )
+            FilterChip(if (loading) "Loading..." else "Refresh", false, outlined = true) { if (!loading) reloadKey++ }
+        }
+
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val files = rom?.files
+                when {
+                    loading && rom == null -> item { Text("Loading files…", color = colors.onFaint, fontSize = Tokens.FontSm) }
+                    error != null && rom == null -> item { Text("Couldn't load files. Tap Refresh to retry.\n$error", color = Tokens.Warning, fontSize = Tokens.FontSm) }
+                    files.isNullOrEmpty() -> item { Text("No files reported by the server for this game.", color = colors.onFaint, fontSize = Tokens.FontSm) }
+                    else -> {
+                        // On-disk presence (covers prior-session downloads the DB never recorded),
+                        // unioned with any DB-tracked downloads.
+                        items(files, key = { it.id }) { file ->
+                            val downloaded = file.fileName in onDisk ||
+                                persisted.firstOrNull { it.rommFileId == file.id }?.isDownloaded == true
+                            ServerFileRow(
+                                file = file,
+                                downloaded = downloaded,
+                                enabled = rom != null,
+                                onDownload = { app.downloadServerFile(game, file.id, file.fileName, file.fileSizeBytes) },
+                            )
+                        }
+                    }
+                }
+            }
+            androidx.compose.foundation.VerticalScrollbar(
+                adapter = androidx.compose.foundation.rememberScrollbarAdapter(listState),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            )
+        }
+    }
+}
+
+/** One server file: name, size/category, hash, and a Download button. */
+@Composable
+private fun ServerFileRow(
+    file: dev.argosy.core.api.RomMFile,
+    downloaded: Boolean,
+    enabled: Boolean,
+    onDownload: () -> Unit,
+) {
+    val colors = LocalArgosyColors.current
+    GlassPanel(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(file.fileName, color = colors.onBase, fontSize = Tokens.FontMd)
+                val meta = buildList {
+                    file.category?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    if (file.fileSizeBytes > 0) add(formatSaveBytes(file.fileSizeBytes))
+                }.joinToString("  •  ")
+                if (meta.isNotBlank()) Text(meta, color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
+                val hashLabel = when {
+                    file.md5Hash != null -> "MD5"
+                    file.sha1Hash != null -> "SHA1"
+                    file.crcHash != null -> "CRC"
+                    else -> null
+                }
+                val hash = file.md5Hash ?: file.sha1Hash ?: file.crcHash
+                if (hashLabel != null && hash != null) {
+                    Text("$hashLabel  $hash", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 1.dp))
+                }
+            }
+            if (downloaded) {
+                Text("File on device", color = Tokens.Success, fontSize = Tokens.FontXs, modifier = Modifier.padding(end = 10.dp))
+            }
+            FilterChip("Download", false, enabled = enabled, outlined = true) { if (enabled) onDownload() }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit) {
+    val colors = LocalArgosyColors.current
+    if (game.rommId == null) {
+        Text("This game isn't linked to a RomM server, so there's no server media to show.", color = colors.onMuted)
+        return
+    }
+
+    var rom by remember(game.id) { mutableStateOf<dev.argosy.core.api.RomMRom?>(null) }
+    var error by remember(game.id) { mutableStateOf<String?>(null) }
+    var loading by remember(game.id) { mutableStateOf(true) }
+    var reloadKey by remember(game.id) { mutableStateOf(0) }
+
+    LaunchedEffect(game.id, reloadKey) {
+        loading = true; error = null
+        app.loadServerRom(game)
+            .onSuccess { rom = it }
+            .onFailure { error = it.message ?: "Failed to load media" }
+        loading = false
+    }
+
+    // Screenshots are pulled on-request only when this tab is shown; nothing is fetched during sync.
+    val shots = remember(rom) {
+        val r = rom ?: return@remember emptyList<String>()
+        (r.pathScreenshots + r.urlScreenshots + r.mergedScreenshots).filter { it.isNotBlank() }.distinct()
+    }
+    val videoId = rom?.youtubeVideoId
+    val hasManual = game.manualUrl != null || rom?.hasManual == true
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Media is streamed from the server for viewing and isn't saved unless you download it.",
+                color = colors.onFaint,
+                fontSize = Tokens.FontSm,
+                modifier = Modifier.weight(1f),
+            )
+            FilterChip(if (loading) "Loading..." else "Refresh", false, outlined = true) { if (!loading) reloadKey++ }
+        }
+
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                when {
+                    loading && rom == null -> item { Text("Loading media…", color = colors.onFaint, fontSize = Tokens.FontSm) }
+                    error != null && rom == null -> item { Text("Couldn't load media. Tap Refresh to retry.\n$error", color = Tokens.Warning, fontSize = Tokens.FontSm) }
+                    videoId == null && shots.isEmpty() && !hasManual ->
+                        item { Text("No media reported by the server for this game.", color = colors.onFaint, fontSize = Tokens.FontSm) }
+                    else -> {
+                        if (videoId != null) {
+                            item { MediaSectionLabel("Video") }
+                            item { VideoCard(app, videoId) }
+                        }
+                        if (shots.isNotEmpty()) {
+                            item { MediaSectionLabel("Screenshots") }
+                            item {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    shots.forEachIndexed { index, shot ->
+                                        val name = shot.substringBefore('?').substringAfterLast('/').ifBlank { "screenshot-$index.jpg" }
+                                        ScreenshotTile(app = app, game = game, url = shot, fileName = name, onOpen = { onOpenLightbox(shot) })
+                                    }
+                                }
+                            }
+                        }
+                        if (hasManual) {
+                            item { MediaSectionLabel("Manual") }
+                            item { ManualRow(app, game) }
+                        }
+                    }
+                }
+            }
+            androidx.compose.foundation.VerticalScrollbar(
+                adapter = androidx.compose.foundation.rememberScrollbarAdapter(listState),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaSectionLabel(text: String) {
+    Text(text, color = LocalArgosyColors.current.onMuted, fontSize = Tokens.FontXs, fontWeight = FontWeight.SemiBold)
+}
+
+/** Manual row: opens externally (downloading into the Manuals folder first), and tracks on-device state. */
+@Composable
+private fun ManualRow(app: AppState, game: Game) {
+    val colors = LocalArgosyColors.current
+    var onDevice by remember(game.id) { mutableStateOf(app.manualOnDisk(game)) }
+    var busy by remember(game.id) { mutableStateOf(false) }
+    GlassPanel(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Game manual", color = colors.onBase, fontSize = Tokens.FontMd)
+                Text("Opens externally in your PDF viewer.", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
+            }
+            if (onDevice) {
+                Text("On device", color = Tokens.Success, fontSize = Tokens.FontXs, modifier = Modifier.padding(end = 10.dp))
+            }
+            FilterChip(if (busy) "Opening..." else "Open manual", false, outlined = true) {
+                if (!busy) {
+                    busy = true
+                    app.scope.launch {
+                        onDevice = app.openManualAwait(game)
+                        busy = false
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A YouTube video: thumbnail with a play overlay; clicking opens the watch page in the browser. */
+@Composable
+private fun VideoCard(app: AppState, videoId: String) {
+    val colors = LocalArgosyColors.current
+    val painter = rememberRemoteImage("https://img.youtube.com/vi/$videoId/hqdefault.jpg", app::fetchMediaTemp)
+    GlassPanel(
+        Modifier.width(420.dp).aspectRatio(16f / 9f)
+            .clickable { app.openUrl("https://www.youtube.com/watch?v=$videoId") },
+    ) {
+        if (painter != null) {
+            Image(painter, contentDescription = "Video thumbnail", modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.RadiusCard)), contentScale = ContentScale.Crop)
+        } else {
+            Box(Modifier.fillMaxSize().background(colors.surfaceStrong))
+        }
+        Box(
+            Modifier.align(Alignment.Center).size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.PlayArrow, "Play on YouTube", tint = Color.White, modifier = Modifier.size(32.dp))
+        }
+    }
+}
+
+/** A screenshot thumbnail: click to enlarge. A Download chip appears only until it's saved to the library. */
+@Composable
+private fun ScreenshotTile(app: AppState, game: Game, url: String, fileName: String, onOpen: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    val painter = rememberRemoteImage(url, app::fetchMediaTemp)
+    var saved by remember(url) { mutableStateOf(app.mediaSaved(game, fileName)) }
+    var busy by remember(url) { mutableStateOf(false) }
+    GlassPanel(Modifier.width(220.dp).aspectRatio(16f / 9f).clickable { onOpen() }) {
+        if (painter != null) {
+            Image(painter, contentDescription = "Screenshot", modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.RadiusCard)), contentScale = ContentScale.Crop)
+        } else {
+            Box(Modifier.fillMaxSize().background(colors.surfaceStrong))
+        }
+        // Only offer Download while the screenshot isn't already saved to the library.
+        if (!saved) {
+            Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
+                FilterChip(if (busy) "Saving..." else "Download", false, outlined = true) {
+                    if (!busy) {
+                        busy = true
+                        app.scope.launch { saved = app.saveMediaAsset(game, url, fileName); busy = false }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Full-screen overlay showing a media asset at full size; click anywhere to dismiss. */
+@Composable
+private fun MediaLightbox(app: AppState, url: String, onDismiss: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    val painter = rememberRemoteImage(url, app::fetchMediaTemp)
+    // Fully hide the section back/forward arrows while the full-screen preview is up.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        app.setOverlayOpen(true)
+        onDispose { app.setOverlayOpen(false) }
+    }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.9f)).clickable(onClick = onDismiss).padding(48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (painter != null) {
+            Image(painter, contentDescription = "Media preview", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        } else {
+            Text("Loading…", color = colors.onBase, fontSize = Tokens.FontMd)
         }
     }
 }

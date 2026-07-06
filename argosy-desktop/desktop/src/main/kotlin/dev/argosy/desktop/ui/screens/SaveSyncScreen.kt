@@ -29,13 +29,17 @@ fun SaveSyncScreen(app: AppState) {
     val colors = LocalArgosyColors.current
     val conflicts by app.saveConflicts.collectAsState()
     val conn by app.connectionState.collectAsState()
+    val progress by app.saveSyncProgress.collectAsState()
+    val connected = conn is dev.argosy.core.api.ConnectionState.Connected
 
     Column(Modifier.fillMaxSize().background(colors.base)) {
         Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
             Text("Save Sync", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
             Box(Modifier.weight(1f))
-            val connected = conn is dev.argosy.core.api.ConnectionState.Connected
-            Text(if (connected) "Connected" else "Offline", color = if (connected) Tokens.Success else Tokens.Warning)
+            FilterChip(if (progress.running) "Syncing…" else "Sync Now", false, enabled = connected && !progress.running, outlined = true) { app.syncAllSaves() }
+            Box(Modifier.padding(start = 12.dp)) {
+                Text(if (connected) "Connected" else "Offline", color = if (connected) Tokens.Success else Tokens.Warning)
+            }
         }
 
         if (conflicts.isEmpty()) {

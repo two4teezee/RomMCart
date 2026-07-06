@@ -92,15 +92,16 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
                 modifier = Modifier.width(220.dp).padding(end = 16.dp),
                 placeholder = "Search collections...",
             )
-            FilterChip("A-Z", sort == CollectionSort.ALPHA) { sort = CollectionSort.ALPHA }
-            FilterChip("Recent", sort == CollectionSort.RECENT) { sort = CollectionSort.RECENT }
-            FilterChip("Hidden", showHiddenOnly) { showHiddenOnly = !showHiddenOnly }
+            FilterChip("A-Z", sort == CollectionSort.ALPHA, outlined = true) { sort = CollectionSort.ALPHA }
+            FilterChip("Recent", sort == CollectionSort.RECENT, outlined = true) { sort = CollectionSort.RECENT }
+            FilterChip("Hidden", showHiddenOnly, outlined = true) { showHiddenOnly = !showHiddenOnly }
         }
-        LazyVerticalGrid(
+        dev.argosy.desktop.ui.IndexedGrid(
+            gridState = gridState,
+            sortKeys = collections.map { it.name },
             columns = GridCells.Adaptive(220.dp),
-            state = gridState,
-            modifier = Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp),
-            contentPadding = PaddingValues(bottom = 48.dp),
+            modifier = Modifier.fillMaxSize().padding(start = Tokens.RowPad - 6.dp),
+            showAlphabet = sort == CollectionSort.ALPHA,
         ) {
             items(collections, key = { "${it.type}-${it.id}" }) { col ->
                 CollectionTile(col, onOpen = { app.openCollection(col.id) }, onPin = { app.pinCollection(col, !col.isPinned) })
@@ -114,7 +115,8 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
     val colors = LocalArgosyColors.current
     val library by app.library.collectAsState()
     // Re-read the collection's games so state updates (download/hide) reflect without navigating away.
-    val games = remember(library, col.id, col.gameIds) { col.gameIds.mapNotNull { app.gameById(it) } }
+    val games = remember(library, col.id, col.gameIds) { col.gameIds.mapNotNull { app.gameById(it) }.sortedBy { it.sortTitle } }
+    val detailGridState = rememberLazyGridState()
 
     Box(Modifier.fillMaxSize()) {
         ArtBackdrop(rememberLocalPainter(col.coverPath))
@@ -143,10 +145,11 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
                     Text(it, color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 8.dp))
                 }
                 Spacer(Modifier.height(16.dp))
-                LazyVerticalGrid(
+                dev.argosy.desktop.ui.IndexedGrid(
+                    gridState = detailGridState,
+                    sortKeys = games.map { it.sortTitle },
                     columns = GridCells.Adaptive(150.dp),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 48.dp),
                 ) {
                     items(games, key = { it.id }) { game ->
                         GameCard(

@@ -148,6 +148,31 @@ class LibrarySync(
         }
     }
 
+    /**
+     * Refreshes just the given games' metadata/props from the server (re-fetches each ROM and upserts
+     * it), leaving the rest of the library untouched. Returns how many were successfully refreshed.
+     */
+    suspend fun syncGames(games: List<Game>): Result<Int> = runCatching {
+        val api = connection.api ?: throw IllegalStateException("Not connected")
+        var count = 0
+        _progress.value = SyncProgress(running = true, platformsTotal = games.size, message = "Syncing downloaded games")
+        try {
+            games.forEachIndexed { index, game ->
+                val rommId = game.rommId ?: return@forEachIndexed
+                _progress.value = _progress.value.copy(platformsDone = index, message = game.title)
+                runCatching {
+                    upsertRom(api.getRom(rommId), game.platformId)
+                    count++
+                }
+            }
+            _progress.value = SyncProgress(running = false, message = "Sync complete")
+        } catch (t: Throwable) {
+            _progress.value = SyncProgress(running = false, message = "Sync failed: ${t.message}")
+            throw t
+        }
+        count
+    }
+
     private suspend fun syncCollectionRoms(collectionRommId: Long, platformMap: Map<Long, dev.argosy.core.model.Platform>) {
         val api = connection.api ?: return
         var offset = 0
@@ -301,6 +326,7 @@ class LibrarySync(
             youtubeVideoId = rom.youtubeVideoId,
             igdbId = rom.igdbId,
             raId = rom.raId,
+            hasheousId = rom.hasheousId,
             coverPath = existing?.coverPath,
             urlCover = rom.pathCoverLarge ?: rom.pathCoverSmall ?: rom.urlCover,
             backgroundPath = existing?.backgroundPath,
