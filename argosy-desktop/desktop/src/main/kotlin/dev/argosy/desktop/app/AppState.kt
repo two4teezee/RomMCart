@@ -86,6 +86,7 @@ class AppState(
     val librarySync: LibrarySync,
     val downloadManager: DownloadManager,
     val imageCache: ImageCache,
+    private val mediaStore: dev.argosy.core.cache.MediaStore,
     private val emulatorDetector: EmulatorDetector,
     private val gameLauncher: GameLauncher,
     private val playSessionTracker: PlaySessionTracker,
@@ -284,6 +285,12 @@ class AppState(
                 imageCache.refreshMissing()
                 reloadLibrary()
                 showToast("Library synced")
+                // Opt-in: pull every synced game's full media set locally (potentially large).
+                if (settings.current.autoDownloadMediaOnSync) {
+                    scope.launch(Dispatchers.IO) {
+                        gameDao.getAllVisible().forEach { runCatching { downloadManager.downloadAllMedia(it) } }
+                    }
+                }
             }.onFailure { showToast("Sync failed: ${it.message}") }
         }
     }
@@ -307,6 +314,11 @@ class AppState(
             try {
                 librarySync.syncGames(downloaded)
                 downloaded.forEach { runCatching { saveSyncEngine.syncGame(it) } }
+                // Honor the auto-media preference here too — re-read each game so we use the media
+                // URLs the sync just refreshed, rather than the pre-sync snapshot.
+                if (settings.current.autoDownloadMediaOnDownload) {
+                    downloaded.forEach { g -> gameDao.getById(g.id)?.let { runCatching { downloadManager.downloadAllMedia(it) } } }
+                }
                 reloadLibrary()
                 showToast("Synced ${downloaded.size} downloaded game${if (downloaded.size == 1) "" else "s"}")
             } finally {
@@ -354,6 +366,57 @@ class AppState(
         return runCatching { withContext(Dispatchers.IO) { api.getRomNotes(rommId) } }
     }
 
+    /** Fresh server-side ROM detail (files with hashes, Hasheous match) for the Files tab. */
+    suspend fun loadServerRom(game: Game): Result<dev.argosy.core.api.RomMRom> {
+        val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
+        val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+        return runCatching { withContext(Dispatchers.IO) { api.getRom(rommId) } }
+    }
+
+    /** Queues a single server file (by its RomM file id) for download — used by the Files tab. */
+    fun downloadServerFile(game: Game, fileId: Long, fileName: String, sizeBytes: Long) {
+        downloadManager.enqueueGameFile(game, fileId, fileName, sizeBytes, discIndex = null)
+        showToast("Queued $fileName — ${game.title}")
+    }
+
+    /** Which of [serverFileNames] are already present in the game's roms folder on disk. */
+    fun downloadedServerFiles(game: Game, serverFileNames: List<String>): Set<String> =
+        downloadManager.downloadedServerFiles(game, serverFileNames)
+
+    /** True when the game's manual is already downloaded to the Manuals folder. */
+    fun manualOnDisk(game: Game): Boolean = downloadManager.manualOnDisk(game)
+
+    /**
+     * Fetches a media asset to the ephemeral display cache and returns its local path (for the Media
+     * tab's transient rendering). Null when offline or on failure. Never persists past the session.
+     */
+    suspend fun fetchMediaTemp(pathOrUrl: String): String? {
+        if (!connection.isConnected) return null
+        return mediaStore.fetchToTemp(pathOrUrl)?.path
+    }
+
+    /** Opens an external URL (e.g. a YouTube watch link) in the system browser. */
+    fun openUrl(url: String) {
+        scope.launch(Dispatchers.IO) {
+            runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
+                .onFailure { showToast("Couldn't open link: ${it.message}") }
+        }
+    }
+
+    /** True when this media file is already saved to the library for the game. */
+    fun mediaSaved(game: Game, fileName: String): Boolean = mediaStore.isSaved(game.platformSlug, game.title, fileName)
+
+    /**
+     * Explicitly saves a media asset to the persistent media folder — the only disk write for media.
+     * Returns true if it's now on disk (suspending so the UI can reflect the result immediately).
+     */
+    suspend fun saveMediaAsset(game: Game, pathOrUrl: String, fileName: String): Boolean {
+        if (!connection.isConnected) { showToast("Not connected to the server"); return false }
+        val saved = mediaStore.saveToLibrary(pathOrUrl, game.platformSlug, game.title, fileName)
+        if (saved != null) showToast("Saved ${saved.name}") else showToast("Couldn't save $fileName")
+        return saved != null
+    }
+
     suspend fun createNote(game: Game, title: String, content: String, isPublic: Boolean): Result<dev.argosy.core.api.RomMNote> {
         val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
@@ -383,16 +446,20 @@ class AppState(
     /** Whether this game has a manual, for gating a "Manual" button in the UI. */
     fun hasManual(game: Game): Boolean = downloadManager.hasManual(game)
 
-    /** Opens the game's manual, downloading it first if it isn't local yet. */
+    /** Opens the game's manual, downloading it to the Manuals folder first if it isn't local yet. */
     fun openManual(game: Game) {
-        scope.launch(Dispatchers.IO) {
-            downloadManager.fetchManual(game)
-                .onSuccess { f ->
-                    runCatching { java.awt.Desktop.getDesktop().open(f) }
-                        .onFailure { showToast("Couldn't open manual: ${it.message}") }
-                }
-                .onFailure { showToast("Couldn't download manual: ${it.message}") }
-        }
+        scope.launch(Dispatchers.IO) { openManualAwait(game) }
+    }
+
+    /** Suspending variant: downloads (if needed) + opens the manual; returns true if it's now on disk. */
+    suspend fun openManualAwait(game: Game): Boolean {
+        downloadManager.fetchManual(game)
+            .onSuccess { f ->
+                runCatching { java.awt.Desktop.getDesktop().open(f) }
+                    .onFailure { showToast("Couldn't open manual: ${it.message}") }
+            }
+            .onFailure { showToast("Couldn't download manual: ${it.message}") }
+        return downloadManager.manualOnDisk(game)
     }
 
     fun setUserRating(game: Game, rating: Int) {

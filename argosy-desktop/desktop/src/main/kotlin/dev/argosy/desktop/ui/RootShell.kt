@@ -168,15 +168,15 @@ fun RootShell(app: AppState) {
                 OfflineBadge(Modifier.align(Alignment.TopEnd).padding(top = if (arrows.visible) 60.dp else 16.dp, end = 16.dp))
             }
 
-            // Integrated sync/download progress bars (top of the content area); stacked so both can show at once.
-            Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
-                val syncProgress by app.syncProgress.collectAsState()
-                if (syncProgress.running) {
-                    SyncProgressBar(syncProgress)
-                }
-                val downloadQueue by app.downloadQueue.collectAsState()
-                DownloadProgressBar(downloadQueue)
-            }
+            // Persistent floating progress dock (bottom-right); shows live sync + download progress
+            // and stays put as the user navigates. Renders nothing when idle.
+            val syncProgress by app.syncProgress.collectAsState()
+            val downloadQueue by app.downloadQueue.collectAsState()
+            ProgressDock(
+                syncProgress,
+                downloadQueue,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp),
+            )
 
             if (quickMenuOpen) QuickMenu(app) { quickMenuOpen = false }
             if (quickSettingsOpen) QuickSettings(app) { quickSettingsOpen = false }

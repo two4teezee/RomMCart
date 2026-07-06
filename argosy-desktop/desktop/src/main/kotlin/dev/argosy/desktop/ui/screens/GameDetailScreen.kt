@@ -1,11 +1,14 @@
 package dev.argosy.desktop.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -68,6 +71,7 @@ import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
@@ -88,11 +92,12 @@ import dev.argosy.desktop.theme.GlassPanel
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.theme.rememberLocalPainter
+import dev.argosy.desktop.theme.rememberRemoteImage
 import dev.argosy.desktop.ui.focusItem
 import dev.argosy.desktop.ui.isFocused
 import dev.argosy.desktop.ui.rememberInteraction
 
-private enum class DetailTab { OVERVIEW, ACHIEVEMENTS, SAVES, PERSONAL }
+private enum class DetailTab { OVERVIEW, FILES, MEDIA, ACHIEVEMENTS, SAVES, PERSONAL }
 
 @Composable
 fun GameDetailScreen(app: AppState, gameId: Long) {
@@ -106,11 +111,28 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
     var tab by remember { mutableStateOf(DetailTab.OVERVIEW) }
     var achievements by remember { mutableStateOf<List<Achievement>>(emptyList()) }
     var showCollections by remember { mutableStateOf(false) }
+    // Hoisted so the full-screen media lightbox overlays the whole detail view.
+    var lightbox by remember(gameId) { mutableStateOf<String?>(null) }
+    // Detailed server rom (screenshots live only here, not on the list-synced Game) — used to give the
+    // Media tab an accurate item count in its badge.
+    var serverRom by remember(gameId) { mutableStateOf<dev.argosy.core.api.RomMRom?>(null) }
 
     LaunchedEffect(gameId) {
         if (game.raId != null) {
             achievements = app.achievementService.fetchForGame(game)
         }
+        if (game.rommId != null) {
+            app.loadServerRom(game).onSuccess { serverRom = it }
+        }
+    }
+
+    val mediaCount = run {
+        val shots = serverRom
+            ?.let { (it.pathScreenshots + it.urlScreenshots + it.mergedScreenshots).filter { s -> s.isNotBlank() }.distinct().size }
+            ?: (game.screenshotUrls?.split("|")?.count { it.isNotBlank() } ?: 0)
+        val hasVideo = (serverRom?.youtubeVideoId ?: game.youtubeVideoId) != null
+        val hasManual = game.manualUrl != null || serverRom?.hasManual == true
+        shots + (if (hasVideo) 1 else 0) + (if (hasManual) 1 else 0)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -129,10 +151,12 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
                 Spacer(Modifier.height(16.dp))
                 ActionRow(app, game, onAddToCollection = { showCollections = true })
                 Spacer(Modifier.height(20.dp))
-                DetailTabBar(app, game, tab) { tab = it }
+                DetailTabBar(app, game, tab, mediaCount) { tab = it }
                 Spacer(Modifier.height(16.dp))
                 when (tab) {
                     DetailTab.OVERVIEW -> OverviewTab(app, game)
+                    DetailTab.FILES -> FilesTab(app, game)
+                    DetailTab.MEDIA -> MediaTab(app, game, onOpenLightbox = { lightbox = it })
                     DetailTab.ACHIEVEMENTS -> AchievementsTab(achievements)
                     DetailTab.SAVES -> SavesTab(app, game)
                     DetailTab.PERSONAL -> PersonalTab(app, game)
@@ -142,6 +166,10 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
 
         if (showCollections) {
             CollectionPickerPanel(app, game, onDismiss = { showCollections = false })
+        }
+
+        lightbox?.let { url ->
+            MediaLightbox(app, url, onDismiss = { lightbox = null })
         }
     }
 }
@@ -234,12 +262,15 @@ private fun GameInfoRow(app: AppState, game: Game) {
             Text(it.toString(), color = colors.onMuted, fontSize = Tokens.FontMd)
         }
         Dot()
+        // Hasheous verification (ROM-level): filled green when matched to the known-good database.
+        val verified = game.hasheousId != null
         Icon(
-            if (game.isDownloaded) Icons.Filled.CheckCircle else Icons.Filled.Cancel,
-            if (game.isDownloaded) "Downloaded" else "Not downloaded",
-            tint = if (game.isDownloaded) Tokens.Success else colors.onFaint,
+            if (verified) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+            if (verified) "Verified via Hasheous" else "Not verified",
+            tint = if (verified) Tokens.Success else colors.onFaint,
             modifier = Modifier.size(18.dp),
         )
+        Dot()
         game.regionList.take(3).forEach { PillBadge(it) }
     }
 }
@@ -572,14 +603,14 @@ private data class TabSpec(val label: String, val tab: DetailTab?, val badge: St
  * text, over a hairline that runs the full width of the view.
  */
 @Composable
-private fun DetailTabBar(app: AppState, game: Game, selected: DetailTab, onSelect: (DetailTab) -> Unit) {
+private fun DetailTabBar(app: AppState, game: Game, selected: DetailTab, mediaCount: Int, onSelect: (DetailTab) -> Unit) {
     val colors = LocalArgosyColors.current
     val fileCount = remember(game.id) { app.gameFiles(game).size }
     val saveCount = remember(game.id, game.localPath) { app.saveDataCount(game) }
     val specs = listOf(
         TabSpec("Overview", DetailTab.OVERVIEW),
-        TabSpec("Files", null, if (fileCount > 0) "$fileCount" else null),
-        TabSpec("Media", null),
+        TabSpec("Files", DetailTab.FILES, if (fileCount > 0) "$fileCount" else null),
+        TabSpec("Media", DetailTab.MEDIA, if (mediaCount > 0) "$mediaCount" else null),
         TabSpec("Notes", DetailTab.PERSONAL),
         TabSpec("Achievements", DetailTab.ACHIEVEMENTS, "${game.earnedAchievementCount}/${game.achievementCount}"),
         TabSpec("Save Data", DetailTab.SAVES, if (saveCount > 0) "$saveCount" else null),
@@ -950,6 +981,309 @@ private fun SavesTab(app: AppState, game: Game) {
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FilesTab(app: AppState, game: Game) {
+    val colors = LocalArgosyColors.current
+    if (game.rommId == null) {
+        Text("This game isn't linked to a RomM server, so there are no server files to list.", color = colors.onMuted)
+        return
+    }
+
+    var rom by remember(game.id) { mutableStateOf<dev.argosy.core.api.RomMRom?>(null) }
+    var error by remember(game.id) { mutableStateOf<String?>(null) }
+    var loading by remember(game.id) { mutableStateOf(true) }
+    var reloadKey by remember(game.id) { mutableStateOf(0) }
+    // Persisted files carry the DB-tracked local download state.
+    val persisted = remember(game.id, reloadKey) { app.gameFiles(game) }
+
+    LaunchedEffect(game.id, reloadKey) {
+        loading = true; error = null
+        app.loadServerRom(game)
+            .onSuccess { rom = it }
+            .onFailure { error = it.message ?: "Failed to load files" }
+        loading = false
+    }
+
+    // Server file names actually present in the game's roms folder on disk — computed here (a
+    // @Composable scope) since it can't be called from within the LazyColumn's item builder.
+    val onDisk = remember(rom, reloadKey) {
+        rom?.files?.takeIf { it.isNotEmpty() }?.let { app.downloadedServerFiles(game, it.map { f -> f.fileName }) }.orEmpty()
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Files stored on the server for this game.",
+                color = colors.onFaint,
+                fontSize = Tokens.FontSm,
+                modifier = Modifier.weight(1f),
+            )
+            FilterChip(if (loading) "Loading..." else "Refresh", false, outlined = true) { if (!loading) reloadKey++ }
+        }
+
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val files = rom?.files
+                when {
+                    loading && rom == null -> item { Text("Loading files…", color = colors.onFaint, fontSize = Tokens.FontSm) }
+                    error != null && rom == null -> item { Text("Couldn't load files. Tap Refresh to retry.\n$error", color = Tokens.Warning, fontSize = Tokens.FontSm) }
+                    files.isNullOrEmpty() -> item { Text("No files reported by the server for this game.", color = colors.onFaint, fontSize = Tokens.FontSm) }
+                    else -> {
+                        // On-disk presence (covers prior-session downloads the DB never recorded),
+                        // unioned with any DB-tracked downloads.
+                        items(files, key = { it.id }) { file ->
+                            val downloaded = file.fileName in onDisk ||
+                                persisted.firstOrNull { it.rommFileId == file.id }?.isDownloaded == true
+                            ServerFileRow(
+                                file = file,
+                                downloaded = downloaded,
+                                enabled = rom != null,
+                                onDownload = { app.downloadServerFile(game, file.id, file.fileName, file.fileSizeBytes) },
+                            )
+                        }
+                    }
+                }
+            }
+            androidx.compose.foundation.VerticalScrollbar(
+                adapter = androidx.compose.foundation.rememberScrollbarAdapter(listState),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            )
+        }
+    }
+}
+
+/** One server file: name, size/category, hash, and a Download button. */
+@Composable
+private fun ServerFileRow(
+    file: dev.argosy.core.api.RomMFile,
+    downloaded: Boolean,
+    enabled: Boolean,
+    onDownload: () -> Unit,
+) {
+    val colors = LocalArgosyColors.current
+    GlassPanel(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(file.fileName, color = colors.onBase, fontSize = Tokens.FontMd)
+                val meta = buildList {
+                    file.category?.takeIf { it.isNotBlank() }?.let { add(it) }
+                    if (file.fileSizeBytes > 0) add(formatSaveBytes(file.fileSizeBytes))
+                }.joinToString("  •  ")
+                if (meta.isNotBlank()) Text(meta, color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
+                val hashLabel = when {
+                    file.md5Hash != null -> "MD5"
+                    file.sha1Hash != null -> "SHA1"
+                    file.crcHash != null -> "CRC"
+                    else -> null
+                }
+                val hash = file.md5Hash ?: file.sha1Hash ?: file.crcHash
+                if (hashLabel != null && hash != null) {
+                    Text("$hashLabel  $hash", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 1.dp))
+                }
+            }
+            if (downloaded) {
+                Text("File on device", color = Tokens.Success, fontSize = Tokens.FontXs, modifier = Modifier.padding(end = 10.dp))
+            }
+            FilterChip("Download", false, enabled = enabled, outlined = true) { if (enabled) onDownload() }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit) {
+    val colors = LocalArgosyColors.current
+    if (game.rommId == null) {
+        Text("This game isn't linked to a RomM server, so there's no server media to show.", color = colors.onMuted)
+        return
+    }
+
+    var rom by remember(game.id) { mutableStateOf<dev.argosy.core.api.RomMRom?>(null) }
+    var error by remember(game.id) { mutableStateOf<String?>(null) }
+    var loading by remember(game.id) { mutableStateOf(true) }
+    var reloadKey by remember(game.id) { mutableStateOf(0) }
+
+    LaunchedEffect(game.id, reloadKey) {
+        loading = true; error = null
+        app.loadServerRom(game)
+            .onSuccess { rom = it }
+            .onFailure { error = it.message ?: "Failed to load media" }
+        loading = false
+    }
+
+    // Screenshots are pulled on-request only when this tab is shown; nothing is fetched during sync.
+    val shots = remember(rom) {
+        val r = rom ?: return@remember emptyList<String>()
+        (r.pathScreenshots + r.urlScreenshots + r.mergedScreenshots).filter { it.isNotBlank() }.distinct()
+    }
+    val videoId = rom?.youtubeVideoId
+    val hasManual = game.manualUrl != null || rom?.hasManual == true
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "Media is streamed from the server for viewing and isn't saved unless you download it.",
+                color = colors.onFaint,
+                fontSize = Tokens.FontSm,
+                modifier = Modifier.weight(1f),
+            )
+            FilterChip(if (loading) "Loading..." else "Refresh", false, outlined = true) { if (!loading) reloadKey++ }
+        }
+
+        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                when {
+                    loading && rom == null -> item { Text("Loading media…", color = colors.onFaint, fontSize = Tokens.FontSm) }
+                    error != null && rom == null -> item { Text("Couldn't load media. Tap Refresh to retry.\n$error", color = Tokens.Warning, fontSize = Tokens.FontSm) }
+                    videoId == null && shots.isEmpty() && !hasManual ->
+                        item { Text("No media reported by the server for this game.", color = colors.onFaint, fontSize = Tokens.FontSm) }
+                    else -> {
+                        if (videoId != null) {
+                            item { MediaSectionLabel("Video") }
+                            item { VideoCard(app, videoId) }
+                        }
+                        if (shots.isNotEmpty()) {
+                            item { MediaSectionLabel("Screenshots") }
+                            item {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    shots.forEachIndexed { index, shot ->
+                                        val name = shot.substringBefore('?').substringAfterLast('/').ifBlank { "screenshot-$index.jpg" }
+                                        ScreenshotTile(app = app, game = game, url = shot, fileName = name, onOpen = { onOpenLightbox(shot) })
+                                    }
+                                }
+                            }
+                        }
+                        if (hasManual) {
+                            item { MediaSectionLabel("Manual") }
+                            item { ManualRow(app, game) }
+                        }
+                    }
+                }
+            }
+            androidx.compose.foundation.VerticalScrollbar(
+                adapter = androidx.compose.foundation.rememberScrollbarAdapter(listState),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MediaSectionLabel(text: String) {
+    Text(text, color = LocalArgosyColors.current.onMuted, fontSize = Tokens.FontXs, fontWeight = FontWeight.SemiBold)
+}
+
+/** Manual row: opens externally (downloading into the Manuals folder first), and tracks on-device state. */
+@Composable
+private fun ManualRow(app: AppState, game: Game) {
+    val colors = LocalArgosyColors.current
+    var onDevice by remember(game.id) { mutableStateOf(app.manualOnDisk(game)) }
+    var busy by remember(game.id) { mutableStateOf(false) }
+    GlassPanel(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Game manual", color = colors.onBase, fontSize = Tokens.FontMd)
+                Text("Opens externally in your PDF viewer.", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
+            }
+            if (onDevice) {
+                Text("On device", color = Tokens.Success, fontSize = Tokens.FontXs, modifier = Modifier.padding(end = 10.dp))
+            }
+            FilterChip(if (busy) "Opening..." else "Open manual", false, outlined = true) {
+                if (!busy) {
+                    busy = true
+                    app.scope.launch {
+                        onDevice = app.openManualAwait(game)
+                        busy = false
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** A YouTube video: thumbnail with a play overlay; clicking opens the watch page in the browser. */
+@Composable
+private fun VideoCard(app: AppState, videoId: String) {
+    val colors = LocalArgosyColors.current
+    val painter = rememberRemoteImage("https://img.youtube.com/vi/$videoId/hqdefault.jpg", app::fetchMediaTemp)
+    GlassPanel(
+        Modifier.width(420.dp).aspectRatio(16f / 9f)
+            .clickable { app.openUrl("https://www.youtube.com/watch?v=$videoId") },
+    ) {
+        if (painter != null) {
+            Image(painter, contentDescription = "Video thumbnail", modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.RadiusCard)), contentScale = ContentScale.Crop)
+        } else {
+            Box(Modifier.fillMaxSize().background(colors.surfaceStrong))
+        }
+        Box(
+            Modifier.align(Alignment.Center).size(56.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.5f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.PlayArrow, "Play on YouTube", tint = Color.White, modifier = Modifier.size(32.dp))
+        }
+    }
+}
+
+/** A screenshot thumbnail: click to enlarge. A Download chip appears only until it's saved to the library. */
+@Composable
+private fun ScreenshotTile(app: AppState, game: Game, url: String, fileName: String, onOpen: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    val painter = rememberRemoteImage(url, app::fetchMediaTemp)
+    var saved by remember(url) { mutableStateOf(app.mediaSaved(game, fileName)) }
+    var busy by remember(url) { mutableStateOf(false) }
+    GlassPanel(Modifier.width(220.dp).aspectRatio(16f / 9f).clickable { onOpen() }) {
+        if (painter != null) {
+            Image(painter, contentDescription = "Screenshot", modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.RadiusCard)), contentScale = ContentScale.Crop)
+        } else {
+            Box(Modifier.fillMaxSize().background(colors.surfaceStrong))
+        }
+        // Only offer Download while the screenshot isn't already saved to the library.
+        if (!saved) {
+            Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
+                FilterChip(if (busy) "Saving..." else "Download", false, outlined = true) {
+                    if (!busy) {
+                        busy = true
+                        app.scope.launch { saved = app.saveMediaAsset(game, url, fileName); busy = false }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Full-screen overlay showing a media asset at full size; click anywhere to dismiss. */
+@Composable
+private fun MediaLightbox(app: AppState, url: String, onDismiss: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    val painter = rememberRemoteImage(url, app::fetchMediaTemp)
+    // Hide the section back/forward arrows while the full-screen preview is up (same flag the
+    // filter/collection panels use), so nothing floats over the image.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        app.setRightPanelOpen(true)
+        onDispose { app.setRightPanelOpen(false) }
+    }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.9f)).clickable(onClick = onDismiss).padding(48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (painter != null) {
+            Image(painter, contentDescription = "Media preview", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        } else {
+            Text("Loading…", color = colors.onBase, fontSize = Tokens.FontMd)
         }
     }
 }

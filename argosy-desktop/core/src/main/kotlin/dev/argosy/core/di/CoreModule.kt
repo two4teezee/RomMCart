@@ -3,6 +3,7 @@ package dev.argosy.core.di
 import dev.argosy.core.achievement.AchievementService
 import dev.argosy.core.api.RomMConnection
 import dev.argosy.core.cache.ImageCache
+import dev.argosy.core.cache.MediaStore
 import dev.argosy.core.db.AchievementDao
 import dev.argosy.core.db.CollectionDao
 import dev.argosy.core.db.Database
@@ -59,8 +60,9 @@ val coreModule = module {
 
     // Services
     single { ImageCache(get(), get(), get(), get(), get(named("appScope"))) }
+    single { MediaStore(get(), get()) }
     single { LibrarySync(get(), get(), get(), get(), get(), get(), get()) }
-    single { DownloadManager(get(), get(), get(), get(), get(), get(), get(), get(named("appScope"))) }
+    single { DownloadManager(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(named("appScope"))) }
     single { EmulatorDetector(get()) }
     single { GameLauncher(get(), get(), get(), get()) }
     single { PlaySessionTracker(get(), get(), get(), get(), get(named("appScope"))) }

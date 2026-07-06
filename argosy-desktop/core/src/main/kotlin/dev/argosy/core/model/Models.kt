@@ -45,6 +45,8 @@ data class Game(
     val youtubeVideoId: String? = null,
     val igdbId: Long? = null,
     val raId: Long? = null,
+    // Non-null when RomM matched this ROM against the Hasheous known-good database ("verified").
+    val hasheousId: Long? = null,
     // Media
     val coverPath: String? = null,
     val urlCover: String? = null,

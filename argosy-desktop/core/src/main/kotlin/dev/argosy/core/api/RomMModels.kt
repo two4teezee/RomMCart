@@ -191,6 +191,8 @@ data class RomMRom(
     @SerialName("ra_id") val raId: Long? = null,
     @SerialName("ss_id") val ssId: Long? = null,
     @SerialName("launchbox_id") val launchboxId: Long? = null,
+    // Non-null when RomM matched this ROM against the Hasheous known-good hash database ("verified").
+    @SerialName("hasheous_id") val hasheousId: Long? = null,
     @SerialName("path_cover_small") val pathCoverSmall: String? = null,
     @SerialName("path_cover_large") val pathCoverLarge: String? = null,
     @SerialName("url_cover") val urlCover: String? = null,

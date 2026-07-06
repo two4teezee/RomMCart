@@ -586,7 +586,10 @@ class RomMApi(
         onProgress: suspend (Long, Long) -> Unit,
     ) {
         client.prepareGet(fullUrl) {
-            auth()
+            // Only attach our Bearer token to our own server. Absolute third-party asset URLs
+            // (IGDB / ScreenScraper / YouTube thumbnails) are fetched anonymously so the token
+            // never leaks off-origin.
+            if (fullUrl.startsWith(baseUrl)) auth()
             if (resumeFrom > 0) header(HttpHeaders.Range, "bytes=$resumeFrom-")
         }.execute { response ->
             when {

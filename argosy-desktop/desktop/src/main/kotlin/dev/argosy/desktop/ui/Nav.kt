@@ -1,6 +1,7 @@
 package dev.argosy.desktop.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -105,83 +106,80 @@ private fun NavButton(label: String, icon: ImageVector, selected: Boolean, onCli
     }
 }
 
+/**
+ * Persistent floating dock (bottom-right overlay) showing live sync and download progress. Stays
+ * visible across screens while work is in flight, and renders nothing when everything is idle.
+ */
 @Composable
-fun SyncProgressBar(progress: dev.argosy.core.sync.SyncProgress, modifier: Modifier = Modifier) {
+fun ProgressDock(sync: dev.argosy.core.sync.SyncProgress, queue: List<DownloadItem>, modifier: Modifier = Modifier) {
     val colors = LocalArgosyColors.current
-    androidx.compose.foundation.layout.Column(
+    val activeDownloads = queue.filter {
+        it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.EXTRACTING || it.status == DownloadStatus.QUEUED
+    }
+    if (!sync.running && activeDownloads.isEmpty()) return
+
+    Column(
         modifier
-            .fillMaxWidth()
+            .width(320.dp)
+            .clip(RoundedCornerShape(14.dp))
             .background(colors.panel)
-            .padding(horizontal = Tokens.RowPad, vertical = 8.dp),
+            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                if (progress.message.isNotBlank()) progress.message else "Syncing library...",
-                color = colors.onBase,
-                fontSize = Tokens.FontSm,
-                modifier = Modifier.weight(1f),
+        if (sync.running) {
+            ProgressRow(
+                icon = Icons.Filled.Sync,
+                title = sync.message.ifBlank { "Syncing library..." },
+                detail = if (sync.platformsTotal > 0) "${sync.platformsDone}/${sync.platformsTotal}" else null,
+                fraction = sync.fraction,
             )
-            if (progress.platformsTotal > 0) {
-                Text(
-                    "${progress.platformsDone}/${progress.platformsTotal}" +
-                        (if (progress.gamesInPlatform > 0) "  •  ${progress.gamesInPlatform} games" else ""),
-                    color = colors.onMuted,
-                    fontSize = Tokens.FontXs,
-                )
-            }
         }
-        val frac = progress.fraction
-        if (frac >= 0f) {
-            androidx.compose.material3.LinearProgressIndicator(
-                progress = { frac },
-                modifier = Modifier.fillMaxWidth().height(4.dp).padding(top = 6.dp),
-                color = colors.primary,
-                trackColor = colors.surfaceStrong,
-            )
-        } else {
-            androidx.compose.material3.LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(4.dp).padding(top = 6.dp),
-                color = colors.primary,
-                trackColor = colors.surfaceStrong,
-            )
+        if (activeDownloads.isNotEmpty()) {
+            val inFlight = activeDownloads.filter { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.EXTRACTING }
+            val totalBytes = inFlight.sumOf { it.totalBytes }
+            val downloadedBytes = inFlight.sumOf { it.downloadedBytes }
+            val frac = if (totalBytes > 0) (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else -1f
+            val title = if (activeDownloads.size == 1) "Downloading ${activeDownloads.first().title}" else "Downloading ${activeDownloads.size} games"
+            val detail = when {
+                frac >= 0f -> "${(frac * 100).toInt()}%"
+                else -> "${activeDownloads.size} queued"
+            }
+            ProgressRow(icon = Icons.Filled.Download, title = title, detail = detail, fraction = frac)
         }
     }
 }
 
-/** Subtle integrated progress bar for active downloads, mirroring [SyncProgressBar]'s look. Renders nothing when idle. */
+/** One labelled progress line: icon + title + right-aligned detail, with a determinate/indeterminate bar. */
 @Composable
-fun DownloadProgressBar(queue: List<DownloadItem>, modifier: Modifier = Modifier) {
-    val active = queue.filter {
-        it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.EXTRACTING || it.status == DownloadStatus.QUEUED
-    }
-    if (active.isEmpty()) return
-
+private fun ProgressRow(icon: ImageVector, title: String, detail: String?, fraction: Float) {
     val colors = LocalArgosyColors.current
-    val inFlight = active.filter { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.EXTRACTING }
-    val totalBytes = inFlight.sumOf { it.totalBytes }
-    val downloadedBytes = inFlight.sumOf { it.downloadedBytes }
-    val frac = if (totalBytes > 0) (downloadedBytes.toFloat() / totalBytes).coerceIn(0f, 1f) else null
-
-    androidx.compose.foundation.layout.Column(
-        modifier
-            .fillMaxWidth()
-            .background(colors.panel)
-            .padding(horizontal = Tokens.RowPad, vertical = 8.dp),
-    ) {
-        androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-            val label = if (active.size == 1) "Downloading ${active.first().title}..." else "Downloading ${active.size} games..."
-            Text(label, color = colors.onBase, fontSize = Tokens.FontSm, modifier = Modifier.weight(1f))
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        androidx.compose.foundation.layout.Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(16.dp))
+            Text(
+                title,
+                color = colors.onBase,
+                fontSize = Tokens.FontSm,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            detail?.let { Text(it, color = colors.onMuted, fontSize = Tokens.FontXs) }
         }
-        if (frac != null) {
+        if (fraction >= 0f) {
             androidx.compose.material3.LinearProgressIndicator(
-                progress = { frac },
-                modifier = Modifier.fillMaxWidth().height(4.dp).padding(top = 6.dp),
+                progress = { fraction },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                 color = colors.primary,
                 trackColor = colors.surfaceStrong,
             )
         } else {
             androidx.compose.material3.LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(4.dp).padding(top = 6.dp),
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                 color = colors.primary,
                 trackColor = colors.surfaceStrong,
             )

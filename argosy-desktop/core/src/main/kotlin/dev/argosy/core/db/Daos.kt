@@ -145,6 +145,7 @@ class GameDao(private val db: Database) {
         youtubeVideoId = rs.getString("youtubeVideoId"),
         igdbId = rs.longOrNull("igdbId"),
         raId = rs.longOrNull("raId"),
+        hasheousId = rs.longOrNull("hasheousId"),
         coverPath = rs.getString("coverPath"),
         urlCover = rs.getString("urlCover"),
         backgroundPath = rs.getString("backgroundPath"),
@@ -234,8 +235,8 @@ class GameDao(private val db: Database) {
                 gameModes, regions, languages, players, rating, youtubeVideoId, igdbId, raId, coverPath, urlCover,
                 backgroundPath, gradientColors, screenshotUrls, manualUrl, userRating, userDifficulty, completion, status,
                 backlogged, nowPlaying, isFavorite, isHidden, playCount, playTimeMinutes, lastPlayed, addedAt,
-                achievementCount, earnedAchievementCount, achievementsFetchedAt, syncDirty, collections)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                achievementCount, earnedAchievementCount, achievementsFetchedAt, syncDirty, collections, hasheousId)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(rommId) DO UPDATE SET
                 platformId=excluded.platformId, platformSlug=excluded.platformSlug, title=excluded.title,
                 sortTitle=excluded.sortTitle, searchTitle=excluded.searchTitle, fileName=excluded.fileName,
@@ -245,6 +246,7 @@ class GameDao(private val db: Database) {
                 gameModes=excluded.gameModes, regions=excluded.regions, languages=excluded.languages,
                 players=excluded.players, rating=excluded.rating,
                 youtubeVideoId=excluded.youtubeVideoId, igdbId=excluded.igdbId, raId=excluded.raId,
+                hasheousId=excluded.hasheousId,
                 urlCover=excluded.urlCover, screenshotUrls=excluded.screenshotUrls, manualUrl=excluded.manualUrl,
                 userRating=excluded.userRating,
                 userDifficulty=excluded.userDifficulty, completion=excluded.completion, status=excluded.status,
@@ -304,6 +306,7 @@ class GameDao(private val db: Database) {
         ps.setObject(46, g.achievementsFetchedAt)
         ps.setInt(47, if (g.syncDirty) 1 else 0)
         ps.setString(48, g.collections)
+        ps.setObject(49, g.hasheousId)
     }
 
     fun setLocalPath(id: Long, path: String?, sizeBytes: Long?) = db.write { c ->

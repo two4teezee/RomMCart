@@ -40,6 +40,8 @@ class DownloadManager(
     private val gameFileDao: GameFileDao,
     private val platformDao: PlatformDao,
     private val firmwareDao: FirmwareDao,
+    private val imageCache: dev.argosy.core.cache.ImageCache,
+    private val mediaStore: dev.argosy.core.cache.MediaStore,
     private val scope: CoroutineScope,
 ) {
     private val _queue = MutableStateFlow<List<DownloadItem>>(emptyList())
@@ -132,41 +134,68 @@ class DownloadManager(
     private fun manualGameFile(gameId: Long): GameFile? =
         gameFileDao.getByGame(gameId).firstOrNull { it.category?.contains("manual", ignoreCase = true) == true }
 
-    private fun resolveManualDestDir(game: Game): File {
-        val platform = platformDao.getById(game.platformId)
-        val base = platform?.customRomPath ?: settings.current.effectiveRomsDir
-        val destDir = File(File(base, game.platformSlug), sanitizeFileName(game.title))
-        destDir.mkdirs()
-        return destDir
+    /** Manuals are stored together under the image-cache folder rather than next to the ROM. */
+    private fun manualsDir(): File = File(settings.current.effectiveImageCacheDir, "Manuals").apply { mkdirs() }
+
+    /** Deterministic on-disk path for a game's manual (shared by download and the on-device check). */
+    fun manualDestFile(game: Game): File? {
+        val ext = when {
+            game.manualUrl != null -> game.manualUrl!!.substringAfterLast('.', "pdf").substringBefore('?').take(5)
+            else -> manualGameFile(game.id)?.fileName?.substringAfterLast('.', "pdf")?.take(5)
+        }?.ifBlank { "pdf" } ?: return null
+        return File(manualsDir(), sanitizeFileName("${game.platformSlug}-${game.title}-manual.$ext"))
     }
+
+    /** True when the game's manual is already downloaded to the Manuals folder. */
+    fun manualOnDisk(game: Game): Boolean = manualDestFile(game)?.let { it.exists() && it.length() > 0 } == true
 
     /**
      * Fetches the game's manual directly (not via the queue — these are typically small,
-     * so there's no progress UI). Returns the local file, downloading it first if needed.
-     * Deliberately bypasses [runDownload]/[postProcess]: those branch on [DownloadKind] in ways
-     * tuned for the game's primary ROM/discs, and reusing them here risks clobbering the game's
-     * own local path.
+     * so there's no progress UI). Returns the local file, downloading it first if needed, into the
+     * shared Manuals folder. Deliberately bypasses [runDownload]/[postProcess]: those branch on
+     * [DownloadKind] in ways tuned for the game's primary ROM/discs, and reusing them here risks
+     * clobbering the game's own local path.
      */
     suspend fun fetchManual(game: Game): Result<File> {
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+        val dest = manualDestFile(game) ?: return Result.failure(IllegalStateException("No manual found"))
+        if (dest.exists() && dest.length() > 0) return Result.success(dest)
 
         game.manualUrl?.let { manualUrl ->
-            val destDir = resolveManualDestDir(game)
-            val ext = manualUrl.substringAfterLast('.', "pdf").substringBefore('?').take(5)
-            val dest = File(destDir, sanitizeFileName("${game.title}-manual.$ext"))
-            if (dest.exists()) return Result.success(dest)
             return runCatching { api.downloadAsset(manualUrl, dest); dest }
         }
-
         val file = manualGameFile(game.id) ?: return Result.failure(IllegalStateException("No manual found"))
-        file.localPath?.let { existing -> if (File(existing).exists()) return Result.success(File(existing)) }
-        val destDir = resolveManualDestDir(game)
-        val dest = File(destDir, sanitizeFileName(file.fileName))
         return runCatching {
             api.downloadRomFileContent(file.rommFileId, file.fileName, dest, 0L) { _, _ -> }
-            gameFileDao.setLocalPath(file.id, dest.absolutePath)
             dest
         }
+    }
+
+    /**
+     * Downloads all of a game's media locally: cover art, platform logo, screenshots, and the manual.
+     * Covers/logos go through [ImageCache] (recorded on the game/platform), screenshots persist to the
+     * media library via [MediaStore], and the manual to the Manuals folder. Best-effort per item.
+     */
+    suspend fun downloadAllMedia(game: Game) {
+        val api = connection.api ?: return
+        // Cover + platform logo (fire-and-forget through the cache workers).
+        game.urlCover?.takeIf { it.isNotBlank() }?.let { imageCache.queueCover(game.id, it) }
+        platformDao.getById(game.platformId)?.let { p ->
+            if (p.logoPath == null) p.urlLogo?.takeIf { it.isNotBlank() }?.let { imageCache.queueLogo(p.id, it) }
+        }
+        // Screenshots live only on the DETAILED rom (the library list-sync doesn't include them), so
+        // fetch it here rather than relying on the persisted (empty) screenshotUrls field.
+        game.rommId?.let { rommId ->
+            val shots = runCatching { api.getRom(rommId) }.getOrNull()?.let { r ->
+                (r.pathScreenshots + r.urlScreenshots + r.mergedScreenshots).filter { it.isNotBlank() }.distinct()
+            }.orEmpty()
+            shots.forEach { url ->
+                val name = url.substringBefore('?').substringAfterLast('/').ifBlank { "screenshot.jpg" }
+                runCatching { mediaStore.saveToLibrary(url, game.platformSlug, game.title, name) }
+            }
+        }
+        // Manual (into the shared Manuals folder), if the game has one and it isn't already local.
+        if (hasManual(game) && !manualOnDisk(game)) runCatching { fetchManual(game) }
     }
 
     /** Cancels a queued (waiting on a worker slot) or in-progress download. */
@@ -224,8 +253,14 @@ class DownloadManager(
         refresh()
 
         try {
+            // Push byte-level progress to the UI StateFlow, throttled so a fast download doesn't
+            // re-read the whole queue on every chunk. Without this the bar would only move on
+            // status changes, appearing to show a status rather than live progress.
+            var lastProgressRefresh = 0L
             val onProgress: suspend (Long, Long) -> Unit = { done, total ->
                 downloadDao.updateProgress(id, done, if (total > 0) total else item.totalBytes)
+                val now = System.currentTimeMillis()
+                if (now - lastProgressRefresh >= 200) { lastProgressRefresh = now; refresh() }
             }
             when (item.kind) {
                 DownloadKind.ROM -> api.downloadRomContent(item.rommId, item.fileName, temp, resumeFrom, onProgress)
@@ -243,6 +278,14 @@ class DownloadManager(
             postProcess(item, target, destDir)
 
             downloadDao.updateStatus(id, DownloadStatus.COMPLETED)
+
+            // Optionally pull the game's full media set once the primary ROM lands. Launched
+            // separately so it doesn't hold up the download worker for the next queued item.
+            if (item.kind == DownloadKind.ROM && settings.current.autoDownloadMediaOnDownload) {
+                item.gameId?.let { gid ->
+                    scope.launch(Dispatchers.IO) { gameDao.getById(gid)?.let { runCatching { downloadAllMedia(it) } } }
+                }
+            }
         } catch (e: CancellationException) {
             // cancel() already set the row to FAILED/"Cancelled" — rethrow rather than treating this
             // as a generic failure, so the coroutine's own cancellation isn't silently swallowed.
@@ -290,6 +333,27 @@ class DownloadManager(
 
     /** All of a game's downloadable files (base + variants + discs). */
     fun filesFor(game: Game): List<GameFile> = gameFileDao.getByGame(game.id)
+
+    /** The on-disk folder a game's files download into (mirrors [resolveDestDir]). */
+    fun gameDownloadDir(game: Game): File {
+        val base = platformDao.getById(game.platformId)?.customRomPath ?: settings.current.effectiveRomsDir
+        return File(File(base, game.platformSlug), sanitizeFileName(game.title))
+    }
+
+    /**
+     * Of the given server [serverFileNames], which are actually present in the game's on-disk folder —
+     * covering files downloaded in a prior session that were never recorded in the DB. Matches on the
+     * sanitized name, and on the base name too so an archive that was extracted still counts.
+     */
+    fun downloadedServerFiles(game: Game, serverFileNames: List<String>): Set<String> {
+        val onDisk = gameDownloadDir(game).listFiles()?.filter { it.isFile }?.map { it.name }?.toSet().orEmpty()
+        if (onDisk.isEmpty()) return emptySet()
+        val bases = onDisk.mapTo(HashSet()) { it.substringBeforeLast('.') }
+        return serverFileNames.filterTo(HashSet()) { name ->
+            val s = sanitizeFileName(name)
+            s in onDisk || s.substringBeforeLast('.') in bases
+        }
+    }
 
     /** True when the game has alternate playable versions (translation/hack/…) worth a picker. */
     fun hasVariants(game: Game): Boolean = gameFileDao.getByGame(game.id).any { it.isVariant }

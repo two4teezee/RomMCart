@@ -52,6 +52,10 @@ data class AppSettings(
     val syncRegionFilter: String = "",
     val syncLanguageFilter: String = "",
     val deleteOrphansOnSync: Boolean = true,
+    // When ON, finishing a game download also downloads all its media (cover, screenshots, logo, manual).
+    val autoDownloadMediaOnDownload: Boolean = false,
+    // When ON, a library sync downloads all media for every synced game (large storage footprint).
+    val autoDownloadMediaOnSync: Boolean = false,
     // Selective collection sync: RomM collection ids the user chose to follow.
     val followedCollectionRommIds: List<Long> = emptyList(),
     // True once the user has completed the initial platform-selection step.
