@@ -306,6 +306,7 @@ data class RomUserPropsUpdate(val data: RomUserProps)
 data class RomUserProps(
     val rating: Int? = null,
     val difficulty: Int? = null,
+    val completion: Int? = null,
     val status: String? = null,
     val backlogged: Boolean? = null,
     @SerialName("now_playing") val nowPlaying: Boolean? = null,

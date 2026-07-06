@@ -388,6 +388,22 @@ class AppState(
         }
     }
 
+    fun setUserCompletion(game: Game, completion: Int) {
+        gameDao.setCompletion(game.id, completion)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching {
+                    connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(completion = completion))
+                }
+            }
+        }
+    }
+
+    /** Number of known local save + state records for a game, for the Save Data tab badge. */
+    fun saveDataCount(game: Game): Int = saveSyncEngine.localRecordCount(game.id)
+
     /** Applies collection-membership changes for [game]: adds to [toAdd], removes from [toRemove]. */
     fun updateGameCollections(game: Game, toAdd: List<Collection>, toRemove: List<Collection>) {
         if (toAdd.isEmpty() && toRemove.isEmpty()) return

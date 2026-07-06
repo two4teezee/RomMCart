@@ -1,6 +1,7 @@
 package dev.argosy.desktop.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
@@ -37,9 +39,13 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Slider
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -52,17 +58,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import dev.argosy.core.model.Achievement
 import dev.argosy.core.model.Game
 import dev.argosy.desktop.app.AppState
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import dev.argosy.desktop.input.LocalFocusActions
 import dev.argosy.desktop.theme.ArtBackdrop
@@ -112,13 +129,8 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
                 Spacer(Modifier.height(16.dp))
                 ActionRow(app, game, onAddToCollection = { showCollections = true })
                 Spacer(Modifier.height(20.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TabButton("Overview", tab == DetailTab.OVERVIEW) { tab = DetailTab.OVERVIEW }
-                    if (game.raId != null) TabButton("Achievements", tab == DetailTab.ACHIEVEMENTS) { tab = DetailTab.ACHIEVEMENTS }
-                    TabButton("Saves", tab == DetailTab.SAVES) { tab = DetailTab.SAVES }
-                    TabButton("Personal", tab == DetailTab.PERSONAL) { tab = DetailTab.PERSONAL }
-                }
-                Spacer(Modifier.height(12.dp))
+                DetailTabBar(app, game, tab) { tab = it }
+                Spacer(Modifier.height(16.dp))
                 when (tab) {
                     DetailTab.OVERVIEW -> OverviewTab(app, game)
                     DetailTab.ACHIEVEMENTS -> AchievementsTab(achievements)
@@ -262,9 +274,9 @@ private fun ActionRow(app: AppState, game: Game, onAddToCollection: () -> Unit) 
         CircleAction(Icons.Filled.BookmarkBorder, "Add to collection") { onAddToCollection() }
         CircleAction(Icons.Filled.Adjust, "Status", enabled = false) {}
         Spacer(Modifier.weight(1f))
-        CircleAction(Icons.Filled.Adjust, "Status", enabled = false) {}
-        ValuePicker(Icons.Filled.Star, "Rating", game.userRating, Tokens.RatingGold) { app.setUserRating(game, it) }
-        ValuePicker(Icons.Filled.LocalFireDepartment, "Difficulty", game.userDifficulty, Tokens.Warning) { app.setUserDifficulty(game, it) }
+        CompletionPicker(game.completion) { app.setUserCompletion(game, it) }
+        ValuePicker("Rating", Icons.Filled.Star, Icons.Filled.StarBorder, game.userRating, Tokens.RatingGold) { app.setUserRating(game, it) }
+        ValuePicker("Difficulty", Icons.Filled.LocalFireDepartment, Icons.Outlined.LocalFireDepartment, game.userDifficulty, Tokens.Warning) { app.setUserDifficulty(game, it) }
     }
 }
 
@@ -276,6 +288,7 @@ private fun PlayPill(enabled: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
             .background(if (!enabled) colors.surface else if (focused) Tokens.OverlayEmphasis else colors.primary)
+            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
             .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier)
             .padding(horizontal = 24.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -295,6 +308,7 @@ private fun CircleAction(icon: ImageVector, desc: String, enabled: Boolean = tru
     Box(
         Modifier.size(44.dp).clip(CircleShape)
             .background(if (focused) colors.surfaceStrong else colors.surface)
+            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), CircleShape)
             .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
@@ -350,26 +364,152 @@ private fun DownloadControl(app: AppState, game: Game, files: List<dev.argosy.co
     }
 }
 
-/** Pill showing a 1–10 value (rating/difficulty); tap to pick a new value or clear. */
+/** Pill showing a completion percentage; tap to open a 0–100% slider (5% steps) or clear. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-private fun ValuePicker(icon: ImageVector, desc: String, value: Int, tint: Color, onSet: (Int) -> Unit) {
+private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
     val colors = LocalArgosyColors.current
     var open by remember { mutableStateOf(false) }
-    Box {
+    var anchorHeight by remember { mutableStateOf(0) }
+    val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+    Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
         Row(
             Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
                 .clickable { open = true }.padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Icon(icon, desc, tint = if (value > 0) tint else colors.onFaint, modifier = Modifier.size(18.dp))
+            Icon(Icons.Outlined.CheckCircle, "Completion", tint = if (value > 0) colors.primary else colors.onFaint, modifier = Modifier.size(18.dp))
+            Text(if (value > 0) "$value%" else "—", color = if (value > 0) colors.primary else colors.onMuted, fontSize = Tokens.FontSm)
+        }
+        if (open) {
+            var slider by remember { mutableStateOf(value.toFloat()) }
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, anchorHeight + gap),
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Column(
+                    Modifier.width(260.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.panel)
+                        .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.CheckCircle, null, tint = colors.primary, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Completion", color = colors.onBase, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("${slider.roundToInt()}%", color = colors.onMuted, fontSize = Tokens.FontMd)
+                    }
+                    Slider(
+                        value = slider,
+                        onValueChange = { slider = it },
+                        onValueChangeFinished = { onSet(slider.roundToInt()) },
+                        valueRange = 0f..100f,
+                        steps = 19,
+                        thumb = { Box(Modifier.size(18.dp).clip(CircleShape).background(colors.primary)) },
+                        // Continuous custom track: no tick dots, and no gap around the thumb (so there's
+                        // no panel-colored fill showing behind the marker).
+                        track = {
+                            val fraction = (slider / 100f).coerceIn(0f, 1f)
+                            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.onFaint.copy(alpha = 0.35f))) {
+                                Box(Modifier.fillMaxWidth(fraction).height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.primary))
+                            }
+                        },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = value > 0) { open = false; onSet(0) }
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Close, null, tint = if (value > 0) colors.onBase else colors.onFaint, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Clear completion", color = if (value > 0) colors.onBase else colors.onFaint, fontSize = Tokens.FontSm)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Pill showing a 1–10 value (rating/difficulty); tap to open a hover-fill picker or clear. */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: ImageVector, value: Int, tint: Color, onSet: (Int) -> Unit) {
+    val colors = LocalArgosyColors.current
+    var open by remember { mutableStateOf(false) }
+    var anchorHeight by remember { mutableStateOf(0) }
+    val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+    Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
+        Row(
+            Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+                .clickable { open = true }.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(filledIcon, label, tint = if (value > 0) tint else colors.onFaint, modifier = Modifier.size(18.dp))
             Text(if (value > 0) "$value" else "—", color = colors.onMuted, fontSize = Tokens.FontSm)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            (1..10).forEach { n ->
-                DropdownMenuItem(text = { Text("$n / 10", color = colors.onBase) }, onClick = { open = false; onSet(n) })
+        if (open) {
+            // Custom Popup (not DropdownMenu) so the border sits flush at the panel edge.
+            var hovered by remember { mutableStateOf(-1) }
+            val threshold = if (hovered > 0) hovered else value
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(0, anchorHeight + gap),
+                onDismissRequest = { open = false },
+                properties = PopupProperties(focusable = true),
+            ) {
+                Column(
+                    // Size to content (the star row) so the popup fits its contents instead of the
+                    // whole window; the fillMaxWidth children below then fill this, not the screen.
+                    Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.panel)
+                        .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(filledIcon, null, tint = tint, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(label, color = colors.onBase, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text(if (value > 0) "$value" else "—", color = colors.onMuted, fontSize = Tokens.FontMd)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        (1..10).forEach { n ->
+                            val lit = n <= threshold
+                            Icon(
+                                if (lit) filledIcon else outlineIcon,
+                                "$n",
+                                tint = if (lit) tint else colors.onFaint,
+                                modifier = Modifier.size(26.dp)
+                                    .onPointerEvent(PointerEventType.Enter) { hovered = n }
+                                    .onPointerEvent(PointerEventType.Exit) { if (hovered == n) hovered = -1 }
+                                    .clickable { open = false; onSet(n) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                            .clickable(enabled = value > 0) { open = false; onSet(0) }
+                            .padding(vertical = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.Close, null, tint = if (value > 0) colors.onBase else colors.onFaint, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Clear ${label.lowercase()}", color = if (value > 0) colors.onBase else colors.onFaint, fontSize = Tokens.FontSm)
+                    }
+                }
             }
-            DropdownMenuItem(text = { Text("Clear", color = colors.onFaint) }, onClick = { open = false; onSet(0) })
         }
     }
 }
@@ -419,8 +559,88 @@ fun androidx.compose.foundation.layout.RowScope.SecondaryAction(label: String, i
     }
 }
 
+/** A tab spec: [tab] is null for not-yet-implemented (inactive) tabs, which render greyed & unclickable. */
+private data class TabSpec(val label: String, val tab: DetailTab?, val badge: String? = null)
+
+/**
+ * RomM-style tab bar: grey titles, the selected one stark white with a colored underline spanning its
+ * text, over a hairline that runs the full width of the view.
+ */
 @Composable
-private fun TabButton(label: String, active: Boolean, onClick: () -> Unit) = FilterChip(label, active, onClick = onClick)
+private fun DetailTabBar(app: AppState, game: Game, selected: DetailTab, onSelect: (DetailTab) -> Unit) {
+    val colors = LocalArgosyColors.current
+    val fileCount = remember(game.id) { app.gameFiles(game).size }
+    val saveCount = remember(game.id, game.localPath) { app.saveDataCount(game) }
+    val specs = listOf(
+        TabSpec("Overview", DetailTab.OVERVIEW),
+        TabSpec("Files", null, if (fileCount > 0) "$fileCount" else null),
+        TabSpec("Media", null),
+        TabSpec("Notes", DetailTab.PERSONAL),
+        TabSpec("Achievements", DetailTab.ACHIEVEMENTS, "${game.earnedAchievementCount}/${game.achievementCount}"),
+        TabSpec("Save Data", DetailTab.SAVES, if (saveCount > 0) "$saveCount" else null),
+        TabSpec("Metadata", null),
+    )
+    Box(Modifier.fillMaxWidth()) {
+        // Full-width hairline sitting under all the tab titles.
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp).background(colors.onFaint.copy(alpha = 0.25f)))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+            specs.forEach { spec ->
+                TabItem(spec, selected = spec.tab != null && spec.tab == selected, enabled = spec.tab != null) {
+                    spec.tab?.let(onSelect)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabItem(spec: TabSpec, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    val textColor = when {
+        selected -> Color.White
+        enabled -> colors.onMuted
+        else -> colors.onFaint
+    }
+    Column(
+        (if (enabled) Modifier.clickable { onClick() } else Modifier)
+            // Size to the title so the underline (fillMaxWidth) spans just this tab, not the whole row.
+            .width(androidx.compose.foundation.layout.IntrinsicSize.Max),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
+        ) {
+            Text(spec.label, color = textColor, fontSize = Tokens.FontMd, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            spec.badge?.let { CountBadge(it, selected) }
+        }
+        // Colored underline for the selected tab, drawn 10px past each end of the title (draw-time,
+        // so the bleed doesn't affect layout).
+        val underline = colors.primary
+        Box(
+            Modifier.fillMaxWidth().height(2.5.dp).drawBehind {
+                if (selected) {
+                    val bleed = 10.dp.toPx()
+                    drawRoundRect(
+                        color = underline,
+                        topLeft = androidx.compose.ui.geometry.Offset(-bleed, 0f),
+                        size = androidx.compose.ui.geometry.Size(size.width + bleed * 2f, size.height),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+                    )
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CountBadge(text: String, selected: Boolean) {
+    val colors = LocalArgosyColors.current
+    Box(Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface).padding(horizontal = 7.dp, vertical = 1.dp)) {
+        Text(text, color = if (selected) colors.onBase else colors.onFaint, fontSize = Tokens.FontXs)
+    }
+}
 
 @Composable
 private fun OverviewTab(app: AppState, game: Game) {
@@ -547,7 +767,7 @@ private fun SavesTab(app: AppState, game: Game) {
 
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
-            Text("Save data", color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            // Text("Save data", color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             // snapshot() already rescans local saves+states and re-fetches both from the server, so
             // a plain re-trigger covers "refresh everything" — works offline too (local rescan only).
             FilterChip(if (refreshing) "Refreshing..." else "Refresh", false) {

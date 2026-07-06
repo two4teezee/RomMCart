@@ -346,6 +346,10 @@ class GameDao(private val db: Database) {
         c.prepareStatement("UPDATE games SET userDifficulty=? WHERE id=?").use { it.setInt(1, difficulty); it.setLong(2, id); it.executeUpdate() }
     }
 
+    fun setCompletion(id: Long, completion: Int) = db.write { c ->
+        c.prepareStatement("UPDATE games SET completion=? WHERE id=?").use { it.setInt(1, completion); it.setLong(2, id); it.executeUpdate() }
+    }
+
     fun setStatus(id: Long, status: String?) = db.write { c ->
         c.prepareStatement("UPDATE games SET status=? WHERE id=?").use { it.setString(1, status); it.setLong(2, id); it.executeUpdate() }
     }

@@ -69,13 +69,13 @@ fun ArtBackdrop(
                 )
             }
         }
-        // Gradient wash for legibility.
+        // Gradient wash for legibility, darkened for a more subdued backdrop.
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    0f to colors.base.copy(alpha = 0.35f),
-                    0.6f to colors.base.copy(alpha = 0.75f),
-                    1f to colors.base.copy(alpha = 0.96f),
+                    0f to colors.base.copy(alpha = 0.55f),
+                    0.6f to colors.base.copy(alpha = 0.85f),
+                    1f to colors.base.copy(alpha = 0.98f),
                 ),
             ),
         )
