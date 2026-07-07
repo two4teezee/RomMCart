@@ -19,6 +19,8 @@ import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
@@ -151,8 +153,8 @@ fun ProgressDock(
         }
         if (saveSync.running) {
             ProgressRow(
-                icon = Icons.Filled.Sync,
-                title = "Syncing saves — ${saveSync.message}",
+                icon = if (saveSync.launching) Icons.Filled.PlayArrow else Icons.Filled.Sync,
+                title = saveSync.message.ifBlank { "Syncing saves…" },
                 detail = if (saveSync.total > 0) "${saveSync.done}/${saveSync.total}" else null,
                 fraction = saveSync.fraction,
             )
@@ -176,12 +178,22 @@ fun ProgressDock(
     }
 }
 
+/** Post-play "saves synced" card (green check). See [FlashCard]. */
+@Composable
+fun SaveSyncFlash(message: String?, modifier: Modifier = Modifier) =
+    FlashCard(message, Icons.Filled.CheckCircle, Tokens.Success, modifier)
+
+/** Standardized transient feedback card — the single style for all app notifications/toasts. */
+@Composable
+fun ToastFlash(message: String?, modifier: Modifier = Modifier) =
+    FlashCard(message, Icons.Filled.Info, LocalArgosyColors.current.onMuted, modifier)
+
 /**
- * Transient "saves synced" card shown after the automatic post-play sync. Stays for a few seconds
- * (while [message] is non-null) then fades out. Renders nothing when idle.
+ * Bottom-right notification card shown while [message] is non-null, then faded out. Renders nothing
+ * when idle. The one standardized surface for transient user feedback across the app.
  */
 @Composable
-fun SaveSyncFlash(message: String?, modifier: Modifier = Modifier) {
+private fun FlashCard(message: String?, icon: ImageVector, tint: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
     val colors = LocalArgosyColors.current
     // Keep the last message around so it stays rendered during the fade-out after [message] clears.
     var last by remember { mutableStateOf("") }
@@ -201,7 +213,7 @@ fun SaveSyncFlash(message: String?, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Tokens.Success, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
             Text(last, color = colors.onBase, fontSize = Tokens.FontSm, modifier = Modifier.weight(1f))
         }
     }

@@ -97,7 +97,7 @@ fun LibraryScreen(app: AppState, platformId: Long?) {
                 items(games, key = { it.id }) { game ->
                     GameCard(
                         game,
-                        onOpen = { app.openGame(game.id) },
+                        onOpen = { app.openGame(game.id, games.map { it.id }) },
                         // While browsing hidden games, the useful quick action is unhiding them
                         // rather than favoriting — there'd otherwise be no way to unhide short
                         // of visiting the detail page for a game the grid doesn't even show.

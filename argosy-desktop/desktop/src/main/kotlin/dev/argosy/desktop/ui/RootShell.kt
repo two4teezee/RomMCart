@@ -54,7 +54,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import dev.argosy.desktop.ui.overlay.QuickMenu
 import dev.argosy.desktop.ui.overlay.QuickSettings
 import dev.argosy.desktop.ui.overlay.LaunchDialogs
-import dev.argosy.desktop.ui.overlay.Toast
 import dev.argosy.desktop.ui.screens.CollectionsScreen
 import dev.argosy.desktop.ui.screens.DownloadsScreen
 import dev.argosy.desktop.ui.screens.FirstRunScreen
@@ -177,11 +176,14 @@ fun RootShell(app: AppState) {
             val saveSyncProgress by app.saveSyncProgress.collectAsState()
             val saveConflicts by app.saveConflicts.collectAsState()
             val saveSyncFlash by app.saveSyncFlash.collectAsState()
+            val toast by app.toast.collectAsState()
             Column(
                 Modifier.align(Alignment.BottomEnd).padding(20.dp),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                // All transient feedback shares the one standardized bottom-right card.
+                ToastFlash(toast)
                 SaveSyncFlash(saveSyncFlash)
                 ProgressDock(
                     syncProgress,
@@ -196,9 +198,6 @@ fun RootShell(app: AppState) {
             if (quickSettingsOpen) QuickSettings(app) { quickSettingsOpen = false }
 
             LaunchDialogs(app)
-
-            val toast by app.toast.collectAsState()
-            toast?.let { Toast(it, Modifier.align(Alignment.BottomCenter).padding(24.dp)) }
         }
     }
 }
@@ -262,7 +261,10 @@ private fun ScreenContent(app: AppState, screen: Screen) {
         is Screen.SaveSync -> SaveSyncScreen(app)
         is Screen.Settings -> SettingsScreen(app)
         is Screen.Search -> SearchScreen(app)
-        is Screen.GameDetail -> GameDetailScreen(app, screen.gameId)
+        // key() so stepping game→game (Previous/Next) disposes the old subtree and builds fresh Skia
+        // graphics layers, instead of recomposing in place — reusing the blurred backdrop + clip layers
+        // across the swap corrupts rounded corners / box-art cropping.
+        is Screen.GameDetail -> androidx.compose.runtime.key(screen.gameId) { GameDetailScreen(app, screen.gameId) }
         is Screen.FirstRun -> {}
     }
 }

@@ -331,8 +331,27 @@ class DownloadManager(
         }
     }
 
-    /** All of a game's downloadable files (base + variants + discs). */
-    fun filesFor(game: Game): List<GameFile> = gameFileDao.getByGame(game.id)
+    /**
+     * All of a game's downloadable files (base + variants + discs), with each file's localPath
+     * reconciled against the on-disk folder. A library sync resets stored per-file paths, which would
+     * otherwise hide the multi-file play picker after a reboot until files are re-downloaded — so we
+     * re-derive (and persist) the path from disk here for anything actually present.
+     */
+    fun filesFor(game: Game): List<GameFile> {
+        val files = gameFileDao.getByGame(game.id)
+        if (files.isEmpty()) return files
+        val onDisk = gameDownloadDir(game).listFiles()?.filter { it.isFile }.orEmpty()
+        return files.map { f ->
+            if (f.localPath != null && File(f.localPath).exists()) return@map f
+            val s = sanitizeFileName(f.fileName)
+            val match = onDisk.firstOrNull { it.name == s }
+                ?: onDisk.firstOrNull { it.name.substringBeforeLast('.') == s.substringBeforeLast('.') }
+            when {
+                match != null -> { gameFileDao.setLocalPath(f.id, match.absolutePath); f.copy(localPath = match.absolutePath) }
+                else -> f.copy(localPath = null) // stored path is gone from disk
+            }
+        }
+    }
 
     /** The on-disk folder a game's files download into (mirrors [resolveDestDir]). */
     fun gameDownloadDir(game: Game): File {

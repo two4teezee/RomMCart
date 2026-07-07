@@ -73,7 +73,6 @@ data class Game(
     val achievementCount: Int = 0,
     val earnedAchievementCount: Int = 0,
     val achievementsFetchedAt: Long? = null,
-    val syncDirty: Boolean = false,
 ) {
     val isDownloaded: Boolean get() = localPath != null
     val genreList: List<String> get() = genres.toPipeList()

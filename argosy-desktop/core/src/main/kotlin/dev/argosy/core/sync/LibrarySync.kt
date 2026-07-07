@@ -246,7 +246,6 @@ class LibrarySync(
 
     private suspend fun syncPlatformRoms(rommPlatformId: Long, localPlatformId: Long) {
         val api = connection.api ?: return
-        gameDao.markPlatformDirty(localPlatformId)
 
         var offset = 0
         var total = Int.MAX_VALUE
@@ -275,10 +274,6 @@ class LibrarySync(
             _progress.value = _progress.value.copy(gamesInPlatform = fetched)
             offset += page.items.size
             if (page.items.size < PAGE_SIZE) break
-        }
-
-        if (settings.current.deleteOrphansOnSync) {
-            gameDao.deleteDirty(localPlatformId)
         }
     }
 
@@ -348,12 +343,14 @@ class LibrarySync(
             achievementCount = existing?.achievementCount ?: 0,
             earnedAchievementCount = existing?.earnedAchievementCount ?: 0,
             achievementsFetchedAt = existing?.achievementsFetchedAt,
-            syncDirty = false,
         )
         val gameId = gameDao.upsertByRommId(game)
 
-        // Consolidate multi-file/disc entries.
+        // Consolidate multi-file/disc entries. Preserve each file's downloaded state (localPath) across
+        // syncs — replaceForGame otherwise resets it, which would hide the multi-file play picker after
+        // a reboot until files are re-downloaded. Only carry it over if the file is still on disk.
         if (rom.files.isNotEmpty()) {
+            val existingPaths = gameFileDao.getByGame(gameId).associate { it.rommFileId to it.localPath }
             val files = rom.files.mapIndexed { idx, f ->
                 GameFile(
                     gameId = gameId,
@@ -361,6 +358,7 @@ class LibrarySync(
                     fileName = f.fileName,
                     category = f.category,
                     fileSizeBytes = f.fileSizeBytes,
+                    localPath = existingPaths[f.id]?.takeIf { java.io.File(it).exists() },
                     discIndex = if (rom.multi) idx else null,
                 )
             }

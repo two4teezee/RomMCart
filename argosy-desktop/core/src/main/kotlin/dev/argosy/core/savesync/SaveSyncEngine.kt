@@ -192,6 +192,34 @@ class SaveSyncEngine(
         }
     }
 
+    /**
+     * Pre-launch sync: pulls the latest save AND latest state from the server so a session starts with
+     * the newest data (e.g. after playing on another device). Saves go through the normal bidirectional
+     * reconcile; the newest server state is downloaded when the client doesn't already hold it.
+     */
+    suspend fun syncBeforeLaunch(game: Game): Result<SyncOutcome> = withContext(Dispatchers.IO) {
+        val outcome = syncGame(game) // saves (self-gates on saveSyncEnabled / connection / rommId)
+        runCatching {
+            if (settings.current.saveSyncEnabled && game.rommId != null) {
+                val emulator = emulatorFor(game)
+                val handler = emulator?.let { handlerFor(it) }
+                if (emulator != null && handler != null) downloadLatestState(game, emulator, handler)
+            }
+        }
+        outcome
+    }
+
+    /** Downloads the newest server state for a game if the client doesn't already have that state locally. */
+    private suspend fun downloadLatestState(game: Game, emulator: Emulator, handler: SaveHandler) {
+        val api = connection.api ?: return
+        val rommId = game.rommId ?: return
+        val serverStates = runCatching { api.getStates(romId = rommId) }.getOrDefault(emptyList())
+        // updatedAt is ISO-8601, so a lexicographic max is chronological.
+        val latest = serverStates.maxByOrNull { it.updatedAt ?: "" } ?: return
+        val alreadyHave = saveSyncDao.getByGame(game.id, SaveKind.STATE).any { it.serverSaveId == latest.id }
+        if (!alreadyHave) runCatching { downloadState(game, emulator, handler, latest.id, serverStates) }
+    }
+
     /** Uploads a local save (identified by its sync record) to the server. */
     suspend fun uploadLocalSave(game: Game, record: SaveSyncRecord): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {

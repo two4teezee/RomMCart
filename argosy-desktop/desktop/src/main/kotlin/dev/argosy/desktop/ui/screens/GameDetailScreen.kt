@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
@@ -147,6 +149,7 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
             // Cover column
             Column(Modifier.width(280.dp)) {
                 BoxArtTile(rememberLocalPainter(game.coverPath), game.title, focused = false, modifier = Modifier.fillMaxWidth())
+                BrowseNav(app, game)
             }
 
             // Detail column
@@ -283,6 +286,37 @@ private fun GameInfoRow(app: AppState, game: Game) {
 @Composable
 private fun Dot() {
     Text("•", color = LocalArgosyColors.current.onFaint, fontSize = Tokens.FontMd)
+}
+
+/** Previous/Next Game arrows under the box art — steps through the list the game was opened from. */
+@Composable
+private fun BrowseNav(app: AppState, game: Game) {
+    val siblings by app.browseSiblings.collectAsState()
+    val idx = remember(siblings, game.id) { siblings.indexOf(game.id) }
+    if (idx < 0 || siblings.size < 2) return
+    Spacer(Modifier.height(12.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BrowseButton(Icons.Filled.ChevronLeft, "Previous Game", enabled = idx > 0, trailing = false, modifier = Modifier.weight(1f)) { app.browsePrevious(game.id) }
+        BrowseButton(Icons.Filled.ChevronRight, "Next Game", enabled = idx < siblings.lastIndex, trailing = true, modifier = Modifier.weight(1f)) { app.browseNext(game.id) }
+    }
+}
+
+@Composable
+private fun BrowseButton(icon: ImageVector, label: String, enabled: Boolean, trailing: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    val fg = if (enabled) colors.onBase else colors.onFaint
+    Row(
+        modifier.height(40.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (!trailing) { Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)) }
+        Text(label, color = fg, fontSize = Tokens.FontSm, maxLines = 1)
+        if (trailing) { Spacer(Modifier.width(4.dp)); Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp)) }
+    }
 }
 
 @Composable

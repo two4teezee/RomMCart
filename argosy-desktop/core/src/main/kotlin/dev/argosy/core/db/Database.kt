@@ -144,7 +144,6 @@ private val SCHEMA = listOf(
         achievementCount INTEGER NOT NULL DEFAULT 0,
         earnedAchievementCount INTEGER NOT NULL DEFAULT 0,
         achievementsFetchedAt INTEGER,
-        syncDirty INTEGER NOT NULL DEFAULT 0,
         FOREIGN KEY(platformId) REFERENCES platforms(id) ON DELETE CASCADE
     )
     """,

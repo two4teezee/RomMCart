@@ -69,7 +69,7 @@ fun SearchScreen(app: AppState) {
             contentPadding = PaddingValues(bottom = 48.dp),
         ) {
             items(results, key = { it.id }) { game ->
-                GameCard(game, onOpen = { app.openGame(game.id) })
+                GameCard(game, onOpen = { app.openGame(game.id, results.map { it.id }) })
             }
         }
     }

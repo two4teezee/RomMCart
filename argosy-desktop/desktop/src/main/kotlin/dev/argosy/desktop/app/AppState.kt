@@ -54,12 +54,17 @@ sealed interface Screen {
 /** State for the back/forward arrows shown top-right. */
 data class NavArrows(val visible: Boolean = false, val canBack: Boolean = false, val canForward: Boolean = false)
 
-/** Progress of a bulk "Save Sync" run (saves + changed states across downloaded games). */
+/**
+ * Progress shown in the floating dock for save-sync activity — a bulk "Save Sync" run, the automatic
+ * pre-launch / post-play sync, and the brief "launching" step. [message] is the full dock title.
+ */
 data class SaveSyncProgress(
     val running: Boolean = false,
     val done: Int = 0,
     val total: Int = 0,
     val message: String = "",
+    /** True while spawning the emulator (dock shows a play icon instead of the sync icon). */
+    val launching: Boolean = false,
 ) {
     /** 0f..1f, or -1f while the total isn't known yet. */
     val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else -1f
@@ -144,7 +149,7 @@ class AppState(
             // shows in the dock while it runs, then a brief "synced" flash that fades out.
             saveWatcher.stop()
             if (settings.current.saveWatcherEnabled) {
-                _saveSyncProgress.value = SaveSyncProgress(running = true, message = game.title)
+                _saveSyncProgress.value = SaveSyncProgress(running = true, message = "Syncing saves — ${game.title}")
                 var states = 0
                 val ok = runCatching {
                     saveSyncEngine.syncGame(game).getOrThrow()
@@ -241,8 +246,38 @@ class AppState(
         setCurrent(target, currentTab)
     }
 
-    fun openGame(gameId: Long) = navigate(Screen.GameDetail(gameId))
+    // The ordered game ids of the list a game was opened from (filtered library, collection, rail…),
+    // powering Previous/Next Game on the detail view. Empty when opened without a list context.
+    private val _browseSiblings = MutableStateFlow<List<Long>>(emptyList())
+    val browseSiblings: StateFlow<List<Long>> = _browseSiblings.asStateFlow()
+
+    fun openGame(gameId: Long, siblings: List<Long> = emptyList()) {
+        _browseSiblings.value = siblings
+        navigate(Screen.GameDetail(gameId))
+    }
+
     fun openCollection(collectionId: Long) = navigate(Screen.CollectionView(collectionId))
+
+    /**
+     * Moves to a sibling game within the current browse list. Replaces the detail view rather than
+     * pushing history, so the section Back arrow still returns to the origin list, not each browsed game.
+     */
+    private fun browseToGame(gameId: Long) {
+        forwardStack.clear()
+        setCurrent(Screen.GameDetail(gameId), currentTab)
+    }
+
+    fun browsePrevious(currentId: Long) {
+        val list = _browseSiblings.value
+        val i = list.indexOf(currentId)
+        if (i > 0) browseToGame(list[i - 1])
+    }
+
+    fun browseNext(currentId: Long) {
+        val list = _browseSiblings.value
+        val i = list.indexOf(currentId)
+        if (i in 0 until list.lastIndex) browseToGame(list[i + 1])
+    }
 
     fun back(): Boolean {
         val prev = backStack.removeLastOrNull() ?: return false
@@ -361,11 +396,11 @@ class AppState(
                 downloaded.isEmpty() -> { showToast("No downloaded games to sync"); return@launch }
                 !connection.isConnected -> { showToast("Not connected to the server"); return@launch }
             }
-            _saveSyncProgress.value = SaveSyncProgress(running = true, total = downloaded.size, message = "Starting…")
+            _saveSyncProgress.value = SaveSyncProgress(running = true, total = downloaded.size, message = "Syncing saves…")
             try {
                 var games = 0; var states = 0; var failed = 0
                 downloaded.forEachIndexed { index, g ->
-                    _saveSyncProgress.value = SaveSyncProgress(running = true, done = index, total = downloaded.size, message = g.title)
+                    _saveSyncProgress.value = SaveSyncProgress(running = true, done = index, total = downloaded.size, message = "Syncing saves — ${g.title}")
                     runCatching {
                         saveSyncEngine.syncGame(g).getOrThrow()
                         states += saveSyncEngine.uploadChangedStates(g)
@@ -676,20 +711,28 @@ class AppState(
 
     fun launch(game: Game, chosenDiscPath: String? = null) {
         scope.launch {
-            // Pre-launch save sync (download newer server saves), when "watch saves during play" is on.
-            if (settings.current.saveWatcherEnabled && connection.isConnected) saveSyncEngine.syncGame(game)
-            val result = withContext(Dispatchers.IO) { gameLauncher.launch(game, chosenDiscPath) }
-            when (result) {
-                is LaunchResult.Started -> {
-                    playSessionTracker.track(result.game, result.process)
-                    // Watch the emulator's save/state dirs during the session so changes are picked up.
-                    if (settings.current.saveWatcherEnabled) {
-                        runCatching { saveWatcher.start(result.game, saveSyncEngine.watchDirsFor(result.game)) }
-                    }
-                    showToast("Launching ${game.title}")
+            try {
+                // Pre-launch: pull the latest save + state from the server, when auto-sync-on-start is on.
+                if (settings.current.autoSyncOnGameStart && connection.isConnected) {
+                    _saveSyncProgress.value = SaveSyncProgress(running = true, message = "Syncing saves — ${game.title}")
+                    saveSyncEngine.syncBeforeLaunch(game)
                 }
-                is LaunchResult.NeedsDiscChoice, is LaunchResult.NeedsEmulator -> _launchResult.value = result
-                is LaunchResult.Error -> showToast(result.message)
+                // Booting: show the same dock popup while the emulator process spins up.
+                _saveSyncProgress.value = SaveSyncProgress(running = true, message = "Launching ${game.title}", launching = true)
+                val result = withContext(Dispatchers.IO) { gameLauncher.launch(game, chosenDiscPath) }
+                when (result) {
+                    is LaunchResult.Started -> {
+                        playSessionTracker.track(result.game, result.process)
+                        // Watch the emulator's save/state dirs during the session so changes are picked up.
+                        if (settings.current.saveWatcherEnabled) {
+                            runCatching { saveWatcher.start(result.game, saveSyncEngine.watchDirsFor(result.game)) }
+                        }
+                    }
+                    is LaunchResult.NeedsDiscChoice, is LaunchResult.NeedsEmulator -> _launchResult.value = result
+                    is LaunchResult.Error -> showToast(result.message)
+                }
+            } finally {
+                _saveSyncProgress.value = SaveSyncProgress(running = false)
             }
         }
     }

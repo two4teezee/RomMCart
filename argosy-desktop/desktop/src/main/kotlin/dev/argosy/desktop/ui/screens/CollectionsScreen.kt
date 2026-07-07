@@ -154,7 +154,7 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
                     items(games, key = { it.id }) { game ->
                         GameCard(
                             game,
-                            onOpen = { app.openGame(game.id) },
+                            onOpen = { app.openGame(game.id, games.map { it.id }) },
                             onContext = { app.toggleFavorite(game) },
                         )
                     }

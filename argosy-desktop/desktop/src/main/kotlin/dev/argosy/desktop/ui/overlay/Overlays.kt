@@ -107,17 +107,6 @@ private fun ToggleRow(label: String, checked: Boolean, onToggle: () -> Unit) {
     }
 }
 
-/** Toast/snackbar. */
-@Composable
-fun Toast(message: String, modifier: Modifier = Modifier) {
-    val colors = LocalArgosyColors.current
-    Box(
-        modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.panel).padding(horizontal = 20.dp, vertical = 12.dp),
-    ) {
-        Text(message, color = colors.onBase)
-    }
-}
-
 /** Dialogs for disc choice and "no emulator" launch results. */
 @Composable
 fun LaunchDialogs(app: AppState) {
