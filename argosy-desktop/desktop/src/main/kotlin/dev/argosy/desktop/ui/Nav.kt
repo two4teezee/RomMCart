@@ -16,12 +16,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VideogameAsset
@@ -59,8 +59,8 @@ fun NavRail(app: AppState) {
         NavItem("Home", Icons.Filled.Home, Screen.Home),
         NavItem("Library", Icons.Filled.VideogameAsset, Screen.Library),
         NavItem("Collections", Icons.Outlined.Bookmarks, Screen.Collections),
-        NavItem("Search", Icons.Filled.Search, Screen.Search),
-        NavItem("Downloads", Icons.Filled.Download, Screen.Downloads),
+        NavItem("Platforms", Icons.Filled.GridView, Screen.Platforms),
+        NavItem("Downloads and Syncs", Icons.Filled.Download, Screen.Downloads),
     )
     Column(
         Modifier
@@ -76,11 +76,10 @@ fun NavRail(app: AppState) {
             NavButton(item.label, item.icon, activeTab == item.screen) { app.goTop(item.screen) }
         }
         Spacer(Modifier.weight(1f))
-        // Action buttons (not destinations): they kick off work and report progress in the floating dock.
-        val savesProgress by app.saveSyncProgress.collectAsState()
-        NavButton(if (savesProgress.running) "Syncing…" else "Save Sync", Icons.Filled.Sync, selected = false) { app.syncAllSaves() }
+        // Action button (not a destination): reconciles downloaded games' metadata, saves + states,
+        // and (optionally) media. Progress shows in the floating dock.
         val syncingDownloaded by app.syncingDownloaded.collectAsState()
-        NavButton(if (syncingDownloaded) "Syncing…" else "Sync Downloaded Games", Icons.Filled.CloudSync, selected = false) { app.syncDownloaded() }
+        NavButton(if (syncingDownloaded) "Syncing…" else "Sync Downloaded Games", Icons.Filled.Sync, selected = false) { app.syncDownloaded() }
         NavButton("Settings", Icons.Filled.Settings, activeTab == Screen.Settings) { app.goTop(Screen.Settings) }
     }
 }
@@ -178,10 +177,19 @@ fun ProgressDock(
     }
 }
 
-/** Post-play "saves synced" card (green check). See [FlashCard]. */
+/** Post-play sync flash: green check on success, error icon on failure. See [FlashCard]. */
 @Composable
-fun SaveSyncFlash(message: String?, modifier: Modifier = Modifier) =
-    FlashCard(message, Icons.Filled.CheckCircle, Tokens.Success, modifier)
+fun SaveSyncFlash(state: dev.argosy.desktop.app.SaveSyncFlashState?, modifier: Modifier = Modifier) {
+    // Remember the last error flag so the icon/colour stay stable through the fade-out after [state] clears.
+    var lastError by remember { mutableStateOf(false) }
+    if (state != null) lastError = state.error
+    FlashCard(
+        message = state?.message,
+        icon = if (lastError) Icons.Filled.ErrorOutline else Icons.Filled.CheckCircle,
+        tint = if (lastError) Tokens.Danger else Tokens.Success,
+        modifier = modifier,
+    )
+}
 
 /** Standardized transient feedback card — the single style for all app notifications/toasts. */
 @Composable

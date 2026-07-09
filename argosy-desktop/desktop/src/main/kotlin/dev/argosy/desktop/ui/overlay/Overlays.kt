@@ -44,7 +44,7 @@ fun QuickMenu(app: AppState, onDismiss: () -> Unit) {
         GlassPanel(Modifier.align(Alignment.Center).width(420.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Quick Menu", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                QuickItem("Search") { onDismiss(); app.navigate(Screen.Search) }
+                QuickItem("Platforms") { onDismiss(); app.goTop(Screen.Platforms) }
                 QuickItem("Random game") {
                     onDismiss()
                     app.library.value.allGames.randomOrNull()?.let { app.openGame(it.id) }

@@ -541,6 +541,12 @@ class CollectionDao(private val db: Database) {
         }
     }
 
+    fun setCoverPath(id: Long, path: String?) = db.write { c ->
+        c.prepareStatement("UPDATE collections SET coverPath=? WHERE id=?").use {
+            it.setString(1, path); it.setLong(2, id); it.executeUpdate()
+        }
+    }
+
     fun delete(id: Long) = db.write { c ->
         c.prepareStatement("DELETE FROM collections WHERE id=?").use { it.setLong(1, id); it.executeUpdate() }
     }

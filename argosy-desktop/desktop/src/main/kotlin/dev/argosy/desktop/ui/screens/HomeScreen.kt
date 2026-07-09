@@ -1,12 +1,15 @@
 package dev.argosy.desktop.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,11 +19,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.argosy.core.model.Platform
 import dev.argosy.desktop.app.AppState
@@ -31,6 +40,7 @@ import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.theme.rememberLocalPainter
 import dev.argosy.desktop.ui.focusItem
 import dev.argosy.desktop.ui.isFocused
+import dev.argosy.desktop.ui.isHovered
 import dev.argosy.desktop.ui.rememberInteraction
 
 @Composable
@@ -87,27 +97,59 @@ private fun PlatformRow(app: AppState, platforms: List<Platform>) {
 }
 
 @Composable
-private fun PlatformTile(platform: Platform, onClick: () -> Unit) {
+fun PlatformTile(platform: Platform, onClick: () -> Unit) {
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
+    val scale by animateFloatAsState(
+        targetValue = if (focused || hovered) Tokens.FocusScale else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+        label = "platformScale",
+    )
+    // Prefer the bundled platform icon; fall back to the RomM logo.
+    val icon = dev.argosy.desktop.theme.rememberPlatformIconPainter(platform.slug)
     val logo = rememberLocalPainter(platform.logoPath)
+    val shape = RoundedCornerShape(Tokens.RadiusCard)
     Column(
-        Modifier.padding(6.dp).size(width = 150.dp, height = 110.dp)
-            .clip(RoundedCornerShape(Tokens.RadiusCard))
-            .background(if (focused) colors.surfaceStrong else colors.surface)
+        Modifier.padding(6.dp).scale(scale).size(width = 160.dp, height = 200.dp)
+            .clip(shape)
+            // Slightly translucent glass card.
+            .background((if (focused) colors.surfaceStrong else colors.surface).copy(alpha = 0.05f))
+            .border(1.dp, colors.onMuted.copy(alpha = 0.05f), shape)
             .focusItem(interaction, onConfirm = onClick)
-            .padding(12.dp),
-        verticalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+            .padding(horizontal = 12.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-            if (logo != null) {
-                androidx.compose.foundation.Image(logo, contentDescription = platform.displayName, modifier = Modifier.fillMaxWidth())
-            } else {
-                Text(platform.displayName, color = colors.onBase, fontWeight = FontWeight.SemiBold)
+            when {
+                icon != null -> androidx.compose.foundation.Image(
+                    icon,
+                    contentDescription = platform.displayName,
+                    modifier = Modifier.size(76.dp),
+                    contentScale = ContentScale.Fit,
+                )
+                logo != null -> androidx.compose.foundation.Image(logo, contentDescription = platform.displayName, modifier = Modifier.fillMaxWidth())
             }
         }
-        Text("${platform.romCount} games", color = colors.onFaint, fontSize = Tokens.FontXs)
+        Text(
+            platform.displayName,
+            color = colors.onBase,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = Tokens.FontSm,
+            textAlign = TextAlign.Center,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "${platform.romCount} game${if (platform.romCount == 1) "" else "s"}",
+            color = colors.onFaint,
+            fontSize = Tokens.FontXs,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 

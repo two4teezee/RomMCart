@@ -1,24 +1,35 @@
 package dev.argosy.desktop.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.argosy.core.model.Game
 import dev.argosy.desktop.theme.BoxArtTile
@@ -27,6 +38,7 @@ import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.theme.rememberLocalPainter
 import dev.argosy.desktop.ui.focusItem
 import dev.argosy.desktop.ui.isFocused
+import dev.argosy.desktop.ui.isHovered
 import dev.argosy.desktop.ui.rememberInteraction
 
 @Composable
@@ -39,7 +51,22 @@ fun GameCard(
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
     val painter = rememberLocalPainter(game.coverPath)
+
+    // One animated scale drives both the art zoom and the badge nudge, so they stay in lock-step.
+    val scale by animateFloatAsState(
+        targetValue = if (focused || hovered) Tokens.FocusScale else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+        label = "cardScale",
+    )
+    var artSize by remember { mutableStateOf(IntSize.Zero) }
+    // The art scales about its centre, so a corner moves out by (scale-1)*half-extent. Shift each badge
+    // by that same amount (via graphicsLayer translation — position only, not size) so it rides along.
+    fun Modifier.badgeShift(sx: Int, sy: Int) = graphicsLayer {
+        translationX = sx * (scale - 1f) * artSize.width / 2f
+        translationY = sy * (scale - 1f) * artSize.height / 2f
+    }
 
     Column(
         modifier
@@ -47,30 +74,42 @@ fun GameCard(
             .focusItem(interaction, onConfirm = onOpen, onContext = onContext)
             .padding(6.dp),
     ) {
-        Box {
-            BoxArtTile(painter = painter, title = game.title, focused = focused, modifier = Modifier.fillMaxWidth())
+        Box(Modifier.onSizeChanged { artSize = it }) {
+            BoxArtTile(painter = painter, title = game.title, focused = focused, hovered = hovered, scaleOverride = scale, modifier = Modifier.fillMaxWidth())
             if (game.isFavorite) {
-                Icon(
-                    Icons.Filled.Favorite,
-                    contentDescription = "Favorite",
-                    tint = colors.favorite,
-                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-                )
+                Box(
+                    Modifier.align(Alignment.TopEnd).badgeShift(sx = 1, sy = -1).padding(6.dp)
+                        .clip(CircleShape)
+                        .background(colors.scrim)
+                        .padding(4.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Favorite,
+                        contentDescription = "Favorite",
+                        tint = colors.favorite,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
             }
             if (!game.isDownloaded) {
                 Box(
-                    Modifier.align(Alignment.BottomStart).padding(6.dp)
-                        .clip(RoundedCornerShape(Tokens.RadiusPill))
+                    Modifier.align(Alignment.BottomStart).badgeShift(sx = -1, sy = 1).padding(6.dp)
+                        .clip(CircleShape)
                         .background(colors.scrim)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                        .padding(4.dp),
                 ) {
-                    Text("Cloud", color = colors.onBase, fontSize = Tokens.FontXs)
+                    Icon(
+                        Icons.Filled.Cloud,
+                        contentDescription = "Not downloaded",
+                        tint = colors.onBase,
+                        modifier = Modifier.size(15.dp),
+                    )
                 }
             }
         }
         Text(
             game.title,
-            color = if (focused) colors.onBase else colors.onMuted,
+            color = if (focused || hovered) colors.onBase else colors.onMuted,
             fontSize = Tokens.FontSm,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
@@ -81,22 +82,18 @@ fun IndexedGrid(
     }
 }
 
+/** The A–Z fast-scroll index bound to a [LazyGridState]. */
 @Composable
 private fun AlphabetIndexBar(gridState: LazyGridState, sortKeys: List<String>) {
-    val colors = LocalArgosyColors.current
-    val scope = rememberCoroutineScope()
-    // Only the letters actually present, ordered ("0" first, then A–Z), plus each letter's first index.
-    val letters = remember(sortKeys) { sortKeys.map { indexLetterOf(it) }.distinct().sorted() }
     val firstIndexByLetter = remember(sortKeys) {
         HashMap<String, Int>().apply { sortKeys.forEachIndexed { i, k -> putIfAbsent(indexLetterOf(k), i) } }
     }
-    if (letters.size <= 1) return
     // Highlight the letter whose section begins in the top visible row. A multi-column grid row can
     // straddle two letters (a letter's first item often sits mid-row after the previous letter), and
     // short (filtered) sections may not reach the viewport center — so neither firstVisibleItemIndex
     // nor the center item is reliable. Detecting the section-start in the top row is: scroll to B and
     // B's first game lands in the top row → B highlights, regardless of how many games B has.
-    val derived by remember(sortKeys) {
+    val current by remember(sortKeys) {
         derivedStateOf {
             val visible = gridState.layoutInfo.visibleItemsInfo
             if (visible.isEmpty()) return@derivedStateOf null
@@ -109,6 +106,61 @@ private fun AlphabetIndexBar(gridState: LazyGridState, sortKeys: List<String>) {
             sortKeys.getOrNull(starter.index)?.let { indexLetterOf(it) }
         }
     }
+    AlphabetIndexBar(
+        sortKeys = sortKeys,
+        currentLetter = { current },
+        isScrolling = { gridState.isScrollInProgress },
+        jumpTo = { gridState.animateScrollToItem(it) },
+    )
+}
+
+/**
+ * The A–Z fast-scroll index bound to a [LazyListState] (single-column list view). Here the "top row"
+ * is simply the first visible item, so the highlighted letter is that item's bucket. When [descending]
+ * (the list is sorted Z→A), the letter column is inverted to match, while jumps still index [sortKeys]
+ * directly (which is already in the list's order).
+ */
+@Composable
+fun AlphabetIndexBar(listState: LazyListState, sortKeys: List<String>, descending: Boolean = false) {
+    val current by remember(sortKeys) {
+        derivedStateOf {
+            val top = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@derivedStateOf null
+            sortKeys.getOrNull(top.index)?.let { indexLetterOf(it) }
+        }
+    }
+    AlphabetIndexBar(
+        sortKeys = sortKeys,
+        currentLetter = { current },
+        isScrolling = { listState.isScrollInProgress },
+        jumpTo = { listState.animateScrollToItem(it) },
+        reverseLetters = descending,
+    )
+}
+
+/**
+ * Shared A–Z bar UI + pin logic, decoupled from the scrollable's type. [currentLetter] and
+ * [isScrolling] must read snapshot state (so the pin release reacts to scrolling); [jumpTo] scrolls
+ * the list/grid to the given item index. [reverseLetters] shows the letter column Z→A (for a
+ * descending list); jump targets still come from [sortKeys] in its given order.
+ */
+@Composable
+private fun AlphabetIndexBar(
+    sortKeys: List<String>,
+    currentLetter: () -> String?,
+    isScrolling: () -> Boolean,
+    jumpTo: suspend (Int) -> Unit,
+    reverseLetters: Boolean = false,
+) {
+    val colors = LocalArgosyColors.current
+    val scope = rememberCoroutineScope()
+    // Only the letters actually present, ordered ("0" first, then A–Z), plus each letter's first index.
+    val letters = remember(sortKeys, reverseLetters) {
+        sortKeys.map { indexLetterOf(it) }.distinct().sorted().let { if (reverseLetters) it.reversed() else it }
+    }
+    val firstIndexByLetter = remember(sortKeys) {
+        HashMap<String, Int>().apply { sortKeys.forEachIndexed { i, k -> putIfAbsent(indexLetterOf(k), i) } }
+    }
+    if (letters.size <= 1) return
 
     // Tapping a letter pins it as the highlight. Near the end of the list the grid can't scroll a
     // sparse letter all the way to the top row (it clamps against the bottom), so the top-row
@@ -120,14 +172,14 @@ private fun AlphabetIndexBar(gridState: LazyGridState, sortKeys: List<String>) {
         if (pinned == null) return@LaunchedEffect
         // Wait for the tap-triggered scroll to settle (capped, in case it doesn't move).
         withTimeoutOrNull(1500) {
-            snapshotFlow { gridState.isScrollInProgress }.first { it }
-            snapshotFlow { gridState.isScrollInProgress }.first { !it }
+            snapshotFlow { isScrolling() }.first { it }
+            snapshotFlow { isScrolling() }.first { !it }
         }
-        val settled = derived
-        snapshotFlow { derived }.first { it != settled }
+        val settled = currentLetter()
+        snapshotFlow { currentLetter() }.first { it != settled }
         pinned = null
     }
-    val current = pinned ?: derived
+    val current = pinned ?: currentLetter()
 
     Column(
         Modifier.fillMaxHeight().width(30.dp).padding(end = 6.dp),
@@ -141,7 +193,7 @@ private fun AlphabetIndexBar(gridState: LazyGridState, sortKeys: List<String>) {
                     val idx = firstIndexByLetter[letter] ?: return@clickable
                     pinned = letter
                     clickId++
-                    scope.launch { gridState.animateScrollToItem(idx) }
+                    scope.launch { jumpTo(idx) }
                 },
                 contentAlignment = Alignment.Center,
             ) {

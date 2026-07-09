@@ -7,11 +7,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -26,6 +29,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.argosy.core.model.Collection
@@ -48,6 +54,7 @@ import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.theme.rememberLocalPainter
 import dev.argosy.desktop.ui.focusItem
 import dev.argosy.desktop.ui.isFocused
+import dev.argosy.desktop.ui.isHovered
 import dev.argosy.desktop.ui.rememberInteraction
 
 private enum class CollectionSort { ALPHA, RECENT }
@@ -80,7 +87,13 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(colors.base)) {
+    // A random blurred box-art backdrop drawn from the games across the displayed collections.
+    val backdropGames = remember(collections) {
+        collections.flatMap { it.gameIds }.distinct().mapNotNull { app.gameById(it) }
+    }
+    Box(Modifier.fillMaxSize().background(colors.base)) {
+        ArtBackdrop(rememberRandomBoxArt(backdropGames))
+        Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.padding(end = 24.dp)) {
                 Text("Collections", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
@@ -107,6 +120,7 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
                 CollectionTile(col, onOpen = { app.openCollection(col.id) }, onPin = { app.pinCollection(col, !col.isPinned) })
             }
         }
+        }
     }
 }
 
@@ -119,7 +133,10 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
     val detailGridState = rememberLazyGridState()
 
     Box(Modifier.fillMaxSize()) {
-        ArtBackdrop(rememberLocalPainter(col.coverPath))
+        // A random game's art from the collection, falling back to the collection's own cover.
+        val gameArt = rememberRandomBoxArt(games)
+        val fallback = rememberLocalPainter(col.coverPath)
+        ArtBackdrop(gameArt ?: fallback)
 
         Row(Modifier.fillMaxSize().padding(Tokens.RowPad), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             // Cover column
@@ -169,23 +186,45 @@ private fun CollectionTile(col: Collection, onOpen: () -> Unit, onPin: () -> Uni
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
+    val scale by animateFloatAsState(
+        targetValue = if (focused || hovered) Tokens.FocusScale else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+        label = "collectionScale",
+    )
+    val cover = rememberLocalPainter(col.coverPath)
     Box(
-        Modifier.padding(6.dp).fillMaxWidth().height(120.dp)
+        Modifier.padding(6.dp).scale(scale).fillMaxWidth().height(120.dp)
             .clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (focused) colors.surfaceStrong else colors.surface)
             .focusItem(interaction, onConfirm = onOpen, onContext = onPin)
             .padding(16.dp),
     ) {
-        Column {
-            Text(col.name, color = colors.onBase, fontWeight = FontWeight.SemiBold, fontSize = Tokens.FontLg)
-            Text("${col.gameIds.size} games", color = colors.onFaint, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 4.dp))
-            val typeLabel = when (col.type) {
-                CollectionType.VIRTUAL -> "Auto"
-                CollectionType.SMART -> "Smart"
-                CollectionType.FAVORITE -> "Favorites"
-                CollectionType.USER -> "Custom"
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            // Mosaic thumbnail tiled from up to four member covers (falls back to a blank tile).
+            Box(
+                Modifier.fillMaxHeight().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(colors.base),
+            ) {
+                if (cover != null) {
+                    androidx.compose.foundation.Image(
+                        cover,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
             }
-            Text(typeLabel, color = colors.accent, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 4.dp))
+            Column(Modifier.weight(1f)) {
+                Text(col.name, color = colors.onBase, fontWeight = FontWeight.SemiBold, fontSize = Tokens.FontLg, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text("${col.gameIds.size} games", color = colors.onFaint, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 4.dp))
+                val typeLabel = when (col.type) {
+                    CollectionType.VIRTUAL -> "Auto"
+                    CollectionType.SMART -> "Smart"
+                    CollectionType.FAVORITE -> "Favorites"
+                    CollectionType.USER -> "Custom"
+                }
+                Text(typeLabel, color = colors.accent, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 4.dp))
+            }
         }
         if (col.isPinned) {
             Icon(Icons.Filled.PushPin, contentDescription = "Pinned", tint = colors.primary, modifier = Modifier.align(Alignment.TopEnd))

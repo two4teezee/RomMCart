@@ -1304,6 +1304,12 @@ private fun ServerFileRow(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+/** A screenshot to display: a server [url] and/or a locally-saved file path, plus its library name. */
+private data class ShotItem(val url: String?, val savedPath: String?, val fileName: String) {
+    /** What the lightbox opens — the local copy if we have it, else the remote URL. */
+    val source: String get() = savedPath ?: url.orEmpty()
+}
+
 @Composable
 private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit) {
     val colors = LocalArgosyColors.current
@@ -1313,25 +1319,33 @@ private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit
     }
 
     var rom by remember(game.id) { mutableStateOf<dev.argosy.core.api.RomMRom?>(null) }
-    var error by remember(game.id) { mutableStateOf<String?>(null) }
     var loading by remember(game.id) { mutableStateOf(true) }
     var reloadKey by remember(game.id) { mutableStateOf(0) }
 
     LaunchedEffect(game.id, reloadKey) {
-        loading = true; error = null
-        app.loadServerRom(game)
-            .onSuccess { rom = it }
-            .onFailure { error = it.message ?: "Failed to load media" }
+        loading = true
+        app.loadServerRom(game).onSuccess { rom = it }
         loading = false
     }
 
-    // Screenshots are pulled on-request only when this tab is shown; nothing is fetched during sync.
-    val shots = remember(rom) {
-        val r = rom ?: return@remember emptyList<String>()
-        (r.pathScreenshots + r.urlScreenshots + r.mergedScreenshots).filter { it.isNotBlank() }.distinct()
+    val savedFiles = remember(game.id, reloadKey) { app.savedMediaFiles(game) }
+    // Online: the server's screenshot list (each shown from its saved copy when present, else streamed).
+    // Server unavailable (offline / fetch failed): whatever's been downloaded locally, so downloaded
+    // games still show their media without a connection.
+    val shots = remember(rom, savedFiles) {
+        val serverUrls = rom?.let { (it.pathScreenshots + it.urlScreenshots + it.mergedScreenshots).filter { s -> s.isNotBlank() }.distinct() }.orEmpty()
+        if (serverUrls.isNotEmpty()) {
+            serverUrls.map { url ->
+                val name = url.substringBefore('?').substringAfterLast('/').ifBlank { "screenshot.jpg" }
+                ShotItem(url = url, savedPath = app.savedMediaPath(game, name), fileName = name)
+            }
+        } else {
+            savedFiles.map { path -> ShotItem(url = null, savedPath = path, fileName = java.io.File(path).name) }
+        }
     }
-    val videoId = rom?.youtubeVideoId
-    val hasManual = game.manualUrl != null || rom?.hasManual == true
+    val videoId = rom?.youtubeVideoId ?: game.youtubeVideoId
+    val hasManual = game.manualUrl != null || rom?.hasManual == true || app.manualOnDisk(game)
+    val serverUnavailable = rom == null
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -1340,7 +1354,8 @@ private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                "Media is streamed from the server for viewing and isn't saved unless you download it.",
+                if (serverUnavailable && shots.isNotEmpty()) "Server unavailable — showing media downloaded to this device."
+                else "Media is streamed from the server for viewing and isn't saved unless you download it.",
                 color = colors.onFaint,
                 fontSize = Tokens.FontSm,
                 modifier = Modifier.weight(1f),
@@ -1352,10 +1367,16 @@ private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 when {
-                    loading && rom == null -> item { Text("Loading media…", color = colors.onFaint, fontSize = Tokens.FontSm) }
-                    error != null && rom == null -> item { Text("Couldn't load media. Tap Refresh to retry.\n$error", color = Tokens.Warning, fontSize = Tokens.FontSm) }
+                    loading && rom == null && shots.isEmpty() -> item { Text("Loading media…", color = colors.onFaint, fontSize = Tokens.FontSm) }
                     videoId == null && shots.isEmpty() && !hasManual ->
-                        item { Text("No media reported by the server for this game.", color = colors.onFaint, fontSize = Tokens.FontSm) }
+                        item {
+                            Text(
+                                if (serverUnavailable) "No media has been downloaded for this game, and the server is unavailable."
+                                else "No media reported by the server for this game.",
+                                color = colors.onFaint,
+                                fontSize = Tokens.FontSm,
+                            )
+                        }
                     else -> {
                         if (videoId != null) {
                             item { MediaSectionLabel("Video") }
@@ -1365,9 +1386,8 @@ private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit
                             item { MediaSectionLabel("Screenshots") }
                             item {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    shots.forEachIndexed { index, shot ->
-                                        val name = shot.substringBefore('?').substringAfterLast('/').ifBlank { "screenshot-$index.jpg" }
-                                        ScreenshotTile(app = app, game = game, url = shot, fileName = name, onOpen = { onOpenLightbox(shot) })
+                                    shots.forEach { shot ->
+                                        ScreenshotTile(app = app, game = game, shot = shot, onOpen = { onOpenLightbox(shot.source) })
                                     }
                                 }
                             }
@@ -1443,26 +1463,28 @@ private fun VideoCard(app: AppState, videoId: String) {
     }
 }
 
-/** A screenshot thumbnail: click to enlarge. A Download chip appears only until it's saved to the library. */
+/** A screenshot thumbnail: click to enlarge. Shows from the saved local copy when present (so it works
+ *  offline); otherwise streams from the server with a Download chip until it's saved to the library. */
 @Composable
-private fun ScreenshotTile(app: AppState, game: Game, url: String, fileName: String, onOpen: () -> Unit) {
+private fun ScreenshotTile(app: AppState, game: Game, shot: ShotItem, onOpen: () -> Unit) {
     val colors = LocalArgosyColors.current
-    val painter = rememberRemoteImage(url, app::fetchMediaTemp)
-    var saved by remember(url) { mutableStateOf(app.mediaSaved(game, fileName)) }
-    var busy by remember(url) { mutableStateOf(false) }
+    val painter = if (shot.savedPath != null) rememberLocalPainter(shot.savedPath) else rememberRemoteImage(shot.url, app::fetchMediaTemp)
+    var saved by remember(shot.source) { mutableStateOf(shot.savedPath != null || app.mediaSaved(game, shot.fileName)) }
+    var busy by remember(shot.source) { mutableStateOf(false) }
+    val downloadUrl = shot.url
     GlassPanel(Modifier.width(220.dp).aspectRatio(16f / 9f).clickable { onOpen() }) {
         if (painter != null) {
             Image(painter, contentDescription = "Screenshot", modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.RadiusCard)), contentScale = ContentScale.Crop)
         } else {
             Box(Modifier.fillMaxSize().background(colors.surfaceStrong))
         }
-        // Only offer Download while the screenshot isn't already saved to the library.
-        if (!saved) {
+        // Offer Download only when there's a server URL to fetch and it isn't already saved.
+        if (!saved && downloadUrl != null) {
             Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
                 FilterChip(if (busy) "Saving..." else "Download", false, outlined = true) {
                     if (!busy) {
                         busy = true
-                        app.scope.launch { saved = app.saveMediaAsset(game, url, fileName); busy = false }
+                        app.scope.launch { saved = app.saveMediaAsset(game, downloadUrl, shot.fileName); busy = false }
                     }
                 }
             }
@@ -1470,11 +1492,13 @@ private fun ScreenshotTile(app: AppState, game: Game, url: String, fileName: Str
     }
 }
 
-/** Full-screen overlay showing a media asset at full size; click anywhere to dismiss. */
+/** Full-screen overlay showing a media asset at full size; click anywhere to dismiss. [source] is a
+ *  local file path (shown offline) or a remote URL. */
 @Composable
-private fun MediaLightbox(app: AppState, url: String, onDismiss: () -> Unit) {
+private fun MediaLightbox(app: AppState, source: String, onDismiss: () -> Unit) {
     val colors = LocalArgosyColors.current
-    val painter = rememberRemoteImage(url, app::fetchMediaTemp)
+    val isLocal = remember(source) { source.isNotBlank() && java.io.File(source).exists() }
+    val painter = if (isLocal) rememberLocalPainter(source) else rememberRemoteImage(source, app::fetchMediaTemp)
     // Fully hide the section back/forward arrows while the full-screen preview is up.
     androidx.compose.runtime.DisposableEffect(Unit) {
         app.setOverlayOpen(true)

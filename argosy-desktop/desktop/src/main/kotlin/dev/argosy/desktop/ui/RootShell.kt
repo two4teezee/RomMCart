@@ -61,7 +61,7 @@ import dev.argosy.desktop.ui.screens.GameDetailScreen
 import dev.argosy.desktop.ui.screens.HomeScreen
 import dev.argosy.desktop.ui.screens.LibraryScreen
 import dev.argosy.desktop.ui.screens.SaveSyncScreen
-import dev.argosy.desktop.ui.screens.SearchScreen
+import dev.argosy.desktop.ui.screens.PlatformsScreen
 import dev.argosy.desktop.ui.screens.SettingsScreen
 
 @Composable
@@ -234,7 +234,7 @@ private fun ArrowButton(icon: ImageVector, desc: String, enabled: Boolean, onCli
 }
 
 private fun cycleSection(app: AppState, delta: Int) {
-    val sections = listOf(Screen.Home, Screen.Library, Screen.Collections, Screen.Downloads, Screen.Settings)
+    val sections = listOf(Screen.Home, Screen.Library, Screen.Collections, Screen.Platforms, Screen.Downloads, Screen.Settings)
     val current = app.screen.value
     val idx = sections.indexOfFirst { it::class == current::class }.takeIf { it >= 0 } ?: 0
     val next = ((idx + delta) % sections.size + sections.size) % sections.size
@@ -260,7 +260,7 @@ private fun ScreenContent(app: AppState, screen: Screen) {
         is Screen.Downloads -> DownloadsScreen(app)
         is Screen.SaveSync -> SaveSyncScreen(app)
         is Screen.Settings -> SettingsScreen(app)
-        is Screen.Search -> SearchScreen(app)
+        is Screen.Platforms -> PlatformsScreen(app)
         // key() so stepping game→game (Previous/Next) disposes the old subtree and builds fresh Skia
         // graphics layers, instead of recomposing in place — reusing the blurred backdrop + clip layers
         // across the swap corrupts rounded corners / box-art cropping.
