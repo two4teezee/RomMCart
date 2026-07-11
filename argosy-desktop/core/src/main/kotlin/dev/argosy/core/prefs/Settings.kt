@@ -51,6 +51,7 @@ data class AppSettings(
     // Sync filters (region/language priority as comma lists; blank = all)
     val syncRegionFilter: String = "",
     val syncLanguageFilter: String = "",
+    val deleteOrphansOnSync: Boolean = true,
     // When ON, finishing a game download also downloads all its media (cover, screenshots, logo, manual).
     val autoDownloadMediaOnDownload: Boolean = false,
     // When ON, a library sync downloads all media for every synced game (large storage footprint).
