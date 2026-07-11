@@ -21,6 +21,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +54,6 @@ import dev.argosy.desktop.input.LocalModality
 import dev.argosy.desktop.theme.LocalArgosyColors
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.argosy.desktop.ui.overlay.QuickMenu
-import dev.argosy.desktop.ui.overlay.QuickSettings
 import dev.argosy.desktop.ui.overlay.LaunchDialogs
 import dev.argosy.desktop.ui.screens.CollectionsScreen
 import dev.argosy.desktop.ui.screens.DownloadsScreen
@@ -73,8 +74,12 @@ fun RootShell(app: AppState) {
     val modality = LocalModality.current
     val focusActions = remember { FocusActions() }
 
+    // Drives every screen's backdrop from the hovered element; reset per screen so each shows its own default.
+    val backdropScope = rememberCoroutineScope()
+    val backdrop = remember { BackdropController(backdropScope) }
+    LaunchedEffect(screenKey(screen)) { backdrop.reset() }
+
     var quickMenuOpen by remember { mutableStateOf(false) }
-    var quickSettingsOpen by remember { mutableStateOf(false) }
 
     // Global gamepad/abstract-input handler: nav via focus traversal, actions via
     // the focused element's registered callbacks, plus overlays/back/sections.
@@ -91,12 +96,10 @@ fun RootShell(app: AppState) {
                     InputEvent.BACK -> {
                         when {
                             quickMenuOpen -> quickMenuOpen = false
-                            quickSettingsOpen -> quickSettingsOpen = false
                             else -> app.back()
                         }
                     }
                     InputEvent.QUICK_MENU -> quickMenuOpen = !quickMenuOpen
-                    InputEvent.QUICK_SETTINGS -> quickSettingsOpen = !quickSettingsOpen
                     InputEvent.PAGE_LEFT -> cycleSection(app, -1)
                     InputEvent.PAGE_RIGHT -> cycleSection(app, 1)
                     else -> return false
@@ -108,7 +111,7 @@ fun RootShell(app: AppState) {
         onDispose { dispatcher.removeHandler(handler) }
     }
 
-    CompositionLocalProvider(LocalFocusActions provides focusActions) {
+    CompositionLocalProvider(LocalFocusActions provides focusActions, LocalBackdrop provides backdrop) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -127,7 +130,6 @@ fun RootShell(app: AppState) {
                         Key.Enter, Key.NumPadEnter, Key.Spacebar -> InputEvent.CONFIRM
                         Key.Escape, Key.Backspace -> InputEvent.BACK
                         Key.F -> InputEvent.QUICK_MENU
-                        Key.G -> InputEvent.QUICK_SETTINGS
                         else -> null
                     }
                     if (mapped != null) dispatcher.dispatch(mapped) else false
@@ -195,7 +197,6 @@ fun RootShell(app: AppState) {
             }
 
             if (quickMenuOpen) QuickMenu(app) { quickMenuOpen = false }
-            if (quickSettingsOpen) QuickSettings(app) { quickSettingsOpen = false }
 
             LaunchDialogs(app)
         }

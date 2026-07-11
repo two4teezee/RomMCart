@@ -709,6 +709,10 @@ class AppState(
     /** Number of known local save + state records for a game, for the Save Data tab badge. */
     fun saveDataCount(game: Game): Int = saveSyncEngine.localRecordCount(game.id)
 
+    /** Game-id sets for the library's "Has saves" / "Has save states" filters. */
+    fun gamesWithSaves(): Set<Long> = saveSyncEngine.gameIdsWithSaves()
+    fun gamesWithSaveStates(): Set<Long> = saveSyncEngine.gameIdsWithSaveStates()
+
     /** Applies collection-membership changes for [game]: adds to [toAdd], removes from [toRemove]. */
     fun updateGameCollections(game: Game, toAdd: List<Collection>, toRemove: List<Collection>) {
         if (toAdd.isEmpty() && toRemove.isEmpty()) return

@@ -56,16 +56,18 @@ fun ArtBackdrop(
     painter: Painter?,
     modifier: Modifier = Modifier,
     blurRadius: Dp = 42.dp,
+    zoom: Float = 1f,
 ) {
     val colors = LocalArgosyColors.current
-    Box(modifier.fillMaxSize().background(colors.base)) {
+    // clip so a >1 zoom (e.g. a platform icon blown up as texture) doesn't bleed past the backdrop.
+    Box(modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).background(colors.base)) {
         Crossfade(targetState = painter, label = "backdrop") { p ->
             if (p != null) {
                 androidx.compose.foundation.Image(
                     painter = p,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().blur(blurRadius),
+                    modifier = Modifier.fillMaxSize().scale(zoom).blur(blurRadius),
                 )
             }
         }

@@ -137,6 +137,10 @@ class SaveSyncEngine(
     /** Count of known local save + state records for a game (for the Save Data tab badge). */
     fun localRecordCount(gameId: Long): Int = saveSyncDao.getByGame(gameId).size
 
+    /** Game ids that have at least one save file / save state (for the library filters). */
+    fun gameIdsWithSaves(): Set<Long> = saveSyncDao.gameIdsWith(SaveKind.SAVE)
+    fun gameIdsWithSaveStates(): Set<Long> = saveSyncDao.gameIdsWith(SaveKind.STATE)
+
     suspend fun snapshot(game: Game): SavesSnapshot = withContext(Dispatchers.IO) {
         val emulator = emulatorFor(game)
         // Local scanning must never take down the server-side view — a filesystem/config quirk on

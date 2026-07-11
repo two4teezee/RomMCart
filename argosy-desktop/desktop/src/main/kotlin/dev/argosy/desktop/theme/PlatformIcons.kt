@@ -51,6 +51,22 @@ fun rememberPlatformIconPainter(slug: String?): Painter? {
     return painter
 }
 
+/** The bundled application icon (`/icon/icon.svg`), rasterized once and cached across recompositions. */
+private var appIcon: BitmapPainter? = null
+
+@Composable
+fun rememberAppIconPainter(): Painter? {
+    var painter by remember { mutableStateOf<Painter?>(appIcon) }
+    LaunchedEffect(Unit) {
+        if (painter != null) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) {
+            readResource("/icon/icon.svg")?.let { runCatching { BitmapPainter(renderSvg(it)) }.getOrNull() }
+        }
+        if (loaded != null) { appIcon = loaded; painter = loaded }
+    }
+    return painter
+}
+
 private fun loadPlatformIcon(slug: String): BitmapPainter? {
     // Prefer the colored raster icons. The SVGs style their fills via CSS <style> classes, which Skia's
     // SVGDOM doesn't parse (everything renders black), so SVG is only a last-resort fallback.

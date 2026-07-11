@@ -60,6 +60,7 @@ fun IndexedGrid(
     columns: GridCells,
     modifier: Modifier = Modifier,
     showAlphabet: Boolean = true,
+    descending: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(bottom = 48.dp),
     content: LazyGridScope.() -> Unit,
 ) {
@@ -78,13 +79,13 @@ fun IndexedGrid(
                 modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
             )
         }
-        if (showAlphabet) AlphabetIndexBar(gridState, sortKeys)
+        if (showAlphabet) AlphabetIndexBar(gridState, sortKeys, descending)
     }
 }
 
-/** The A–Z fast-scroll index bound to a [LazyGridState]. */
+/** The A–Z fast-scroll index bound to a [LazyGridState]. [descending] inverts the letter column to Z→A. */
 @Composable
-private fun AlphabetIndexBar(gridState: LazyGridState, sortKeys: List<String>) {
+private fun AlphabetIndexBar(gridState: LazyGridState, sortKeys: List<String>, descending: Boolean = false) {
     val firstIndexByLetter = remember(sortKeys) {
         HashMap<String, Int>().apply { sortKeys.forEachIndexed { i, k -> putIfAbsent(indexLetterOf(k), i) } }
     }
@@ -111,6 +112,7 @@ private fun AlphabetIndexBar(gridState: LazyGridState, sortKeys: List<String>) {
         currentLetter = { current },
         isScrolling = { gridState.isScrollInProgress },
         jumpTo = { gridState.animateScrollToItem(it) },
+        reverseLetters = descending,
     )
 }
 

@@ -33,6 +33,7 @@ import dev.argosy.core.model.DownloadItem
 import dev.argosy.core.model.DownloadKind
 import dev.argosy.core.model.DownloadStatus
 import dev.argosy.desktop.app.AppState
+import dev.argosy.desktop.theme.ArtBackdrop
 import dev.argosy.desktop.theme.GlassPanel
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
@@ -59,6 +60,7 @@ private sealed interface DlRow {
 @Composable
 fun DownloadsScreen(app: AppState) {
     val colors = LocalArgosyColors.current
+    val library by app.library.collectAsState()
     val queue by app.downloadQueue.collectAsState()
     val activities by app.activityLog.entries.collectAsState()
     var filter by remember { mutableStateOf(DlFilter.ALL) }
@@ -70,7 +72,10 @@ fun DownloadsScreen(app: AppState) {
     val hasFailures = queue.any { it.status == DownloadStatus.FAILED } ||
         activities.any { it.status == ActivityStatus.FAILED && it.retry != null }
 
-    Column(Modifier.fillMaxSize().background(colors.base)) {
+    Box(Modifier.fillMaxSize().background(colors.base)) {
+        // Backdrop: a random platform icon blown up to 300% and blurred (same as the Platforms screen).
+        dev.argosy.desktop.ui.HoverBackdrop(rememberRandomPlatformIcon(library.browsablePlatforms), defaultZoom = 3f)
+        Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
             Text("Downloads and Syncs", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
         }
@@ -101,6 +106,7 @@ fun DownloadsScreen(app: AppState) {
                     }
                 }
             }
+        }
         }
     }
 }

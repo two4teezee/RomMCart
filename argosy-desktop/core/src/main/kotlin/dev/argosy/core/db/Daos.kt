@@ -926,6 +926,14 @@ class SaveSyncDao(private val db: Database) {
         }
     }
 
+    /** Distinct game ids that have at least one record of [kind] (for library "has saves/states" filters). */
+    fun gameIdsWith(kind: SaveKind): Set<Long> = db.read { c ->
+        c.prepareStatement("SELECT DISTINCT gameId FROM save_sync WHERE kind=?").use { ps ->
+            ps.setString(1, kind.name)
+            ps.executeQuery().use { rs -> buildSet { while (rs.next()) add(rs.getLong(1)) } }
+        }
+    }
+
     fun getConflicts(): List<SaveSyncRecord> = db.read { c ->
         c.prepareStatement("SELECT * FROM save_sync WHERE status='CONFLICT'").use { ps ->
             ps.executeQuery().use { rs -> buildList { while (rs.next()) add(map(rs)) } }

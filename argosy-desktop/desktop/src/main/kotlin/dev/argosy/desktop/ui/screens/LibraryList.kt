@@ -46,6 +46,8 @@ import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.theme.rememberLocalPainter
 import dev.argosy.desktop.theme.rememberPlatformIconPainter
 import dev.argosy.desktop.ui.AlphabetIndexBar
+import dev.argosy.desktop.ui.BackdropSource
+import dev.argosy.desktop.ui.hoverBackdrop
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -158,7 +160,9 @@ private fun LibraryListRow(app: AppState, game: Game, onOpen: (Game) -> Unit, on
     val platformIcon = rememberPlatformIconPainter(game.platformSlug)
     val platformName = remember(game.platformId) { app.platformById(game.platformId)?.displayName ?: game.platformSlug }
     Row(
-        Modifier.fillMaxWidth().clickable { onOpen(game) }.padding(horizontal = Tokens.RowPad, vertical = 8.dp),
+        Modifier.fillMaxWidth()
+            .hoverBackdrop((game.backgroundPath ?: game.coverPath)?.let { BackdropSource(coverPath = it) })
+            .clickable { onOpen(game) }.padding(horizontal = Tokens.RowPad, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

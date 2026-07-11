@@ -1,5 +1,6 @@
 package dev.argosy.desktop.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -44,7 +45,9 @@ import dev.argosy.core.model.DownloadItem
 import dev.argosy.core.model.DownloadStatus
 import dev.argosy.desktop.app.AppState
 import dev.argosy.desktop.app.Screen
+import androidx.compose.ui.layout.ContentScale
 import dev.argosy.desktop.theme.LocalArgosyColors
+import dev.argosy.desktop.theme.rememberAppIconPainter
 import dev.argosy.desktop.theme.Tokens
 
 private data class NavItem(val label: String, val icon: ImageVector, val screen: Screen)
@@ -71,7 +74,17 @@ fun NavRail(app: AppState) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("A", color = colors.primary, modifier = Modifier.padding(bottom = 12.dp))
+        val appIcon = rememberAppIconPainter()
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(bottom = 12.dp),
+        ) {
+            if (appIcon != null) {
+                Image(appIcon, contentDescription = "Argosy", modifier = Modifier.size(40.dp), contentScale = ContentScale.Fit)
+            }
+            Text("A", color = colors.primary)
+        }
         items.forEach { item ->
             NavButton(item.label, item.icon, activeTab == item.screen) { app.goTop(item.screen) }
         }

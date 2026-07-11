@@ -36,7 +36,9 @@ import dev.argosy.desktop.theme.BoxArtTile
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.theme.rememberLocalPainter
+import dev.argosy.desktop.ui.BackdropSource
 import dev.argosy.desktop.ui.focusItem
+import dev.argosy.desktop.ui.hoverBackdrop
 import dev.argosy.desktop.ui.isFocused
 import dev.argosy.desktop.ui.isHovered
 import dev.argosy.desktop.ui.rememberInteraction
@@ -68,9 +70,11 @@ fun GameCard(
         translationY = sy * (scale - 1f) * artSize.height / 2f
     }
 
+    val backdropSource = (game.backgroundPath ?: game.coverPath)?.let { BackdropSource(coverPath = it) }
     Column(
         modifier
             .width(150.dp)
+            .hoverBackdrop(backdropSource)
             .focusItem(interaction, onConfirm = onOpen, onContext = onContext)
             .padding(6.dp),
     ) {

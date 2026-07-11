@@ -39,7 +39,6 @@ data class AppSettings(
     val boxArtStyle: BoxArtStyle = BoxArtStyle.COVER,
     val backgroundBlur: Float = 1f,
     val backgroundOpacity: Float = 0.5f,
-    val crtMode: Boolean = false,
     val gridColumns: Int = 6,
     // Behavior
     val firstRunComplete: Boolean = false,
@@ -47,7 +46,6 @@ data class AppSettings(
     // Before launching a game, pull the latest save + state from the server.
     val autoSyncOnGameStart: Boolean = true,
     val saveWatcherEnabled: Boolean = true,
-    val uiSoundsEnabled: Boolean = true,
     val ambientAudioEnabled: Boolean = false,
     val ambientAudioPath: String? = null,
     // Sync filters (region/language priority as comma lists; blank = all)

@@ -38,7 +38,9 @@ import dev.argosy.desktop.theme.ArtBackdrop
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.theme.rememberLocalPainter
+import dev.argosy.desktop.ui.BackdropSource
 import dev.argosy.desktop.ui.focusItem
+import dev.argosy.desktop.ui.hoverBackdrop
 import dev.argosy.desktop.ui.isFocused
 import dev.argosy.desktop.ui.isHovered
 import dev.argosy.desktop.ui.rememberInteraction
@@ -53,7 +55,7 @@ fun HomeScreen(app: AppState) {
         val backdropPath = library.continuePlaying.firstOrNull()?.backgroundPath
             ?: library.continuePlaying.firstOrNull()?.coverPath
             ?: library.recentlyAdded.firstOrNull()?.coverPath
-        ArtBackdrop(rememberLocalPainter(backdropPath))
+        dev.argosy.desktop.ui.HoverBackdrop(rememberLocalPainter(backdropPath))
 
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -113,6 +115,7 @@ fun PlatformTile(platform: Platform, onClick: () -> Unit) {
     val shape = RoundedCornerShape(Tokens.RadiusCard)
     Column(
         Modifier.padding(6.dp).scale(scale).size(width = 160.dp, height = 200.dp)
+            .hoverBackdrop(BackdropSource(platformSlug = platform.slug, zoom = 3f))
             .clip(shape)
             // Slightly translucent glass card.
             .background((if (focused) colors.surfaceStrong else colors.surface).copy(alpha = 0.05f))

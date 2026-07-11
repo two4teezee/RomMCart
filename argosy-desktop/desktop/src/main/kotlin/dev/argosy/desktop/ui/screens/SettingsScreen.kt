@@ -270,8 +270,6 @@ private fun DisplaySection(app: AppState) {
                         FilterChip("3D Box", settings.boxArtStyle == BoxArtStyle.BOX_3D) { app.settings.update { it.copy(boxArtStyle = BoxArtStyle.BOX_3D) } }
                     }
                     HighlightColorRow(app, settings.highlightColor)
-                    ToggleRow("CRT mode", settings.crtMode) { app.settings.update { it.copy(crtMode = !it.crtMode) } }
-                    ToggleRow("UI sounds", settings.uiSoundsEnabled) { app.settings.update { it.copy(uiSoundsEnabled = !it.uiSoundsEnabled) } }
                 }
             }
         }

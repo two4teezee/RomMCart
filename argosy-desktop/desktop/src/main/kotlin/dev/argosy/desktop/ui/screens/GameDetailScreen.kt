@@ -143,7 +143,7 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        ArtBackdrop(rememberLocalPainter(game.backgroundPath ?: game.coverPath))
+        dev.argosy.desktop.ui.HoverBackdrop(rememberLocalPainter(game.backgroundPath ?: game.coverPath))
 
         Row(Modifier.fillMaxSize().padding(Tokens.RowPad), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             // Cover column

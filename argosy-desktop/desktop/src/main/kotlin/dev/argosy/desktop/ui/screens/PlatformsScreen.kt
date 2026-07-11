@@ -14,16 +14,25 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.argosy.core.model.Platform
 import dev.argosy.desktop.app.AppState
 import dev.argosy.desktop.app.Screen
+import dev.argosy.desktop.theme.ArtBackdrop
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
+import dev.argosy.desktop.theme.rememberPlatformIconPainter
 
 /** Full-screen grid of platform tiles — the same tiles the Home screen shows in its Platforms rail. */
 @Composable
@@ -33,7 +42,10 @@ fun PlatformsScreen(app: AppState) {
     val platforms = library.browsablePlatforms
     val gridState = rememberLazyGridState()
 
-    Column(Modifier.fillMaxSize().background(colors.base)) {
+    Box(Modifier.fillMaxSize().background(colors.base)) {
+        // Backdrop: a random platform icon blown up to 300% and blurred into an abstract texture.
+        dev.argosy.desktop.ui.HoverBackdrop(rememberRandomPlatformIcon(platforms), defaultZoom = 3f)
+        Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text("Platforms", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
@@ -56,5 +68,21 @@ fun PlatformsScreen(app: AppState) {
                 }
             }
         }
+        }
     }
+}
+
+/**
+ * Picks a random platform's icon for the blurred backdrop, keeping the same pick as long as that
+ * platform stays in the list (so it doesn't reshuffle on every recomposition), and persists it across
+ * navigation via [rememberSaveable].
+ */
+@Composable
+fun rememberRandomPlatformIcon(platforms: List<Platform>): Painter? {
+    var pickedId by rememberSaveable { mutableStateOf(-1L) }
+    val picked = remember(platforms, pickedId) {
+        platforms.firstOrNull { it.id == pickedId } ?: platforms.filter { it.slug.isNotBlank() }.randomOrNull()
+    }
+    LaunchedEffect(picked?.id) { picked?.let { pickedId = it.id } }
+    return rememberPlatformIconPainter(picked?.slug)
 }
