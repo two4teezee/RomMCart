@@ -55,7 +55,7 @@ fun HomeScreen(app: AppState) {
         val backdropPath = library.continuePlaying.firstOrNull()?.backgroundPath
             ?: library.continuePlaying.firstOrNull()?.coverPath
             ?: library.recentlyAdded.firstOrNull()?.coverPath
-        dev.argosy.desktop.ui.HoverBackdrop(rememberLocalPainter(backdropPath))
+        dev.argosy.desktop.ui.RegisterBackdrop(rememberLocalPainter(backdropPath))
 
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -169,9 +169,10 @@ private fun EmptyLibraryCta(app: AppState) {
         )
         val interaction = rememberInteraction()
         val focused = interaction.isFocused()
+        val hovered = interaction.isHovered()
         Row(
             Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
-                .background(if (focused) colors.primaryHover else colors.primary)
+                .background(if (focused || hovered) colors.primaryHover else colors.primary)
                 .focusItem(interaction, onConfirm = { app.syncLibrary() })
                 .padding(horizontal = 20.dp, vertical = 10.dp),
         ) {

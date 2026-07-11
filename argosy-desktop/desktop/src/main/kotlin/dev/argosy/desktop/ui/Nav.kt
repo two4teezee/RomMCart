@@ -69,7 +69,8 @@ fun NavRail(app: AppState) {
         Modifier
             .fillMaxHeight()
             .width(84.dp)
-            .background(colors.surface)
+            // Match the filter side panel's translucent glass fill (30% opacity).
+            .background(colors.panel.copy(alpha = 0.3f))
             .padding(vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -102,11 +103,13 @@ private fun NavButton(label: String, icon: ImageVector, selected: Boolean, onCli
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
     Column(
         Modifier
             .width(72.dp)
             .clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (selected || focused) colors.surfaceStrong else androidx.compose.ui.graphics.Color.Transparent)
+            .hoverHighlight(hovered && !selected && !focused)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

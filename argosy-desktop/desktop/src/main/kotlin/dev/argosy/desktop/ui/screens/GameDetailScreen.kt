@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,7 +81,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -101,7 +107,10 @@ import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.theme.rememberLocalPainter
 import dev.argosy.desktop.theme.rememberRemoteImage
 import dev.argosy.desktop.ui.focusItem
+import dev.argosy.desktop.ui.hoverButton
+import dev.argosy.desktop.ui.hoverHighlight
 import dev.argosy.desktop.ui.isFocused
+import dev.argosy.desktop.ui.isHovered
 import dev.argosy.desktop.ui.rememberInteraction
 
 private enum class DetailTab { OVERVIEW, FILES, MEDIA, ACHIEVEMENTS, SAVES, PERSONAL }
@@ -143,7 +152,7 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        dev.argosy.desktop.ui.HoverBackdrop(rememberLocalPainter(game.backgroundPath ?: game.coverPath))
+        dev.argosy.desktop.ui.RegisterBackdrop(rememberLocalPainter(game.backgroundPath ?: game.coverPath))
 
         Row(Modifier.fillMaxSize().padding(Tokens.RowPad), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             // Cover column
@@ -308,7 +317,7 @@ private fun BrowseButton(icon: ImageVector, label: String, enabled: Boolean, tra
     Row(
         modifier.height(40.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
             .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-            .then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+            .hoverButton(enabled = enabled, onClick = onClick)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -350,9 +359,9 @@ private fun ActionRow(app: AppState, game: Game, onAddToCollection: () -> Unit, 
         CircleAction(Icons.Filled.Share, "Share", enabled = false) {}
         CircleAction(
             if (game.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-            "Favorite", active = game.isFavorite,
+            "Favorite", active = game.isFavorite, tooltip = "Favorite",
         ) { app.toggleFavorite(game) }
-        CircleAction(Icons.Filled.BookmarkBorder, "Add to collection") { onAddToCollection() }
+        CircleAction(Icons.Filled.BookmarkBorder, "Add to collection", tooltip = "Manage Collections") { onAddToCollection() }
         StatusPicker(app, game)
         Spacer(Modifier.weight(1f))
         CompletionPicker(game.completion) { app.setUserCompletion(game, it) }
@@ -372,11 +381,22 @@ private fun PlayPill(
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val playHovered = interaction.isHovered()
+    // The caret gets its own hover state so each half of a split button highlights independently.
+    val caretInteraction = rememberInteraction()
+    val caretHovered = caretInteraction.isHovered()
     val multi = enabled && files.size > 1
     var open by remember { mutableStateOf(false) }
     var anchorHeight by remember { mutableStateOf(0) }
     val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
-    val bg = if (!enabled) colors.surface else if (focused) Tokens.OverlayEmphasis else colors.primary
+    val bg = when {
+        !enabled -> colors.surface
+        focused -> Tokens.OverlayEmphasis
+        else -> colors.primary
+    }
+    // On hover, a half shifts to the subtler primaryHover shade (the 5% white veil used elsewhere is
+    // invisible over primary). Applied per-half so hovering one side doesn't tint the whole pill.
+    val hoverTint = colors.primaryHover
     val fg = if (!enabled) colors.onFaint else if (focused) Tokens.OverlayEmphasisText else Color.White
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
         Row(
@@ -388,6 +408,7 @@ private fun PlayPill(
             // Left: Play the current file.
             Row(
                 Modifier.then(if (enabled) Modifier.focusItem(interaction, onConfirm = onPlay) else Modifier)
+                    .background(if (enabled && playHovered) hoverTint else Color.Transparent)
                     .padding(start = 24.dp, end = if (multi) 14.dp else 24.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -399,7 +420,10 @@ private fun PlayPill(
             if (multi) {
                 Box(Modifier.width(1.dp).height(22.dp).background(fg.copy(alpha = 0.5f)))
                 Box(
-                    Modifier.clickable { open = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    Modifier.background(if (caretHovered) hoverTint else Color.Transparent)
+                        .hoverable(caretInteraction)
+                        .clickable(interactionSource = caretInteraction, indication = null) { open = true }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Filled.ArrowDropDown, "Choose file to play", tint = fg, modifier = Modifier.size(22.dp))
@@ -446,26 +470,30 @@ private fun PlayPill(
 }
 
 @Composable
-private fun CircleAction(icon: ImageVector, desc: String, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
+private fun CircleAction(icon: ImageVector, desc: String, enabled: Boolean = true, active: Boolean = false, tooltip: String? = null, onClick: () -> Unit) {
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
-    Box(
-        Modifier.size(44.dp).clip(CircleShape)
-            .background(if (focused) colors.surfaceStrong else colors.surface)
-            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), CircleShape)
-            .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon, desc,
-            tint = when {
-                !enabled -> colors.onFaint
-                active -> colors.primary
-                else -> colors.onMuted
-            },
-            modifier = Modifier.size(20.dp),
-        )
+    val hovered = interaction.isHovered()
+    dev.argosy.desktop.ui.Tooltip(tooltip) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape)
+                .background(if (focused) colors.surfaceStrong else colors.surface)
+                .hoverHighlight(enabled && hovered && !focused)
+                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), CircleShape)
+                .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon, desc,
+                tint = when {
+                    !enabled -> colors.onFaint
+                    active -> colors.primary
+                    else -> colors.onMuted
+                },
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
@@ -493,6 +521,7 @@ private fun StatusPicker(app: AppState, game: Game) {
     val current = STATUS_OPTIONS.firstOrNull { it.value == game.status }
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
     // Icons for every active state (status enum in the accent colour; the toggles muted). A pill grows
     // to fit them; with nothing set it's a single neutral icon (circle-like).
     val activeIcons = buildList {
@@ -502,20 +531,23 @@ private fun StatusPicker(app: AppState, game: Game) {
         if (game.isHidden) add(Icons.Filled.VisibilityOff to false)
     }
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
-        Row(
-            Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
-                .background(if (focused) colors.surfaceStrong else colors.surface)
-                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-                .focusItem(interaction, onConfirm = { open = true })
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (activeIcons.isEmpty()) {
-                Icon(Icons.Filled.Adjust, "Status", tint = colors.onMuted, modifier = Modifier.size(20.dp))
-            } else {
-                activeIcons.forEach { (ic, primary) ->
-                    Icon(ic, null, tint = if (primary) colors.primary else colors.onMuted, modifier = Modifier.size(20.dp))
+        dev.argosy.desktop.ui.Tooltip("Status: ${activeIcons.size} Active") {
+            Row(
+                Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
+                    .background(if (focused) colors.surfaceStrong else colors.surface)
+                    .hoverHighlight(hovered && !focused)
+                    .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+                    .focusItem(interaction, onConfirm = { open = true })
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (activeIcons.isEmpty()) {
+                    Icon(Icons.Filled.Adjust, "Status", tint = colors.onMuted, modifier = Modifier.size(20.dp))
+                } else {
+                    activeIcons.forEach { (ic, primary) ->
+                        Icon(ic, null, tint = if (primary) colors.primary else colors.onMuted, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }
@@ -600,7 +632,7 @@ private fun DownloadControl(app: AppState, game: Game, onShowFiles: () -> Unit) 
     // Single-file games download straight from the button; multi-file games send the user to the
     // Files tab to pick which file(s) to download.
     val fileCount = remember(game.id) { app.gameFiles(game).size }
-    CircleAction(Icons.Filled.Download, "Download") {
+    CircleAction(Icons.Filled.Download, "Download", tooltip = "Download") {
         if (fileCount > 1) onShowFiles() else app.download(game)
     }
 }
@@ -610,14 +642,18 @@ private fun DownloadControl(app: AppState, game: Game, onShowFiles: () -> Unit) 
 @Composable
 private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
     val colors = LocalArgosyColors.current
+    val interaction = rememberInteraction()
+    val hovered = interaction.isHovered()
     var open by remember { mutableStateOf(false) }
     var anchorHeight by remember { mutableStateOf(0) }
     val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
         Row(
             Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+                .hoverHighlight(hovered)
                 .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-                .clickable { open = true }.padding(horizontal = 14.dp),
+                .hoverable(interaction)
+                .clickable(interactionSource = interaction, indication = null) { open = true }.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -684,14 +720,18 @@ private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
 @Composable
 private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: ImageVector, value: Int, tint: Color, onSet: (Int) -> Unit) {
     val colors = LocalArgosyColors.current
+    val interaction = rememberInteraction()
+    val hovered = interaction.isHovered()
     var open by remember { mutableStateOf(false) }
     var anchorHeight by remember { mutableStateOf(0) }
     val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
         Row(
             Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+                .hoverHighlight(hovered)
                 .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-                .clickable { open = true }.padding(horizontal = 14.dp),
+                .hoverable(interaction)
+                .clickable(interactionSource = interaction, indication = null) { open = true }.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -765,10 +805,14 @@ fun PrimaryAction(label: String, icon: ImageVector, color: Color? = null, onClic
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
+    // Filled button: hover shifts to the subtler primaryHover shade (matching the Play button), since
+    // the 5% white veil used on surface buttons is invisible over a filled colour.
+    val base = color ?: colors.primary
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(Tokens.RadiusPill))
-            .background(if (focused) Tokens.OverlayEmphasis else color ?: colors.primary)
+            .background(if (focused) Tokens.OverlayEmphasis else if (hovered) colors.primaryHover else base)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -785,10 +829,12 @@ fun androidx.compose.foundation.layout.RowScope.SecondaryAction(label: String, i
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
     Row(
         Modifier.weight(1f)
             .clip(RoundedCornerShape(Tokens.RadiusPill))
             .background(if (focused) colors.surfaceStrong else colors.surface)
+            .hoverHighlight(hovered && !focused)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
@@ -821,31 +867,76 @@ private fun DetailTabBar(app: AppState, game: Game, selected: DetailTab, mediaCo
         TabSpec("Save Data", DetailTab.SAVES, if (saveCount > 0) "$saveCount" else null),
         TabSpec("Metadata", null),
     )
-    Box(Modifier.fillMaxWidth()) {
+    // Each tab reports its left/width (relative to this Box) so the single underline can slide + resize
+    // to the selected tab, instead of the highlight vanishing and reappearing in place.
+    val tabBounds = remember { mutableStateMapOf<DetailTab, Pair<Dp, Dp>>() }
+    var barCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    Box(Modifier.fillMaxWidth().onGloballyPositioned { barCoords = it }) {
         // Full-width hairline sitting under all the tab titles.
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp).background(colors.onFaint.copy(alpha = 0.25f)))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
             specs.forEach { spec ->
-                TabItem(spec, selected = spec.tab != null && spec.tab == selected, enabled = spec.tab != null) {
-                    spec.tab?.let(onSelect)
-                }
+                TabItem(
+                    spec,
+                    selected = spec.tab != null && spec.tab == selected,
+                    enabled = spec.tab != null,
+                    barCoords = barCoords,
+                    onBounds = { left, width -> spec.tab?.let { tabBounds[it] = left to width } },
+                ) { spec.tab?.let(onSelect) }
             }
+        }
+        // The one animated underline, translating between tabs.
+        val target = tabBounds[selected]
+        if (target != null) {
+            val animLeft by animateDpAsState(target.first, label = "tabUnderlineX")
+            val animWidth by animateDpAsState(target.second, label = "tabUnderlineW")
+            Box(
+                Modifier.align(Alignment.BottomStart).offset(x = animLeft).width(animWidth).height(2.5.dp)
+                    .drawBehind {
+                        // Bleed 10px past each end of the title (draw-time, so it doesn't affect layout).
+                        val bleed = 10.dp.toPx()
+                        drawRoundRect(
+                            color = colors.primary,
+                            topLeft = androidx.compose.ui.geometry.Offset(-bleed, 0f),
+                            size = androidx.compose.ui.geometry.Size(size.width + bleed * 2f, size.height),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+                        )
+                    },
+            )
         }
     }
 }
 
 @Composable
-private fun TabItem(spec: TabSpec, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun TabItem(
+    spec: TabSpec,
+    selected: Boolean,
+    enabled: Boolean,
+    barCoords: androidx.compose.ui.layout.LayoutCoordinates?,
+    onBounds: (Dp, Dp) -> Unit,
+    onClick: () -> Unit,
+) {
     val colors = LocalArgosyColors.current
+    val density = LocalDensity.current
+    val interaction = rememberInteraction()
+    val hovered = enabled && interaction.isHovered()
+    // Hovering previews the active look (stark white title) without the underline, which only the
+    // actually-selected tab gets.
+    val active = selected || hovered
     val textColor = when {
-        selected -> Color.White
+        active -> Color.White
         enabled -> colors.onMuted
         else -> colors.onFaint
     }
     Column(
-        (if (enabled) Modifier.clickable { onClick() } else Modifier)
-            // Size to the title so the underline (fillMaxWidth) spans just this tab, not the whole row.
-            .width(androidx.compose.foundation.layout.IntrinsicSize.Max),
+        (if (enabled) Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = null) { onClick() } else Modifier)
+            // Size to the title so the reported width spans just this tab, not the whole row.
+            .width(androidx.compose.foundation.layout.IntrinsicSize.Max)
+            .onGloballyPositioned { coords ->
+                val bar = barCoords ?: return@onGloballyPositioned
+                val left = bar.localPositionOf(coords, androidx.compose.ui.geometry.Offset.Zero).x
+                onBounds(with(density) { left.toDp() }, with(density) { coords.size.width.toDp() })
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(
@@ -853,25 +944,17 @@ private fun TabItem(spec: TabSpec, selected: Boolean, enabled: Boolean, onClick:
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
         ) {
-            Text(spec.label, color = textColor, fontSize = Tokens.FontMd, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-            spec.badge?.let { CountBadge(it, selected) }
+            // Reserve the bold width with an invisible SemiBold copy, so toggling the visible weight on
+            // hover/selection never reflows the tabs (and thus never drifts the underline).
+            Box(contentAlignment = Alignment.Center) {
+                Text(spec.label, color = Color.Transparent, fontSize = Tokens.FontMd, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(spec.label, color = textColor, fontSize = Tokens.FontMd, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+            }
+            spec.badge?.let { CountBadge(it, active) }
         }
-        // Colored underline for the selected tab, drawn 10px past each end of the title (draw-time,
-        // so the bleed doesn't affect layout).
-        val underline = colors.primary
-        Box(
-            Modifier.fillMaxWidth().height(2.5.dp).drawBehind {
-                if (selected) {
-                    val bleed = 10.dp.toPx()
-                    drawRoundRect(
-                        color = underline,
-                        topLeft = androidx.compose.ui.geometry.Offset(-bleed, 0f),
-                        size = androidx.compose.ui.geometry.Size(size.width + bleed * 2f, size.height),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
-                    )
-                }
-            },
-        )
+        // The colored underline itself is drawn once by the parent (so it can animate between tabs);
+        // this spacer just reserves its 2.5dp of height so the hairline sits in the same place.
+        Spacer(Modifier.height(2.5.dp))
     }
 }
 

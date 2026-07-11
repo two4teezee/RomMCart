@@ -28,7 +28,9 @@ import dev.argosy.desktop.theme.GlassPanel
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.ui.focusItem
+import dev.argosy.desktop.ui.hoverHighlight
 import dev.argosy.desktop.ui.isFocused
+import dev.argosy.desktop.ui.isHovered
 import dev.argosy.desktop.ui.rememberInteraction
 import dev.argosy.desktop.ui.screens.FilterChip
 
@@ -59,9 +61,11 @@ private fun QuickItem(label: String, onClick: () -> Unit) {
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (focused) colors.surfaceStrong else Color.Transparent)
+            .hoverHighlight(hovered && !focused)
             .focusItem(interaction, onConfirm = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {

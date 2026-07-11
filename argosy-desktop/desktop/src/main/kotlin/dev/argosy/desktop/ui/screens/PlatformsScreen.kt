@@ -42,9 +42,9 @@ fun PlatformsScreen(app: AppState) {
     val platforms = library.browsablePlatforms
     val gridState = rememberLazyGridState()
 
-    Box(Modifier.fillMaxSize().background(colors.base)) {
-        // Backdrop: a random platform icon blown up to 300% and blurred into an abstract texture.
-        dev.argosy.desktop.ui.HoverBackdrop(rememberRandomPlatformIcon(platforms), defaultZoom = 3f)
+    Box(Modifier.fillMaxSize()) {
+        // Backdrop (a random platform icon at 300%) is drawn by the window-level BackdropLayer.
+        dev.argosy.desktop.ui.RegisterBackdrop(rememberRandomPlatformIcon(platforms), zoom = 3f)
         Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
             Column {

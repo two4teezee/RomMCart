@@ -3,6 +3,7 @@ package dev.argosy.desktop.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,7 +50,9 @@ import dev.argosy.desktop.theme.ArtBackdrop
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.ui.focusItem
+import dev.argosy.desktop.ui.hoverHighlight
 import dev.argosy.desktop.ui.isFocused
+import dev.argosy.desktop.ui.isHovered
 import dev.argosy.desktop.ui.rememberInteraction
 
 @Composable
@@ -66,7 +69,7 @@ fun LibraryScreen(app: AppState, platformId: Long?) {
         visibleGames = visibleGames,
         showPlatformFacet = platformId == null,
         hiddenGames = { app.hiddenGames(platformId) },
-        modifier = Modifier.fillMaxSize().background(colors.base),
+        modifier = Modifier.fillMaxSize(),
     )
 }
 
@@ -114,7 +117,9 @@ fun LibraryBrowser(
     val games = remember(baseGames, filters, savesIds, stateIds) { baseGames.applyLibraryFilters(filters, savesIds, stateIds) }
 
     Box(modifier.fillMaxSize()) {
-        if (showBackdrop) dev.argosy.desktop.ui.HoverBackdrop(rememberRandomBoxArt(games))
+        // Backdrop (a random cover) is drawn by the window-level BackdropLayer; register it here — but
+        // only when this browser owns the backdrop (the collection detail registers its own instead).
+        if (showBackdrop) dev.argosy.desktop.ui.RegisterBackdrop(rememberRandomBoxArt(games))
         // Header + body sit in a column beside the filter panel, so the panel spans the full window
         // height (top to bottom) rather than only the area below the header.
         Row(Modifier.fillMaxSize()) {
@@ -141,7 +146,7 @@ fun LibraryBrowser(
             }
             ViewModeToggle(listView) { listView = it }
             // Quick access to the Downloaded SHOW toggle; clicking flips between all and only.
-            IconPillButton(Icons.Filled.Download, "Downloaded", active = filters.downloaded == TriToggle.ONLY) {
+            IconPillButton(Icons.Filled.Download, "Downloaded", active = filters.downloaded == TriToggle.ONLY, tooltip = "View Downloaded Only") {
                 filters = filters.copy(downloaded = if (filters.downloaded == TriToggle.ONLY) TriToggle.ALL else TriToggle.ONLY)
             }
             IconPillButton(
@@ -149,6 +154,7 @@ fun LibraryBrowser(
                 "Filters",
                 active = showFilters || filters.activeFacetCount > 0,
                 badge = filters.activeFacetCount,
+                tooltip = "Filter: ${filters.activeFacetCount} Active",
             ) { showFilters = !showFilters }
         }
 
@@ -232,8 +238,8 @@ fun AlphaSortToggle(active: Boolean, ascending: Boolean, enabled: Boolean = true
         Modifier.padding(end = 8.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
             .border(1.dp, colors.onMuted.copy(alpha = if (enabled) 0.4f else 0.15f), RoundedCornerShape(Tokens.RadiusPill)),
     ) {
-        ViewModeButton(Icons.Filled.ArrowUpward, "Sort A to Z", active = active && ascending, enabled = enabled) { onSelect(true) }
-        ViewModeButton(Icons.Filled.ArrowDownward, "Sort Z to A", active = active && !ascending, enabled = enabled) { onSelect(false) }
+        ViewModeButton(Icons.Filled.ArrowUpward, "Sort A to Z", active = active && ascending, enabled = enabled, tooltip = "Sort Ascending") { onSelect(true) }
+        ViewModeButton(Icons.Filled.ArrowDownward, "Sort Z to A", active = active && !ascending, enabled = enabled, tooltip = "Sort Descending") { onSelect(false) }
     }
 }
 
@@ -245,8 +251,8 @@ fun ViewModeToggle(listView: Boolean, onChange: (Boolean) -> Unit) {
         Modifier.padding(end = 8.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
             .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill)),
     ) {
-        ViewModeButton(Icons.Filled.GridView, "Grid view", active = !listView) { onChange(false) }
-        ViewModeButton(Icons.AutoMirrored.Filled.ViewList, "List view", active = listView) { onChange(true) }
+        ViewModeButton(Icons.Filled.GridView, "Grid view", active = !listView, tooltip = "Grid View") { onChange(false) }
+        ViewModeButton(Icons.AutoMirrored.Filled.ViewList, "List view", active = listView, tooltip = "Table View") { onChange(true) }
     }
 }
 
@@ -257,18 +263,25 @@ fun IconPillButton(
     desc: String,
     active: Boolean,
     badge: Int = 0,
+    tooltip: String? = null,
     onClick: () -> Unit,
 ) {
     val colors = LocalArgosyColors.current
+    val interaction = rememberInteraction()
+    val hovered = interaction.isHovered()
     Box(Modifier.padding(end = 8.dp)) {
-        Box(
-            Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
-                .background(if (active) colors.primary else colors.surface)
-                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        ) {
-            Icon(icon, contentDescription = desc, tint = if (active) Color.White else colors.onMuted, modifier = Modifier.size(20.dp))
+        dev.argosy.desktop.ui.Tooltip(tooltip) {
+            Box(
+                Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
+                    .background(if (active) colors.primary else colors.surface)
+                    .hoverHighlight(hovered && !active)
+                    .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+                    .hoverable(interaction)
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Icon(icon, contentDescription = desc, tint = if (active) Color.White else colors.onMuted, modifier = Modifier.size(20.dp))
+            }
         }
         if (badge > 0) {
             // Contrasts on both the active (primary) and inactive (surface) button backgrounds.
@@ -284,19 +297,25 @@ fun IconPillButton(
 }
 
 @Composable
-private fun ViewModeButton(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, active: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun ViewModeButton(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, active: Boolean, enabled: Boolean = true, tooltip: String? = null, onClick: () -> Unit) {
     val colors = LocalArgosyColors.current
-    Box(
-        Modifier.background(if (active && enabled) colors.primary else androidx.compose.ui.graphics.Color.Transparent)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        Icon(
-            icon,
-            contentDescription = desc,
-            tint = if (!enabled) colors.onFaint else if (active) androidx.compose.ui.graphics.Color.White else colors.onMuted,
-            modifier = Modifier.width(20.dp),
-        )
+    val interaction = rememberInteraction()
+    val hovered = enabled && interaction.isHovered()
+    dev.argosy.desktop.ui.Tooltip(tooltip) {
+        Box(
+            Modifier.background(if (active && enabled) colors.primary else androidx.compose.ui.graphics.Color.Transparent)
+                .hoverHighlight(hovered && !(active && enabled))
+                .hoverable(interaction, enabled = enabled)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Icon(
+                icon,
+                contentDescription = desc,
+                tint = if (!enabled) colors.onFaint else if (active) androidx.compose.ui.graphics.Color.White else colors.onMuted,
+                modifier = Modifier.width(20.dp),
+            )
+        }
     }
 }
 
@@ -305,10 +324,12 @@ fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, outlined
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = enabled && interaction.isFocused()
+    val hovered = enabled && interaction.isHovered()
     Box(
         Modifier.padding(end = 8.dp)
             .clip(RoundedCornerShape(Tokens.RadiusPill))
             .background(if (active && enabled) colors.primary else if (focused) colors.surfaceStrong else colors.surface)
+            .hoverHighlight(hovered && !(active && enabled) && !focused)
             .then(if (outlined) Modifier.border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill)) else Modifier)
             .focusItem(interaction, onConfirm = { if (enabled) onClick() })
             .padding(horizontal = 16.dp, vertical = 8.dp),

@@ -3,6 +3,7 @@ package dev.argosy.desktop.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,6 +78,9 @@ import dev.argosy.desktop.input.LocalFocusActions
 import dev.argosy.desktop.theme.GlassPanel
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
+import dev.argosy.desktop.ui.hoverButton
+import dev.argosy.desktop.ui.isHovered
+import dev.argosy.desktop.ui.rememberInteraction
 
 /** How the library grid is ordered. */
 enum class LibrarySort(val label: String) { ALPHA("A-Z"), RECENT("Recent") }
@@ -312,7 +316,7 @@ fun LibrarySearchField(
                 Icons.Filled.Close,
                 contentDescription = "Clear search",
                 tint = colors.onMuted,
-                modifier = Modifier.padding(start = 6.dp).size(18.dp).clip(CircleShape).clickable { onValueChange("") },
+                modifier = Modifier.padding(start = 6.dp).size(18.dp).clip(CircleShape).hoverButton { onValueChange("") },
             )
         }
     }
@@ -331,7 +335,7 @@ fun LibraryFilterPanel(
     onClose: () -> Unit,
 ) {
     val colors = LocalArgosyColors.current
-    GlassPanel(Modifier.fillMaxHeight().width(360.dp), cornerRadius = 0.dp) {
+    GlassPanel(Modifier.fillMaxHeight().width(360.dp), cornerRadius = 0.dp, containerColor = colors.panel.copy(alpha = 0.3f)) {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
@@ -406,7 +410,7 @@ fun LibraryFilterPanel(
             ) {
                 Row(
                     Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
-                        .clickable(enabled = filters != filters.cleared()) { onChange(filters.cleared()) }
+                        .hoverButton(enabled = filters != filters.cleared()) { onChange(filters.cleared()) }
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -416,9 +420,15 @@ fun LibraryFilterPanel(
                     Text("Reset filters", color = if (resetActive) colors.onMuted else colors.onFaint, fontSize = Tokens.FontSm)
                 }
                 Spacer(Modifier.weight(1f))
+                // Filled primary button: hover shifts to primaryHover (the veil is invisible over primary).
+                val closeInteraction = rememberInteraction()
+                val closeHovered = closeInteraction.isHovered()
                 Box(
-                    Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.primary)
-                        .clickable(onClick = onClose).padding(horizontal = 22.dp, vertical = 10.dp),
+                    Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
+                        .background(if (closeHovered) colors.primaryHover else colors.primary)
+                        .hoverable(closeInteraction)
+                        .clickable(interactionSource = closeInteraction, indication = null, onClick = onClose)
+                        .padding(horizontal = 22.dp, vertical = 10.dp),
                 ) {
                     Text("Close", color = Color.White, fontSize = Tokens.FontSm, fontWeight = FontWeight.SemiBold)
                 }
@@ -494,7 +504,7 @@ private fun <T> FacetDropdown(
                 Row(
                     Modifier.fillMaxWidth().clip(shape).background(colors.base)
                         .border(1.dp, colors.onFaint.copy(alpha = 0.3f), shape)
-                        .clickable { expanded = true }.padding(horizontal = 12.dp, vertical = 11.dp),
+                        .hoverButton { expanded = true }.padding(horizontal = 12.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -550,7 +560,7 @@ private fun Segment(icon: ImageVector, selected: Boolean, description: String, o
     Box(
         Modifier.size(32.dp).clip(CircleShape)
             .background(if (selected) colors.onBase else Color.Transparent)
-            .clickable(onClick = onClick),
+            .hoverButton(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

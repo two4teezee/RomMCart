@@ -72,9 +72,9 @@ fun DownloadsScreen(app: AppState) {
     val hasFailures = queue.any { it.status == DownloadStatus.FAILED } ||
         activities.any { it.status == ActivityStatus.FAILED && it.retry != null }
 
-    Box(Modifier.fillMaxSize().background(colors.base)) {
-        // Backdrop: a random platform icon blown up to 300% and blurred (same as the Platforms screen).
-        dev.argosy.desktop.ui.HoverBackdrop(rememberRandomPlatformIcon(library.browsablePlatforms), defaultZoom = 3f)
+    Box(Modifier.fillMaxSize()) {
+        // Backdrop (a random platform icon at 300%) is drawn by the window-level BackdropLayer.
+        dev.argosy.desktop.ui.RegisterBackdrop(rememberRandomPlatformIcon(library.browsablePlatforms), zoom = 3f)
         Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
             Text("Downloads and Syncs", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)

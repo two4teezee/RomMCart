@@ -96,8 +96,8 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
     val backdropGames = remember(filtered) {
         filtered.flatMap { it.gameIds }.distinct().mapNotNull { app.gameById(it) }
     }
-    Box(Modifier.fillMaxSize().background(colors.base)) {
-        dev.argosy.desktop.ui.HoverBackdrop(rememberRandomBoxArt(backdropGames))
+    Box(Modifier.fillMaxSize()) {
+        dev.argosy.desktop.ui.RegisterBackdrop(rememberRandomBoxArt(backdropGames))
         Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.padding(end = 24.dp)) {
@@ -164,7 +164,7 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
         // A random game's art from the collection, falling back to the collection's own cover.
         val gameArt = rememberRandomBoxArt(visibleGames)
         val fallback = rememberLocalPainter(col.coverPath)
-        dev.argosy.desktop.ui.HoverBackdrop(gameArt ?: fallback)
+        dev.argosy.desktop.ui.RegisterBackdrop(gameArt ?: fallback)
 
         Row(Modifier.fillMaxSize()) {
             // Cover + actions column.

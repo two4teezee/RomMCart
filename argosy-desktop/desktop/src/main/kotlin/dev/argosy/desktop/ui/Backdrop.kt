@@ -7,7 +7,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -39,6 +41,18 @@ data class BackdropSource(
 class BackdropController(private val scope: CoroutineScope) {
     private val _active = MutableStateFlow<BackdropSource?>(null)
     val active: StateFlow<BackdropSource?> = _active.asStateFlow()
+
+    // The current screen's default art (shown when nothing is hovered). Screens register it via
+    // [RegisterBackdrop]; the single full-window [BackdropLayer] in RootShell renders it.
+    var defaultPainter by mutableStateOf<Painter?>(null)
+        private set
+    var defaultZoom by mutableStateOf(1f)
+        private set
+
+    fun setDefault(painter: Painter?, zoom: Float) {
+        defaultPainter = painter
+        defaultZoom = zoom
+    }
 
     private var pending: BackdropSource? = null
     private var commitJob: Job? = null
@@ -78,11 +92,12 @@ val LocalBackdrop = staticCompositionLocalOf<BackdropController> {
 }
 
 /**
- * The screen backdrop: shows the hovered element's art (crossfading via [ArtBackdrop]) when one is
- * active, otherwise the screen's own [default] (e.g. a random cover or platform icon).
+ * The single, full-window backdrop layer (rendered once by RootShell, behind the nav rail so the art
+ * originates at the window's top-left). Shows the hovered element's art when one is active, otherwise
+ * the current screen's registered default (see [RegisterBackdrop]).
  */
 @Composable
-fun HoverBackdrop(default: Painter?, defaultZoom: Float = 1f) {
+fun BackdropLayer() {
     val controller = LocalBackdrop.current
     val src by controller.active.collectAsState()
     // Both resolvers no-op on null input, so calling them unconditionally is safe.
@@ -94,9 +109,20 @@ fun HoverBackdrop(default: Painter?, defaultZoom: Float = 1f) {
         else -> null
     }
     ArtBackdrop(
-        painter = hoverPainter ?: default,
-        zoom = if (hoverPainter != null) (src?.zoom ?: 1f) else defaultZoom,
+        painter = hoverPainter ?: controller.defaultPainter,
+        zoom = if (hoverPainter != null) (src?.zoom ?: 1f) else controller.defaultZoom,
     )
+}
+
+/**
+ * Screens call this to declare their default backdrop art (and zoom). It's a side-effect only — the
+ * actual drawing happens in the window-level [BackdropLayer] — so the background spans the whole
+ * window rather than only the content area to the right of the nav rail.
+ */
+@Composable
+fun RegisterBackdrop(painter: Painter?, zoom: Float = 1f) {
+    val controller = LocalBackdrop.current
+    LaunchedEffect(painter, zoom) { controller.setDefault(painter, zoom) }
 }
 
 /** Makes an element feed the screen backdrop while hovered. No-op when [source] is null (e.g. no art). */

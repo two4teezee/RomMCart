@@ -1,5 +1,6 @@
 package dev.argosy.desktop.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
@@ -13,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.focus.onFocusChanged
 import dev.argosy.desktop.input.LocalFocusActions
+import dev.argosy.desktop.theme.LocalArgosyColors
 
 /**
  * Makes an element focusable + clickable and registers its confirm/context
@@ -48,4 +50,27 @@ fun MutableInteractionSource.isFocused(): Boolean {
 fun MutableInteractionSource.isHovered(): Boolean {
     val hovered by collectIsHoveredAsState()
     return hovered
+}
+
+/**
+ * A very subtle translucent veil for button hover feedback. Layer it right after the element's base
+ * background (and after its `clip`, so it respects rounded corners); it draws nothing when not hovered.
+ */
+fun Modifier.hoverHighlight(hovered: Boolean): Modifier = composed {
+    if (hovered) background(LocalArgosyColors.current.onBase.copy(alpha = 0.05f)) else this
+}
+
+/**
+ * One-stop clickable for plain buttons: the same subtle hover veil as [hoverHighlight] plus a
+ * click handler with the default Material indication suppressed, so every button hovers identically.
+ * Use in place of `.clickable { … }` (after the element's `clip`/`background`). For buttons that also
+ * need focus chrome, keep [focusItem] + [hoverHighlight] instead.
+ */
+fun Modifier.hoverButton(enabled: Boolean = true, onClick: () -> Unit): Modifier = composed {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    this
+        .then(if (enabled && hovered) Modifier.background(LocalArgosyColors.current.onBase.copy(alpha = 0.05f)) else Modifier)
+        .hoverable(interaction, enabled = enabled)
+        .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
 }

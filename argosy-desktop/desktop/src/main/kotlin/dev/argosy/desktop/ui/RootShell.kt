@@ -138,6 +138,9 @@ fun RootShell(app: AppState) {
             if (screen is Screen.FirstRun) {
                 FirstRunScreen(app)
             } else {
+                // One full-window backdrop behind everything (incl. the translucent nav rail), so the
+                // art originates at the window's top-left and fills it. Screens register their art.
+                BackdropLayer()
                 Row(Modifier.fillMaxSize()) {
                     NavRail(app)
                     Box(Modifier.weight(1f).fillMaxSize()) {

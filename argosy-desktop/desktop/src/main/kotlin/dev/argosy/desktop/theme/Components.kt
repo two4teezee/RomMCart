@@ -35,13 +35,14 @@ import androidx.compose.ui.draw.paint
 fun GlassPanel(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = Tokens.RadiusCard,
+    containerColor: Color? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LocalArgosyColors.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
-            .background(colors.panel)
+            .background(containerColor ?: colors.panel)
             .border(1.dp, colors.panelBorder, RoundedCornerShape(cornerRadius)),
         content = content,
     )
