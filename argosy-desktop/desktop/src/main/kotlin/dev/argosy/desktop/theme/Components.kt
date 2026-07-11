@@ -35,13 +35,14 @@ import androidx.compose.ui.draw.paint
 fun GlassPanel(
     modifier: Modifier = Modifier,
     cornerRadius: Dp = Tokens.RadiusCard,
+    containerColor: Color? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LocalArgosyColors.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
-            .background(colors.panel)
+            .background(containerColor ?: colors.panel)
             .border(1.dp, colors.panelBorder, RoundedCornerShape(cornerRadius)),
         content = content,
     )
@@ -56,16 +57,18 @@ fun ArtBackdrop(
     painter: Painter?,
     modifier: Modifier = Modifier,
     blurRadius: Dp = 42.dp,
+    zoom: Float = 1f,
 ) {
     val colors = LocalArgosyColors.current
-    Box(modifier.fillMaxSize().background(colors.base)) {
+    // clip so a >1 zoom (e.g. a platform icon blown up as texture) doesn't bleed past the backdrop.
+    Box(modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).background(colors.base)) {
         Crossfade(targetState = painter, label = "backdrop") { p ->
             if (p != null) {
                 androidx.compose.foundation.Image(
                     painter = p,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().blur(blurRadius),
+                    modifier = Modifier.fillMaxSize().scale(zoom).blur(blurRadius),
                 )
             }
         }
@@ -89,13 +92,19 @@ fun BoxArtTile(
     title: String,
     focused: Boolean,
     modifier: Modifier = Modifier,
+    hovered: Boolean = false,
+    scaleOverride: Float? = null,
 ) {
     val colors = LocalArgosyColors.current
-    val scale by animateFloatAsState(
-        targetValue = if (focused) Tokens.FocusScale else 1f,
+    // Mouse hover zooms the art like focus does (the highlight), but only focus draws the border.
+    // Callers can supply [scaleOverride] to drive the zoom themselves (e.g. to keep overlaid badges
+    // in step with the art) — otherwise it's animated locally.
+    val animated by animateFloatAsState(
+        targetValue = if (focused || hovered) Tokens.FocusScale else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
         label = "focusScale",
     )
+    val scale = scaleOverride ?: animated
     val borderColor by animateColorAsState(
         targetValue = if (focused) colors.primary else Color.Transparent,
         label = "focusBorder",

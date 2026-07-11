@@ -1,5 +1,6 @@
 package dev.argosy.desktop.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,10 +17,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VideogameAsset
@@ -42,7 +45,9 @@ import dev.argosy.core.model.DownloadItem
 import dev.argosy.core.model.DownloadStatus
 import dev.argosy.desktop.app.AppState
 import dev.argosy.desktop.app.Screen
+import androidx.compose.ui.layout.ContentScale
 import dev.argosy.desktop.theme.LocalArgosyColors
+import dev.argosy.desktop.theme.rememberAppIconPainter
 import dev.argosy.desktop.theme.Tokens
 
 private data class NavItem(val label: String, val icon: ImageVector, val screen: Screen)
@@ -57,28 +62,38 @@ fun NavRail(app: AppState) {
         NavItem("Home", Icons.Filled.Home, Screen.Home),
         NavItem("Library", Icons.Filled.VideogameAsset, Screen.Library),
         NavItem("Collections", Icons.Outlined.Bookmarks, Screen.Collections),
-        NavItem("Search", Icons.Filled.Search, Screen.Search),
-        NavItem("Downloads", Icons.Filled.Download, Screen.Downloads),
+        NavItem("Platforms", Icons.Filled.GridView, Screen.Platforms),
+        NavItem("Downloads and Syncs", Icons.Filled.Download, Screen.Downloads),
     )
     Column(
         Modifier
             .fillMaxHeight()
             .width(84.dp)
-            .background(colors.surface)
+            // Match the filter side panel's translucent glass fill (30% opacity).
+            .background(colors.panel.copy(alpha = 0.3f))
             .padding(vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text("A", color = colors.primary, modifier = Modifier.padding(bottom = 12.dp))
+        val appIcon = rememberAppIconPainter()
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(bottom = 12.dp),
+        ) {
+            if (appIcon != null) {
+                Image(appIcon, contentDescription = "Argosy", modifier = Modifier.size(40.dp), contentScale = ContentScale.Fit)
+            }
+            Text("A", color = colors.primary)
+        }
         items.forEach { item ->
             NavButton(item.label, item.icon, activeTab == item.screen) { app.goTop(item.screen) }
         }
         Spacer(Modifier.weight(1f))
-        // Action buttons (not destinations): they kick off work and report progress in the floating dock.
-        val savesProgress by app.saveSyncProgress.collectAsState()
-        NavButton(if (savesProgress.running) "Syncing…" else "Save Sync", Icons.Filled.Sync, selected = false) { app.syncAllSaves() }
+        // Action button (not a destination): reconciles downloaded games' metadata, saves + states,
+        // and (optionally) media. Progress shows in the floating dock.
         val syncingDownloaded by app.syncingDownloaded.collectAsState()
-        NavButton(if (syncingDownloaded) "Syncing…" else "Sync Downloaded Games", Icons.Filled.CloudSync, selected = false) { app.syncDownloaded() }
+        NavButton(if (syncingDownloaded) "Syncing…" else "Sync Downloaded Games", Icons.Filled.Sync, selected = false) { app.syncDownloaded() }
         NavButton("Settings", Icons.Filled.Settings, activeTab == Screen.Settings) { app.goTop(Screen.Settings) }
     }
 }
@@ -88,11 +103,13 @@ private fun NavButton(label: String, icon: ImageVector, selected: Boolean, onCli
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
     Column(
         Modifier
             .width(72.dp)
             .clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (selected || focused) colors.surfaceStrong else androidx.compose.ui.graphics.Color.Transparent)
+            .hoverHighlight(hovered && !selected && !focused)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -151,8 +168,8 @@ fun ProgressDock(
         }
         if (saveSync.running) {
             ProgressRow(
-                icon = Icons.Filled.Sync,
-                title = "Syncing saves — ${saveSync.message}",
+                icon = if (saveSync.launching) Icons.Filled.PlayArrow else Icons.Filled.Sync,
+                title = saveSync.message.ifBlank { "Syncing saves…" },
                 detail = if (saveSync.total > 0) "${saveSync.done}/${saveSync.total}" else null,
                 fraction = saveSync.fraction,
             )
@@ -176,12 +193,31 @@ fun ProgressDock(
     }
 }
 
+/** Post-play sync flash: green check on success, error icon on failure. See [FlashCard]. */
+@Composable
+fun SaveSyncFlash(state: dev.argosy.desktop.app.SaveSyncFlashState?, modifier: Modifier = Modifier) {
+    // Remember the last error flag so the icon/colour stay stable through the fade-out after [state] clears.
+    var lastError by remember { mutableStateOf(false) }
+    if (state != null) lastError = state.error
+    FlashCard(
+        message = state?.message,
+        icon = if (lastError) Icons.Filled.ErrorOutline else Icons.Filled.CheckCircle,
+        tint = if (lastError) Tokens.Danger else Tokens.Success,
+        modifier = modifier,
+    )
+}
+
+/** Standardized transient feedback card — the single style for all app notifications/toasts. */
+@Composable
+fun ToastFlash(message: String?, modifier: Modifier = Modifier) =
+    FlashCard(message, Icons.Filled.Info, LocalArgosyColors.current.onMuted, modifier)
+
 /**
- * Transient "saves synced" card shown after the automatic post-play sync. Stays for a few seconds
- * (while [message] is non-null) then fades out. Renders nothing when idle.
+ * Bottom-right notification card shown while [message] is non-null, then faded out. Renders nothing
+ * when idle. The one standardized surface for transient user feedback across the app.
  */
 @Composable
-fun SaveSyncFlash(message: String?, modifier: Modifier = Modifier) {
+private fun FlashCard(message: String?, icon: ImageVector, tint: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
     val colors = LocalArgosyColors.current
     // Keep the last message around so it stays rendered during the fade-out after [message] clears.
     var last by remember { mutableStateOf("") }
@@ -201,7 +237,7 @@ fun SaveSyncFlash(message: String?, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = Tokens.Success, modifier = Modifier.size(18.dp))
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
             Text(last, color = colors.onBase, fontSize = Tokens.FontSm, modifier = Modifier.weight(1f))
         }
     }

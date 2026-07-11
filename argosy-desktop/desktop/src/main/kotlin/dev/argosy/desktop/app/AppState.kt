@@ -33,8 +33,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Top-level navigation destinations. */
 sealed interface Screen {
@@ -45,7 +47,7 @@ sealed interface Screen {
     data object Downloads : Screen
     data object SaveSync : Screen
     data object Settings : Screen
-    data object Search : Screen
+    data object Platforms : Screen
     data class GameDetail(val gameId: Long) : Screen
     data class PlatformLibrary(val platformId: Long) : Screen
     data class CollectionView(val collectionId: Long) : Screen
@@ -54,16 +56,24 @@ sealed interface Screen {
 /** State for the back/forward arrows shown top-right. */
 data class NavArrows(val visible: Boolean = false, val canBack: Boolean = false, val canForward: Boolean = false)
 
-/** Progress of a bulk "Save Sync" run (saves + changed states across downloaded games). */
+/**
+ * Progress shown in the floating dock for save-sync activity — a bulk "Save Sync" run, the automatic
+ * pre-launch / post-play sync, and the brief "launching" step. [message] is the full dock title.
+ */
 data class SaveSyncProgress(
     val running: Boolean = false,
     val done: Int = 0,
     val total: Int = 0,
     val message: String = "",
+    /** True while spawning the emulator (dock shows a play icon instead of the sync icon). */
+    val launching: Boolean = false,
 ) {
     /** 0f..1f, or -1f while the total isn't known yet. */
     val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else -1f
 }
+
+/** A transient post-sync flash message; [error] picks the icon/colour (check vs error). */
+data class SaveSyncFlashState(val message: String, val error: Boolean = false)
 
 /** Snapshot of the library for the UI. */
 data class LibraryState(
@@ -98,6 +108,7 @@ class AppState(
     val downloadManager: DownloadManager,
     val imageCache: ImageCache,
     private val mediaStore: dev.argosy.core.cache.MediaStore,
+    val activityLog: dev.argosy.core.activity.ActivityLog,
     private val emulatorDetector: EmulatorDetector,
     private val gameLauncher: GameLauncher,
     private val playSessionTracker: PlaySessionTracker,
@@ -123,6 +134,9 @@ class AppState(
     private val _library = MutableStateFlow(LibraryState())
     val library: StateFlow<LibraryState> = _library.asStateFlow()
 
+    /** Tiles member game covers into a per-collection mosaic thumbnail (see updateGameCollections/sync). */
+    private val collectionCovers = CollectionCoverComposer(settings, gameDao, collectionDao)
+
     val connectionState: StateFlow<ConnectionState> = connection.state
     val settingsFlow: StateFlow<AppSettings> = settings.settings
     val syncProgress = librarySync.progress
@@ -144,20 +158,18 @@ class AppState(
             // shows in the dock while it runs, then a brief "synced" flash that fades out.
             saveWatcher.stop()
             if (settings.current.saveWatcherEnabled) {
-                _saveSyncProgress.value = SaveSyncProgress(running = true, message = game.title)
+                _saveSyncProgress.value = SaveSyncProgress(running = true, message = "Syncing saves — ${game.title}")
                 var states = 0
                 val ok = runCatching {
                     saveSyncEngine.syncGame(game).getOrThrow()
                     states = saveSyncEngine.uploadChangedStates(game)
                 }.isSuccess
                 _saveSyncProgress.value = SaveSyncProgress(running = false)
-                flashSaveSync(
-                    if (ok) {
-                        "Saves synced — ${game.title}" + if (states > 0) " · uploaded $states state${if (states == 1) "" else "s"}" else ""
-                    } else {
-                        "Save sync failed — ${game.title}"
-                    },
-                )
+                if (ok) {
+                    flashSaveSync("Saves synced — ${game.title}" + if (states > 0) " · uploaded $states state${if (states == 1) "" else "s"}" else "")
+                } else {
+                    flashSaveSync("Save sync failed — ${game.title}", error = true)
+                }
             }
             reloadLibrary()
         }
@@ -184,6 +196,12 @@ class AppState(
                 backgroundScheduler.start()
                 imageCache.refreshMissing()
             }
+        }
+        // Build any missing collection mosaic covers from already-cached art (idempotent; skips ones
+        // whose thumbnail already exists), so existing collections show thumbnails without a resync.
+        scope.launch(Dispatchers.IO) {
+            collectionCovers.regenerateAll()
+            reloadLibrary()
         }
         // Detect emulators in the background.
         scope.launch(Dispatchers.IO) {
@@ -241,8 +259,38 @@ class AppState(
         setCurrent(target, currentTab)
     }
 
-    fun openGame(gameId: Long) = navigate(Screen.GameDetail(gameId))
+    // The ordered game ids of the list a game was opened from (filtered library, collection, rail…),
+    // powering Previous/Next Game on the detail view. Empty when opened without a list context.
+    private val _browseSiblings = MutableStateFlow<List<Long>>(emptyList())
+    val browseSiblings: StateFlow<List<Long>> = _browseSiblings.asStateFlow()
+
+    fun openGame(gameId: Long, siblings: List<Long> = emptyList()) {
+        _browseSiblings.value = siblings
+        navigate(Screen.GameDetail(gameId))
+    }
+
     fun openCollection(collectionId: Long) = navigate(Screen.CollectionView(collectionId))
+
+    /**
+     * Moves to a sibling game within the current browse list. Replaces the detail view rather than
+     * pushing history, so the section Back arrow still returns to the origin list, not each browsed game.
+     */
+    private fun browseToGame(gameId: Long) {
+        forwardStack.clear()
+        setCurrent(Screen.GameDetail(gameId), currentTab)
+    }
+
+    fun browsePrevious(currentId: Long) {
+        val list = _browseSiblings.value
+        val i = list.indexOf(currentId)
+        if (i > 0) browseToGame(list[i - 1])
+    }
+
+    fun browseNext(currentId: Long) {
+        val list = _browseSiblings.value
+        val i = list.indexOf(currentId)
+        if (i in 0 until list.lastIndex) browseToGame(list[i + 1])
+    }
 
     fun back(): Boolean {
         val prev = backStack.removeLastOrNull() ?: return false
@@ -321,6 +369,12 @@ class AppState(
                 imageCache.refreshMissing()
                 reloadLibrary()
                 showToast("Library synced")
+                // Once covers have finished caching, build each collection's mosaic thumbnail.
+                scope.launch(Dispatchers.IO) {
+                    withTimeoutOrNull(60_000) { imageCache.pending.first { it == 0 } }
+                    collectionCovers.regenerateAll()
+                    reloadLibrary()
+                }
                 // Opt-in: pull every synced game's full media set locally (potentially large).
                 if (settings.current.autoDownloadMediaOnSync) {
                     scope.launch(Dispatchers.IO) {
@@ -339,12 +393,12 @@ class AppState(
 
     // A short-lived "saves synced" message shown in the dock after a sync completes, then auto-cleared
     // (the UI fades it out). Used for the automatic post-play sync.
-    private val _saveSyncFlash = MutableStateFlow<String?>(null)
-    val saveSyncFlash: StateFlow<String?> = _saveSyncFlash.asStateFlow()
+    private val _saveSyncFlash = MutableStateFlow<SaveSyncFlashState?>(null)
+    val saveSyncFlash: StateFlow<SaveSyncFlashState?> = _saveSyncFlash.asStateFlow()
     private var saveSyncFlashJob: kotlinx.coroutines.Job? = null
-    private fun flashSaveSync(message: String) {
+    private fun flashSaveSync(message: String, error: Boolean = false) {
         saveSyncFlashJob?.cancel()
-        _saveSyncFlash.value = message
+        _saveSyncFlash.value = SaveSyncFlashState(message, error)
         saveSyncFlashJob = scope.launch { kotlinx.coroutines.delay(4500); _saveSyncFlash.value = null }
     }
 
@@ -361,11 +415,11 @@ class AppState(
                 downloaded.isEmpty() -> { showToast("No downloaded games to sync"); return@launch }
                 !connection.isConnected -> { showToast("Not connected to the server"); return@launch }
             }
-            _saveSyncProgress.value = SaveSyncProgress(running = true, total = downloaded.size, message = "Starting…")
+            _saveSyncProgress.value = SaveSyncProgress(running = true, total = downloaded.size, message = "Syncing saves…")
             try {
                 var games = 0; var states = 0; var failed = 0
                 downloaded.forEachIndexed { index, g ->
-                    _saveSyncProgress.value = SaveSyncProgress(running = true, done = index, total = downloaded.size, message = g.title)
+                    _saveSyncProgress.value = SaveSyncProgress(running = true, done = index, total = downloaded.size, message = "Syncing saves — ${g.title}")
                     runCatching {
                         saveSyncEngine.syncGame(g).getOrThrow()
                         states += saveSyncEngine.uploadChangedStates(g)
@@ -400,7 +454,7 @@ class AppState(
             _syncingDownloaded.value = true
             try {
                 librarySync.syncGames(downloaded)
-                downloaded.forEach { runCatching { saveSyncEngine.syncGame(it) } }
+                downloaded.forEach { runCatching { saveSyncEngine.syncGame(it); saveSyncEngine.uploadChangedStates(it) } }
                 // Honor the auto-media preference here too — re-read each game so we use the media
                 // URLs the sync just refreshed, rather than the pre-sync snapshot.
                 if (settings.current.autoDownloadMediaOnDownload) {
@@ -492,15 +546,34 @@ class AppState(
     /** True when this media file is already saved to the library for the game. */
     fun mediaSaved(game: Game, fileName: String): Boolean = mediaStore.isSaved(game.platformSlug, game.title, fileName)
 
+    /** Local path of a saved media file, or null — lets the Media tab display downloaded media offline. */
+    fun savedMediaPath(game: Game, fileName: String): String? = mediaStore.savedFile(game.platformSlug, game.title, fileName)?.path
+
+    /** Paths of all media saved to the library for a game (for offline display). */
+    fun savedMediaFiles(game: Game): List<String> = mediaStore.savedFiles(game.platformSlug, game.title).map { it.path }
+
     /**
      * Explicitly saves a media asset to the persistent media folder — the only disk write for media.
      * Returns true if it's now on disk (suspending so the UI can reflect the result immediately).
      */
     suspend fun saveMediaAsset(game: Game, pathOrUrl: String, fileName: String): Boolean {
         if (!connection.isConnected) { showToast("Not connected to the server"); return false }
-        val saved = mediaStore.saveToLibrary(pathOrUrl, game.platformSlug, game.title, fileName)
-        if (saved != null) showToast("Saved ${saved.name}") else showToast("Couldn't save $fileName")
-        return saved != null
+        // Routed through the download manager so it's logged on the Downloads screen (with retry).
+        val ok = runCatching { downloadManager.downloadMedia(game, pathOrUrl, fileName) }.getOrDefault(false)
+        showToast(if (ok) "Saved $fileName" else "Couldn't save $fileName")
+        return ok
+    }
+
+    /** Retries every failed download and every failed logged activity (Downloads screen "Retry"). */
+    fun retryAllFailed() {
+        downloadManager.retryFailed()
+        activityLog.retryFailed()
+    }
+
+    /** Clears finished downloads and finished activity-log entries (Downloads screen "Clear"). */
+    fun clearFinishedActivity() {
+        downloadManager.clearCompletedAndFailed()
+        activityLog.clearFinished()
     }
 
     suspend fun createNote(game: Game, title: String, content: String, isPublic: Boolean): Result<dev.argosy.core.api.RomMNote> {
@@ -636,12 +709,21 @@ class AppState(
     /** Number of known local save + state records for a game, for the Save Data tab badge. */
     fun saveDataCount(game: Game): Int = saveSyncEngine.localRecordCount(game.id)
 
+    /** Game-id sets for the library's "Has saves" / "Has save states" filters. */
+    fun gamesWithSaves(): Set<Long> = saveSyncEngine.gameIdsWithSaves()
+    fun gamesWithSaveStates(): Set<Long> = saveSyncEngine.gameIdsWithSaveStates()
+
     /** Applies collection-membership changes for [game]: adds to [toAdd], removes from [toRemove]. */
     fun updateGameCollections(game: Game, toAdd: List<Collection>, toRemove: List<Collection>) {
         if (toAdd.isEmpty() && toRemove.isEmpty()) return
         toAdd.forEach { collectionDao.addGame(it.id, game.id) }
         toRemove.forEach { collectionDao.removeGame(it.id, game.id) }
         reloadLibrary()
+        // Rebuild the mosaic covers of the collections whose membership just changed.
+        val affected = (toAdd + toRemove).map { it.id }.distinct()
+        scope.launch(Dispatchers.IO) {
+            if (affected.map { collectionCovers.regenerate(it) }.any { it }) reloadLibrary()
+        }
         val rommId = game.rommId
         if (rommId != null) {
             scope.launch(Dispatchers.IO) {
@@ -676,20 +758,28 @@ class AppState(
 
     fun launch(game: Game, chosenDiscPath: String? = null) {
         scope.launch {
-            // Pre-launch save sync (download newer server saves), when "watch saves during play" is on.
-            if (settings.current.saveWatcherEnabled && connection.isConnected) saveSyncEngine.syncGame(game)
-            val result = withContext(Dispatchers.IO) { gameLauncher.launch(game, chosenDiscPath) }
-            when (result) {
-                is LaunchResult.Started -> {
-                    playSessionTracker.track(result.game, result.process)
-                    // Watch the emulator's save/state dirs during the session so changes are picked up.
-                    if (settings.current.saveWatcherEnabled) {
-                        runCatching { saveWatcher.start(result.game, saveSyncEngine.watchDirsFor(result.game)) }
-                    }
-                    showToast("Launching ${game.title}")
+            try {
+                // Pre-launch: pull the latest save + state from the server, when auto-sync-on-start is on.
+                if (settings.current.autoSyncOnGameStart && connection.isConnected) {
+                    _saveSyncProgress.value = SaveSyncProgress(running = true, message = "Syncing saves — ${game.title}")
+                    saveSyncEngine.syncBeforeLaunch(game)
                 }
-                is LaunchResult.NeedsDiscChoice, is LaunchResult.NeedsEmulator -> _launchResult.value = result
-                is LaunchResult.Error -> showToast(result.message)
+                // Booting: show the same dock popup while the emulator process spins up.
+                _saveSyncProgress.value = SaveSyncProgress(running = true, message = "Launching ${game.title}", launching = true)
+                val result = withContext(Dispatchers.IO) { gameLauncher.launch(game, chosenDiscPath) }
+                when (result) {
+                    is LaunchResult.Started -> {
+                        playSessionTracker.track(result.game, result.process)
+                        // Watch the emulator's save/state dirs during the session so changes are picked up.
+                        if (settings.current.saveWatcherEnabled) {
+                            runCatching { saveWatcher.start(result.game, saveSyncEngine.watchDirsFor(result.game)) }
+                        }
+                    }
+                    is LaunchResult.NeedsDiscChoice, is LaunchResult.NeedsEmulator -> _launchResult.value = result
+                    is LaunchResult.Error -> showToast(result.message)
+                }
+            } finally {
+                _saveSyncProgress.value = SaveSyncProgress(running = false)
             }
         }
     }

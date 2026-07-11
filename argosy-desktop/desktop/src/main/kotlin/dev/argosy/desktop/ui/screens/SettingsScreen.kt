@@ -59,6 +59,7 @@ import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.theme.toColorOrNull
 import dev.argosy.desktop.theme.toHexString
 import dev.argosy.desktop.ui.focusItem
+import dev.argosy.desktop.ui.hoverButton
 import dev.argosy.desktop.ui.isFocused
 import dev.argosy.desktop.ui.isHovered
 import dev.argosy.desktop.ui.rememberInteraction
@@ -71,20 +72,25 @@ private enum class SettingsSection(val label: String) {
 @Composable
 fun SettingsScreen(app: AppState) {
     val colors = LocalArgosyColors.current
+    val library by app.library.collectAsState()
     var section by remember { mutableStateOf(SettingsSection.SERVER) }
 
-    Row(Modifier.fillMaxSize().background(colors.base)) {
-        Column(Modifier.width(220.dp).fillMaxHeight().padding(Tokens.SpaceLg), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Settings", color = colors.onBase, fontSize = Tokens.Font2xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
-            SettingsSection.entries.forEach { s -> SidebarItem(s.label, section == s) { section = s } }
-        }
-        Box(Modifier.weight(1f).fillMaxHeight().padding(Tokens.SpaceXl)) {
-            when (section) {
-                SettingsSection.SERVER -> ServerSection(app)
-                SettingsSection.STORAGE -> StorageSection(app)
-                SettingsSection.DISPLAY -> DisplaySection(app)
-                SettingsSection.EMULATORS -> EmulatorsSection(app)
-                SettingsSection.SYNC -> SyncSection(app)
+    Box(Modifier.fillMaxSize()) {
+        // Backdrop (a random platform icon at 300%) is drawn by the window-level BackdropLayer.
+        dev.argosy.desktop.ui.RegisterBackdrop(rememberRandomPlatformIcon(library.browsablePlatforms), zoom = 3f)
+        Row(Modifier.fillMaxSize()) {
+            Column(Modifier.width(220.dp).fillMaxHeight().padding(Tokens.SpaceLg), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Settings", color = colors.onBase, fontSize = Tokens.Font2xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
+                SettingsSection.entries.forEach { s -> SidebarItem(s.label, section == s) { section = s } }
+            }
+            Box(Modifier.weight(1f).fillMaxHeight().padding(Tokens.SpaceXl)) {
+                when (section) {
+                    SettingsSection.SERVER -> ServerSection(app)
+                    SettingsSection.STORAGE -> StorageSection(app)
+                    SettingsSection.DISPLAY -> DisplaySection(app)
+                    SettingsSection.EMULATORS -> EmulatorsSection(app)
+                    SettingsSection.SYNC -> SyncSection(app)
+                }
             }
         }
     }
@@ -270,8 +276,6 @@ private fun DisplaySection(app: AppState) {
                         FilterChip("3D Box", settings.boxArtStyle == BoxArtStyle.BOX_3D) { app.settings.update { it.copy(boxArtStyle = BoxArtStyle.BOX_3D) } }
                     }
                     HighlightColorRow(app, settings.highlightColor)
-                    ToggleRow("CRT mode", settings.crtMode) { app.settings.update { it.copy(crtMode = !it.crtMode) } }
-                    ToggleRow("UI sounds", settings.uiSoundsEnabled) { app.settings.update { it.copy(uiSoundsEnabled = !it.uiSoundsEnabled) } }
                 }
             }
         }
@@ -515,7 +519,7 @@ private fun EmulatorListItem(emu: dev.argosy.core.model.Emulator, selected: Bool
                 modifier = Modifier.align(Alignment.TopEnd)
                     .size(18.dp)
                     .clip(CircleShape)
-                    .clickable(onClick = onEdit),
+                    .hoverButton(onClick = onEdit),
             )
         }
     }
@@ -741,7 +745,7 @@ private fun SmallTextField(value: String, placeholder: String, onChange: (String
 }
 
 private fun Modifier.clickableSimple(onClick: () -> Unit): Modifier =
-    this.clickable(onClick = onClick)
+    this.hoverButton(onClick = onClick)
 
 @Composable
 private fun SyncSection(app: AppState) {
@@ -761,6 +765,7 @@ private fun SyncSection(app: AppState) {
             GlassPanel(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ToggleRow("Save sync enabled", settings.saveSyncEnabled) { app.settings.update { it.copy(saveSyncEnabled = !it.saveSyncEnabled) } }
+                    ToggleRow("Automatically sync save on game start", settings.autoSyncOnGameStart) { app.settings.update { it.copy(autoSyncOnGameStart = !it.autoSyncOnGameStart) } }
                     ToggleRow("Watch saves during play", settings.saveWatcherEnabled) { app.settings.update { it.copy(saveWatcherEnabled = !it.saveWatcherEnabled) } }
                     ToggleRow("Delete orphaned games on sync", settings.deleteOrphansOnSync) { app.settings.update { it.copy(deleteOrphansOnSync = !it.deleteOrphansOnSync) } }
                     ToggleRow("Download all Media for Downloaded Games", settings.autoDownloadMediaOnDownload) {

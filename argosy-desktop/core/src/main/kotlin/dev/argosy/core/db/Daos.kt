@@ -167,7 +167,6 @@ class GameDao(private val db: Database) {
         achievementCount = rs.getInt("achievementCount"),
         earnedAchievementCount = rs.getInt("earnedAchievementCount"),
         achievementsFetchedAt = rs.longOrNull("achievementsFetchedAt"),
-        syncDirty = rs.getInt("syncDirty") == 1,
     )
 
     private fun query(sql: String, bind: (java.sql.PreparedStatement) -> Unit = {}): List<Game> = db.read { c ->
@@ -235,8 +234,8 @@ class GameDao(private val db: Database) {
                 gameModes, regions, languages, players, rating, youtubeVideoId, igdbId, raId, coverPath, urlCover,
                 backgroundPath, gradientColors, screenshotUrls, manualUrl, userRating, userDifficulty, completion, status,
                 backlogged, nowPlaying, isFavorite, isHidden, playCount, playTimeMinutes, lastPlayed, addedAt,
-                achievementCount, earnedAchievementCount, achievementsFetchedAt, syncDirty, collections, hasheousId)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                achievementCount, earnedAchievementCount, achievementsFetchedAt, collections, hasheousId)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(rommId) DO UPDATE SET
                 platformId=excluded.platformId, platformSlug=excluded.platformSlug, title=excluded.title,
                 sortTitle=excluded.sortTitle, searchTitle=excluded.searchTitle, fileName=excluded.fileName,
@@ -251,7 +250,7 @@ class GameDao(private val db: Database) {
                 userRating=excluded.userRating,
                 userDifficulty=excluded.userDifficulty, completion=excluded.completion, status=excluded.status,
                 backlogged=excluded.backlogged, nowPlaying=excluded.nowPlaying, isFavorite=excluded.isFavorite,
-                achievementCount=excluded.achievementCount, syncDirty=0
+                achievementCount=excluded.achievementCount
             """.trimIndent(),
         ).use { ps -> bindGame(ps, g); ps.executeUpdate() }
         getByRommId(g.rommId!!)!!.id
@@ -304,9 +303,8 @@ class GameDao(private val db: Database) {
         ps.setInt(44, g.achievementCount)
         ps.setInt(45, g.earnedAchievementCount)
         ps.setObject(46, g.achievementsFetchedAt)
-        ps.setInt(47, if (g.syncDirty) 1 else 0)
-        ps.setString(48, g.collections)
-        ps.setObject(49, g.hasheousId)
+        ps.setString(47, g.collections)
+        ps.setObject(48, g.hasheousId)
     }
 
     fun setLocalPath(id: Long, path: String?, sizeBytes: Long?) = db.write { c ->
@@ -375,14 +373,6 @@ class GameDao(private val db: Database) {
         c.prepareStatement("UPDATE games SET achievementCount=?, earnedAchievementCount=?, achievementsFetchedAt=? WHERE id=?").use {
             it.setInt(1, total); it.setInt(2, earned); it.setLong(3, fetchedAt); it.setLong(4, id); it.executeUpdate()
         }
-    }
-
-    fun markPlatformDirty(platformId: Long) = db.write { c ->
-        c.prepareStatement("UPDATE games SET syncDirty=1 WHERE platformId=?").use { it.setLong(1, platformId); it.executeUpdate() }
-    }
-
-    fun deleteDirty(platformId: Long): Int = db.write { c ->
-        c.prepareStatement("DELETE FROM games WHERE platformId=? AND syncDirty=1").use { it.setLong(1, platformId); it.executeUpdate() }
     }
 
     fun deleteByPlatform(platformId: Long): Int = db.write { c ->
@@ -548,6 +538,12 @@ class CollectionDao(private val db: Database) {
     fun setHidden(id: Long, hidden: Boolean) = db.write { c ->
         c.prepareStatement("UPDATE collections SET isHidden=? WHERE id=?").use {
             it.setInt(1, if (hidden) 1 else 0); it.setLong(2, id); it.executeUpdate()
+        }
+    }
+
+    fun setCoverPath(id: Long, path: String?) = db.write { c ->
+        c.prepareStatement("UPDATE collections SET coverPath=? WHERE id=?").use {
+            it.setString(1, path); it.setLong(2, id); it.executeUpdate()
         }
     }
 
@@ -927,6 +923,14 @@ class SaveSyncDao(private val db: Database) {
     fun getAll(): List<SaveSyncRecord> = db.read { c ->
         c.prepareStatement("SELECT * FROM save_sync").use { ps ->
             ps.executeQuery().use { rs -> buildList { while (rs.next()) add(map(rs)) } }
+        }
+    }
+
+    /** Distinct game ids that have at least one record of [kind] (for library "has saves/states" filters). */
+    fun gameIdsWith(kind: SaveKind): Set<Long> = db.read { c ->
+        c.prepareStatement("SELECT DISTINCT gameId FROM save_sync WHERE kind=?").use { ps ->
+            ps.setString(1, kind.name)
+            ps.executeQuery().use { rs -> buildSet { while (rs.next()) add(rs.getLong(1)) } }
         }
     }
 

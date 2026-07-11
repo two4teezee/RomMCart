@@ -76,7 +76,6 @@ class GamepadService(
         edge(s.lb, prev.lb) { fire(InputEvent.PAGE_LEFT) }
         edge(s.rb, prev.rb) { fire(InputEvent.PAGE_RIGHT) }
         edge(s.leftStickClick, prev.lsClick) { fire(InputEvent.QUICK_MENU) }
-        edge(s.rightStickClick, prev.rsClick) { fire(InputEvent.QUICK_SETTINGS) }
         edge(s.start, prev.start) { fire(InputEvent.START) }
 
         prev = ButtonSnapshot(

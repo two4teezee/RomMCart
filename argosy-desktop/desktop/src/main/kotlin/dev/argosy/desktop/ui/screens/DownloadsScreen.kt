@@ -17,41 +17,103 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.argosy.core.activity.ActivityCategory
+import dev.argosy.core.activity.ActivityEntry
+import dev.argosy.core.activity.ActivityStatus
 import dev.argosy.core.model.DownloadItem
+import dev.argosy.core.model.DownloadKind
 import dev.argosy.core.model.DownloadStatus
 import dev.argosy.desktop.app.AppState
+import dev.argosy.desktop.theme.ArtBackdrop
 import dev.argosy.desktop.theme.GlassPanel
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
 
+/** Filter categories spanning both the download queue and the sync activity log. */
+private enum class DlFilter(val label: String) { ALL("All"), GAMES("Games"), FIRMWARE("Firmware"), MEDIA("Media"), SAVES("Saves") }
+
+/** A unified row source: a queued download or a logged sync/media activity. */
+private sealed interface DlRow {
+    val ts: Long
+    val category: DlFilter
+
+    data class Download(val item: DownloadItem) : DlRow {
+        override val ts get() = item.queuedAt
+        override val category get() = if (item.kind == DownloadKind.FIRMWARE) DlFilter.FIRMWARE else DlFilter.GAMES
+    }
+
+    data class Activity(val entry: ActivityEntry) : DlRow {
+        override val ts get() = entry.updatedAt
+        override val category get() = if (entry.category == ActivityCategory.MEDIA) DlFilter.MEDIA else DlFilter.SAVES
+    }
+}
+
 @Composable
 fun DownloadsScreen(app: AppState) {
     val colors = LocalArgosyColors.current
+    val library by app.library.collectAsState()
     val queue by app.downloadQueue.collectAsState()
+    val activities by app.activityLog.entries.collectAsState()
+    var filter by remember { mutableStateOf(DlFilter.ALL) }
 
-    Column(Modifier.fillMaxSize().background(colors.base)) {
+    val rows = remember(queue, activities) {
+        (queue.map { DlRow.Download(it) } + activities.map { DlRow.Activity(it) }).sortedByDescending { it.ts }
+    }
+    val filtered = rows.filter { filter == DlFilter.ALL || it.category == filter }
+    val hasFailures = queue.any { it.status == DownloadStatus.FAILED } ||
+        activities.any { it.status == ActivityStatus.FAILED && it.retry != null }
+
+    Box(Modifier.fillMaxSize()) {
+        // Backdrop (a random platform icon at 300%) is drawn by the window-level BackdropLayer.
+        dev.argosy.desktop.ui.RegisterBackdrop(rememberRandomPlatformIcon(library.browsablePlatforms), zoom = 3f)
+        Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
-            Text("Downloads", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
-            Box(Modifier.weight(1f))
-            FilterChip("Clear Completed and Failed", false) { app.downloadManager.clearCompletedAndFailed() }
+            Text("Downloads and Syncs", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
         }
-        if (queue.isEmpty()) {
+
+        // Type filter (all download and sync types) plus the Retry / Clear actions, in one row.
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = Tokens.RowPad).padding(bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DlFilter.entries.forEach { f ->
+                FilterChip(f.label, filter == f, outlined = true) { filter = f }
+            }
+            Box(Modifier.weight(1f))
+            FilterChip("Retry", false, enabled = hasFailures, outlined = true) { app.retryAllFailed() }
+            FilterChip("Clear Completed and Failed", false, outlined = true) { app.clearFinishedActivity() }
+        }
+
+        if (filtered.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No downloads.", color = colors.onMuted)
+                Text(if (rows.isEmpty()) "No downloads or sync activity." else "Nothing to show for this filter.", color = colors.onMuted)
             }
         } else {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(queue, key = { it.id }) { item ->
-                    DownloadRow(item) { app.downloadManager.cancel(item.id) }
+                items(filtered, key = { rowKey(it) }) { row ->
+                    when (row) {
+                        is DlRow.Download -> DownloadRow(row.item) { app.downloadManager.cancel(row.item.id) }
+                        is DlRow.Activity -> ActivityRow(row.entry)
+                    }
                 }
             }
         }
+        }
     }
+}
+
+private fun rowKey(row: DlRow): String = when (row) {
+    is DlRow.Download -> "dl-${row.item.id}"
+    is DlRow.Activity -> "act-${row.entry.id}"
 }
 
 @Composable
@@ -67,7 +129,8 @@ private fun DownloadRow(item: DownloadItem, onCancel: () -> Unit) {
                     Box(Modifier.padding(start = 8.dp)) { FilterChip("Cancel", false, onClick = onCancel) }
                 }
             }
-            Text("${item.platformSlug} • ${item.fileName}", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
+            val kindLabel = if (item.kind == DownloadKind.FIRMWARE) "Firmware" else "Game file"
+            Text("$kindLabel • ${item.platformSlug} • ${item.fileName}", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
             if (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.EXTRACTING) {
                 val progress = if (item.totalBytes > 0) (item.downloadedBytes.toFloat() / item.totalBytes).coerceIn(0f, 1f) else 0f
                 LinearProgressIndicator(
@@ -84,6 +147,27 @@ private fun DownloadRow(item: DownloadItem, onCancel: () -> Unit) {
                 )
             }
             item.error?.let { Text(it, color = Tokens.Danger, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 4.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun ActivityRow(entry: ActivityEntry) {
+    val colors = LocalArgosyColors.current
+    val (label, color) = when (entry.status) {
+        ActivityStatus.RUNNING -> "In progress" to colors.primary
+        ActivityStatus.SUCCESS -> "Completed" to Tokens.Success
+        ActivityStatus.FAILED -> "Failed" to Tokens.Danger
+    }
+    val typeLabel = if (entry.category == ActivityCategory.MEDIA) "Media" else "Save"
+    GlassPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(entry.title, color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(label, color = color, fontSize = Tokens.FontSm)
+            }
+            Text("$typeLabel • ${entry.subtitle}", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
+            entry.error?.let { Text(it, color = Tokens.Danger, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 4.dp)) }
         }
     }
 }

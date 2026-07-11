@@ -14,7 +14,7 @@ enum class InputEvent {
     CONFIRM, BACK,
     CONTEXT_MENU, SECONDARY,
     PAGE_LEFT, PAGE_RIGHT,
-    QUICK_MENU, QUICK_SETTINGS,
+    QUICK_MENU,
     START,
 }
 

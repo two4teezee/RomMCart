@@ -16,6 +16,7 @@ import dev.argosy.core.db.GameFileDao
 import dev.argosy.core.db.PlatformDao
 import dev.argosy.core.db.PlaySessionDao
 import dev.argosy.core.db.SaveSyncDao
+import dev.argosy.core.activity.ActivityLog
 import dev.argosy.core.download.DownloadManager
 import dev.argosy.core.emulator.EmulatorDetector
 import dev.argosy.core.emulator.GameLauncher
@@ -59,15 +60,16 @@ val coreModule = module {
     single { RomMConnection(get()) }
 
     // Services
+    single { ActivityLog(get(named("appScope"))) }
     single { ImageCache(get(), get(), get(), get(), get(named("appScope"))) }
     single { MediaStore(get(), get()) }
     single { LibrarySync(get(), get(), get(), get(), get(), get(), get()) }
-    single { DownloadManager(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(named("appScope"))) }
+    single { DownloadManager(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(named("appScope"))) }
     single { EmulatorDetector(get()) }
     single { GameLauncher(get(), get(), get(), get()) }
     single { PlaySessionTracker(get(), get(), get(), get(), get(named("appScope"))) }
     single { AchievementService(get(), get(), get(), get()) }
-    single { SaveSyncEngine(get(), get(), get(), get(), get(), get()) }
+    single { SaveSyncEngine(get(), get(), get(), get(), get(), get(), get()) }
     single { SaveWatcher(get(), get(named("appScope"))) }
     single { BackgroundScheduler(get(), get(), get(), get(named("appScope"))) }
     single { StorageManager(get(), get()) }

@@ -21,6 +21,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,9 +54,7 @@ import dev.argosy.desktop.input.LocalModality
 import dev.argosy.desktop.theme.LocalArgosyColors
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.argosy.desktop.ui.overlay.QuickMenu
-import dev.argosy.desktop.ui.overlay.QuickSettings
 import dev.argosy.desktop.ui.overlay.LaunchDialogs
-import dev.argosy.desktop.ui.overlay.Toast
 import dev.argosy.desktop.ui.screens.CollectionsScreen
 import dev.argosy.desktop.ui.screens.DownloadsScreen
 import dev.argosy.desktop.ui.screens.FirstRunScreen
@@ -62,7 +62,7 @@ import dev.argosy.desktop.ui.screens.GameDetailScreen
 import dev.argosy.desktop.ui.screens.HomeScreen
 import dev.argosy.desktop.ui.screens.LibraryScreen
 import dev.argosy.desktop.ui.screens.SaveSyncScreen
-import dev.argosy.desktop.ui.screens.SearchScreen
+import dev.argosy.desktop.ui.screens.PlatformsScreen
 import dev.argosy.desktop.ui.screens.SettingsScreen
 
 @Composable
@@ -74,8 +74,12 @@ fun RootShell(app: AppState) {
     val modality = LocalModality.current
     val focusActions = remember { FocusActions() }
 
+    // Drives every screen's backdrop from the hovered element; reset per screen so each shows its own default.
+    val backdropScope = rememberCoroutineScope()
+    val backdrop = remember { BackdropController(backdropScope) }
+    LaunchedEffect(screenKey(screen)) { backdrop.reset() }
+
     var quickMenuOpen by remember { mutableStateOf(false) }
-    var quickSettingsOpen by remember { mutableStateOf(false) }
 
     // Global gamepad/abstract-input handler: nav via focus traversal, actions via
     // the focused element's registered callbacks, plus overlays/back/sections.
@@ -92,12 +96,10 @@ fun RootShell(app: AppState) {
                     InputEvent.BACK -> {
                         when {
                             quickMenuOpen -> quickMenuOpen = false
-                            quickSettingsOpen -> quickSettingsOpen = false
                             else -> app.back()
                         }
                     }
                     InputEvent.QUICK_MENU -> quickMenuOpen = !quickMenuOpen
-                    InputEvent.QUICK_SETTINGS -> quickSettingsOpen = !quickSettingsOpen
                     InputEvent.PAGE_LEFT -> cycleSection(app, -1)
                     InputEvent.PAGE_RIGHT -> cycleSection(app, 1)
                     else -> return false
@@ -109,7 +111,7 @@ fun RootShell(app: AppState) {
         onDispose { dispatcher.removeHandler(handler) }
     }
 
-    CompositionLocalProvider(LocalFocusActions provides focusActions) {
+    CompositionLocalProvider(LocalFocusActions provides focusActions, LocalBackdrop provides backdrop) {
         Box(
             Modifier
                 .fillMaxSize()
@@ -128,7 +130,6 @@ fun RootShell(app: AppState) {
                         Key.Enter, Key.NumPadEnter, Key.Spacebar -> InputEvent.CONFIRM
                         Key.Escape, Key.Backspace -> InputEvent.BACK
                         Key.F -> InputEvent.QUICK_MENU
-                        Key.G -> InputEvent.QUICK_SETTINGS
                         else -> null
                     }
                     if (mapped != null) dispatcher.dispatch(mapped) else false
@@ -137,6 +138,9 @@ fun RootShell(app: AppState) {
             if (screen is Screen.FirstRun) {
                 FirstRunScreen(app)
             } else {
+                // One full-window backdrop behind everything (incl. the translucent nav rail), so the
+                // art originates at the window's top-left and fills it. Screens register their art.
+                BackdropLayer()
                 Row(Modifier.fillMaxSize()) {
                     NavRail(app)
                     Box(Modifier.weight(1f).fillMaxSize()) {
@@ -177,11 +181,14 @@ fun RootShell(app: AppState) {
             val saveSyncProgress by app.saveSyncProgress.collectAsState()
             val saveConflicts by app.saveConflicts.collectAsState()
             val saveSyncFlash by app.saveSyncFlash.collectAsState()
+            val toast by app.toast.collectAsState()
             Column(
                 Modifier.align(Alignment.BottomEnd).padding(20.dp),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                // All transient feedback shares the one standardized bottom-right card.
+                ToastFlash(toast)
                 SaveSyncFlash(saveSyncFlash)
                 ProgressDock(
                     syncProgress,
@@ -193,12 +200,8 @@ fun RootShell(app: AppState) {
             }
 
             if (quickMenuOpen) QuickMenu(app) { quickMenuOpen = false }
-            if (quickSettingsOpen) QuickSettings(app) { quickSettingsOpen = false }
 
             LaunchDialogs(app)
-
-            val toast by app.toast.collectAsState()
-            toast?.let { Toast(it, Modifier.align(Alignment.BottomCenter).padding(24.dp)) }
         }
     }
 }
@@ -235,7 +238,7 @@ private fun ArrowButton(icon: ImageVector, desc: String, enabled: Boolean, onCli
 }
 
 private fun cycleSection(app: AppState, delta: Int) {
-    val sections = listOf(Screen.Home, Screen.Library, Screen.Collections, Screen.Downloads, Screen.Settings)
+    val sections = listOf(Screen.Home, Screen.Library, Screen.Collections, Screen.Platforms, Screen.Downloads, Screen.Settings)
     val current = app.screen.value
     val idx = sections.indexOfFirst { it::class == current::class }.takeIf { it >= 0 } ?: 0
     val next = ((idx + delta) % sections.size + sections.size) % sections.size
@@ -261,8 +264,11 @@ private fun ScreenContent(app: AppState, screen: Screen) {
         is Screen.Downloads -> DownloadsScreen(app)
         is Screen.SaveSync -> SaveSyncScreen(app)
         is Screen.Settings -> SettingsScreen(app)
-        is Screen.Search -> SearchScreen(app)
-        is Screen.GameDetail -> GameDetailScreen(app, screen.gameId)
+        is Screen.Platforms -> PlatformsScreen(app)
+        // key() so stepping game→game (Previous/Next) disposes the old subtree and builds fresh Skia
+        // graphics layers, instead of recomposing in place — reusing the blurred backdrop + clip layers
+        // across the swap corrupts rounded corners / box-art cropping.
+        is Screen.GameDetail -> androidx.compose.runtime.key(screen.gameId) { GameDetailScreen(app, screen.gameId) }
         is Screen.FirstRun -> {}
     }
 }

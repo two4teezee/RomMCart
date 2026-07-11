@@ -5,8 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -25,14 +22,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.prefs.ThemeMode
 import dev.argosy.desktop.app.AppState
 import dev.argosy.desktop.app.Screen
 import dev.argosy.desktop.theme.GlassPanel
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.ui.focusItem
+import dev.argosy.desktop.ui.hoverHighlight
 import dev.argosy.desktop.ui.isFocused
+import dev.argosy.desktop.ui.isHovered
 import dev.argosy.desktop.ui.rememberInteraction
 import dev.argosy.desktop.ui.screens.FilterChip
 
@@ -44,7 +42,7 @@ fun QuickMenu(app: AppState, onDismiss: () -> Unit) {
         GlassPanel(Modifier.align(Alignment.Center).width(420.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Quick Menu", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                QuickItem("Search") { onDismiss(); app.navigate(Screen.Search) }
+                QuickItem("Platforms") { onDismiss(); app.goTop(Screen.Platforms) }
                 QuickItem("Random game") {
                     onDismiss()
                     app.library.value.allGames.randomOrNull()?.let { app.openGame(it.id) }
@@ -63,58 +61,15 @@ private fun QuickItem(label: String, onClick: () -> Unit) {
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (focused) colors.surfaceStrong else Color.Transparent)
+            .hoverHighlight(hovered && !focused)
             .focusItem(interaction, onConfirm = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Text(label, color = if (focused) colors.onBase else colors.onMuted)
-    }
-}
-
-/** R3 Quick Settings: right-side panel for theme, sounds, sync. */
-@Composable
-fun QuickSettings(app: AppState, onDismiss: () -> Unit) {
-    val colors = LocalArgosyColors.current
-    val settings by app.settingsFlow.collectAsState()
-    Box(Modifier.fillMaxSize().background(colors.scrim).clickable(onClick = onDismiss)) {
-        GlassPanel(Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(340.dp), cornerRadius = 0.dp) {
-            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("Quick Settings", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold)
-                Text("Theme", color = colors.onMuted, fontSize = Tokens.FontSm)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ThemeMode.entries.forEach { mode ->
-                        FilterChip(mode.name.lowercase().replaceFirstChar { it.uppercase() }, settings.theme == mode) {
-                            app.settings.update { it.copy(theme = mode) }
-                        }
-                    }
-                }
-                ToggleRow("UI sounds", settings.uiSoundsEnabled) { app.settings.update { it.copy(uiSoundsEnabled = !it.uiSoundsEnabled) } }
-                ToggleRow("Save sync", settings.saveSyncEnabled) { app.settings.update { it.copy(saveSyncEnabled = !it.saveSyncEnabled) } }
-                ToggleRow("CRT mode", settings.crtMode) { app.settings.update { it.copy(crtMode = !it.crtMode) } }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ToggleRow(label: String, checked: Boolean, onToggle: () -> Unit) {
-    val colors = LocalArgosyColors.current
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = colors.onBase, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = { onToggle() })
-    }
-}
-
-/** Toast/snackbar. */
-@Composable
-fun Toast(message: String, modifier: Modifier = Modifier) {
-    val colors = LocalArgosyColors.current
-    Box(
-        modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.panel).padding(horizontal = 20.dp, vertical = 12.dp),
-    ) {
-        Text(message, color = colors.onBase)
     }
 }
 

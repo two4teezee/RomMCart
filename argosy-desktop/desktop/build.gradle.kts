@@ -11,6 +11,10 @@ kotlin {
     jvmToolchain(21)
 }
 
+// Bundle the platform icon assets (kept next to the UI code) as classpath resources so they load at
+// runtime — e.g. "/platforms/snes.svg".
+sourceSets["main"].resources.srcDir("src/main/kotlin/dev/argosy/desktop/ui/assets")
+
 dependencies {
     implementation(project(":core"))
 

@@ -69,7 +69,15 @@ class MediaStore(
 
     /** True when [fileName] has already been saved to the library for this game. */
     fun isSaved(platformSlug: String, title: String, fileName: String): Boolean =
-        File(libraryDir(platformSlug, title), sanitizeFileName(fileName)).let { it.exists() && it.length() > 0 }
+        savedFile(platformSlug, title, fileName) != null
+
+    /** The saved media file for [fileName], or null if it isn't in the library. */
+    fun savedFile(platformSlug: String, title: String, fileName: String): File? =
+        File(libraryDir(platformSlug, title), sanitizeFileName(fileName)).takeIf { it.exists() && it.length() > 0 }
+
+    /** All media files saved to the library for a game — used to display downloaded media offline. */
+    fun savedFiles(platformSlug: String, title: String): List<File> =
+        libraryDir(platformSlug, title).listFiles()?.filter { it.isFile && it.length() > 0 }?.sortedBy { it.name }.orEmpty()
 
     /** Removes all transient display files. Safe to call any time. */
     fun clearTemp() {

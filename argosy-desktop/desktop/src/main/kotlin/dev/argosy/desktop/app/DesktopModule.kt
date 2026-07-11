@@ -24,6 +24,7 @@ val desktopModule = module {
             downloadManager = get(),
             imageCache = get(),
             mediaStore = get(),
+            activityLog = get(),
             emulatorDetector = get(),
             gameLauncher = get(),
             playSessionTracker = get(),

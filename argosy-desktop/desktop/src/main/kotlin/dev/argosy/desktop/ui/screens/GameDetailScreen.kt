@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,8 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Description
@@ -78,7 +81,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.offset
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
@@ -99,7 +107,10 @@ import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.theme.rememberLocalPainter
 import dev.argosy.desktop.theme.rememberRemoteImage
 import dev.argosy.desktop.ui.focusItem
+import dev.argosy.desktop.ui.hoverButton
+import dev.argosy.desktop.ui.hoverHighlight
 import dev.argosy.desktop.ui.isFocused
+import dev.argosy.desktop.ui.isHovered
 import dev.argosy.desktop.ui.rememberInteraction
 
 private enum class DetailTab { OVERVIEW, FILES, MEDIA, ACHIEVEMENTS, SAVES, PERSONAL }
@@ -141,12 +152,13 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        ArtBackdrop(rememberLocalPainter(game.backgroundPath ?: game.coverPath))
+        dev.argosy.desktop.ui.RegisterBackdrop(rememberLocalPainter(game.backgroundPath ?: game.coverPath))
 
         Row(Modifier.fillMaxSize().padding(Tokens.RowPad), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             // Cover column
             Column(Modifier.width(280.dp)) {
                 BoxArtTile(rememberLocalPainter(game.coverPath), game.title, focused = false, modifier = Modifier.fillMaxWidth())
+                BrowseNav(app, game)
             }
 
             // Detail column
@@ -285,6 +297,37 @@ private fun Dot() {
     Text("•", color = LocalArgosyColors.current.onFaint, fontSize = Tokens.FontMd)
 }
 
+/** Previous/Next Game arrows under the box art — steps through the list the game was opened from. */
+@Composable
+private fun BrowseNav(app: AppState, game: Game) {
+    val siblings by app.browseSiblings.collectAsState()
+    val idx = remember(siblings, game.id) { siblings.indexOf(game.id) }
+    if (idx < 0 || siblings.size < 2) return
+    Spacer(Modifier.height(12.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        BrowseButton(Icons.Filled.ChevronLeft, "Previous Game", enabled = idx > 0, trailing = false, modifier = Modifier.weight(1f)) { app.browsePrevious(game.id) }
+        BrowseButton(Icons.Filled.ChevronRight, "Next Game", enabled = idx < siblings.lastIndex, trailing = true, modifier = Modifier.weight(1f)) { app.browseNext(game.id) }
+    }
+}
+
+@Composable
+private fun BrowseButton(icon: ImageVector, label: String, enabled: Boolean, trailing: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    val fg = if (enabled) colors.onBase else colors.onFaint
+    Row(
+        modifier.height(40.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+            .hoverButton(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (!trailing) { Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)) }
+        Text(label, color = fg, fontSize = Tokens.FontSm, maxLines = 1)
+        if (trailing) { Spacer(Modifier.width(4.dp)); Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp)) }
+    }
+}
+
 @Composable
 private fun PillBadge(text: String) {
     val colors = LocalArgosyColors.current
@@ -316,9 +359,9 @@ private fun ActionRow(app: AppState, game: Game, onAddToCollection: () -> Unit, 
         CircleAction(Icons.Filled.Share, "Share", enabled = false) {}
         CircleAction(
             if (game.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-            "Favorite", active = game.isFavorite,
+            "Favorite", active = game.isFavorite, tooltip = "Favorite",
         ) { app.toggleFavorite(game) }
-        CircleAction(Icons.Filled.BookmarkBorder, "Add to collection") { onAddToCollection() }
+        CircleAction(Icons.Filled.BookmarkBorder, "Add to collection", tooltip = "Manage Collections") { onAddToCollection() }
         StatusPicker(app, game)
         Spacer(Modifier.weight(1f))
         CompletionPicker(game.completion) { app.setUserCompletion(game, it) }
@@ -338,11 +381,22 @@ private fun PlayPill(
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val playHovered = interaction.isHovered()
+    // The caret gets its own hover state so each half of a split button highlights independently.
+    val caretInteraction = rememberInteraction()
+    val caretHovered = caretInteraction.isHovered()
     val multi = enabled && files.size > 1
     var open by remember { mutableStateOf(false) }
     var anchorHeight by remember { mutableStateOf(0) }
     val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
-    val bg = if (!enabled) colors.surface else if (focused) Tokens.OverlayEmphasis else colors.primary
+    val bg = when {
+        !enabled -> colors.surface
+        focused -> Tokens.OverlayEmphasis
+        else -> colors.primary
+    }
+    // On hover, a half shifts to the subtler primaryHover shade (the 5% white veil used elsewhere is
+    // invisible over primary). Applied per-half so hovering one side doesn't tint the whole pill.
+    val hoverTint = colors.primaryHover
     val fg = if (!enabled) colors.onFaint else if (focused) Tokens.OverlayEmphasisText else Color.White
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
         Row(
@@ -354,6 +408,7 @@ private fun PlayPill(
             // Left: Play the current file.
             Row(
                 Modifier.then(if (enabled) Modifier.focusItem(interaction, onConfirm = onPlay) else Modifier)
+                    .background(if (enabled && playHovered) hoverTint else Color.Transparent)
                     .padding(start = 24.dp, end = if (multi) 14.dp else 24.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -365,7 +420,10 @@ private fun PlayPill(
             if (multi) {
                 Box(Modifier.width(1.dp).height(22.dp).background(fg.copy(alpha = 0.5f)))
                 Box(
-                    Modifier.clickable { open = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+                    Modifier.background(if (caretHovered) hoverTint else Color.Transparent)
+                        .hoverable(caretInteraction)
+                        .clickable(interactionSource = caretInteraction, indication = null) { open = true }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(Icons.Filled.ArrowDropDown, "Choose file to play", tint = fg, modifier = Modifier.size(22.dp))
@@ -412,26 +470,30 @@ private fun PlayPill(
 }
 
 @Composable
-private fun CircleAction(icon: ImageVector, desc: String, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
+private fun CircleAction(icon: ImageVector, desc: String, enabled: Boolean = true, active: Boolean = false, tooltip: String? = null, onClick: () -> Unit) {
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
-    Box(
-        Modifier.size(44.dp).clip(CircleShape)
-            .background(if (focused) colors.surfaceStrong else colors.surface)
-            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), CircleShape)
-            .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            icon, desc,
-            tint = when {
-                !enabled -> colors.onFaint
-                active -> colors.primary
-                else -> colors.onMuted
-            },
-            modifier = Modifier.size(20.dp),
-        )
+    val hovered = interaction.isHovered()
+    dev.argosy.desktop.ui.Tooltip(tooltip) {
+        Box(
+            Modifier.size(44.dp).clip(CircleShape)
+                .background(if (focused) colors.surfaceStrong else colors.surface)
+                .hoverHighlight(enabled && hovered && !focused)
+                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), CircleShape)
+                .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon, desc,
+                tint = when {
+                    !enabled -> colors.onFaint
+                    active -> colors.primary
+                    else -> colors.onMuted
+                },
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 
@@ -459,6 +521,7 @@ private fun StatusPicker(app: AppState, game: Game) {
     val current = STATUS_OPTIONS.firstOrNull { it.value == game.status }
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
     // Icons for every active state (status enum in the accent colour; the toggles muted). A pill grows
     // to fit them; with nothing set it's a single neutral icon (circle-like).
     val activeIcons = buildList {
@@ -468,20 +531,23 @@ private fun StatusPicker(app: AppState, game: Game) {
         if (game.isHidden) add(Icons.Filled.VisibilityOff to false)
     }
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
-        Row(
-            Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
-                .background(if (focused) colors.surfaceStrong else colors.surface)
-                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-                .focusItem(interaction, onConfirm = { open = true })
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (activeIcons.isEmpty()) {
-                Icon(Icons.Filled.Adjust, "Status", tint = colors.onMuted, modifier = Modifier.size(20.dp))
-            } else {
-                activeIcons.forEach { (ic, primary) ->
-                    Icon(ic, null, tint = if (primary) colors.primary else colors.onMuted, modifier = Modifier.size(20.dp))
+        dev.argosy.desktop.ui.Tooltip("Status: ${activeIcons.size} Active") {
+            Row(
+                Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
+                    .background(if (focused) colors.surfaceStrong else colors.surface)
+                    .hoverHighlight(hovered && !focused)
+                    .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+                    .focusItem(interaction, onConfirm = { open = true })
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (activeIcons.isEmpty()) {
+                    Icon(Icons.Filled.Adjust, "Status", tint = colors.onMuted, modifier = Modifier.size(20.dp))
+                } else {
+                    activeIcons.forEach { (ic, primary) ->
+                        Icon(ic, null, tint = if (primary) colors.primary else colors.onMuted, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
         }
@@ -566,7 +632,7 @@ private fun DownloadControl(app: AppState, game: Game, onShowFiles: () -> Unit) 
     // Single-file games download straight from the button; multi-file games send the user to the
     // Files tab to pick which file(s) to download.
     val fileCount = remember(game.id) { app.gameFiles(game).size }
-    CircleAction(Icons.Filled.Download, "Download") {
+    CircleAction(Icons.Filled.Download, "Download", tooltip = "Download") {
         if (fileCount > 1) onShowFiles() else app.download(game)
     }
 }
@@ -576,14 +642,18 @@ private fun DownloadControl(app: AppState, game: Game, onShowFiles: () -> Unit) 
 @Composable
 private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
     val colors = LocalArgosyColors.current
+    val interaction = rememberInteraction()
+    val hovered = interaction.isHovered()
     var open by remember { mutableStateOf(false) }
     var anchorHeight by remember { mutableStateOf(0) }
     val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
         Row(
             Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+                .hoverHighlight(hovered)
                 .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-                .clickable { open = true }.padding(horizontal = 14.dp),
+                .hoverable(interaction)
+                .clickable(interactionSource = interaction, indication = null) { open = true }.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -650,14 +720,18 @@ private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
 @Composable
 private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: ImageVector, value: Int, tint: Color, onSet: (Int) -> Unit) {
     val colors = LocalArgosyColors.current
+    val interaction = rememberInteraction()
+    val hovered = interaction.isHovered()
     var open by remember { mutableStateOf(false) }
     var anchorHeight by remember { mutableStateOf(0) }
     val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
         Row(
             Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
+                .hoverHighlight(hovered)
                 .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-                .clickable { open = true }.padding(horizontal = 14.dp),
+                .hoverable(interaction)
+                .clickable(interactionSource = interaction, indication = null) { open = true }.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -731,10 +805,14 @@ fun PrimaryAction(label: String, icon: ImageVector, color: Color? = null, onClic
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
+    // Filled button: hover shifts to the subtler primaryHover shade (matching the Play button), since
+    // the 5% white veil used on surface buttons is invisible over a filled colour.
+    val base = color ?: colors.primary
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(Tokens.RadiusPill))
-            .background(if (focused) Tokens.OverlayEmphasis else color ?: colors.primary)
+            .background(if (focused) Tokens.OverlayEmphasis else if (hovered) colors.primaryHover else base)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -751,10 +829,12 @@ fun androidx.compose.foundation.layout.RowScope.SecondaryAction(label: String, i
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
     Row(
         Modifier.weight(1f)
             .clip(RoundedCornerShape(Tokens.RadiusPill))
             .background(if (focused) colors.surfaceStrong else colors.surface)
+            .hoverHighlight(hovered && !focused)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
@@ -787,31 +867,76 @@ private fun DetailTabBar(app: AppState, game: Game, selected: DetailTab, mediaCo
         TabSpec("Save Data", DetailTab.SAVES, if (saveCount > 0) "$saveCount" else null),
         TabSpec("Metadata", null),
     )
-    Box(Modifier.fillMaxWidth()) {
+    // Each tab reports its left/width (relative to this Box) so the single underline can slide + resize
+    // to the selected tab, instead of the highlight vanishing and reappearing in place.
+    val tabBounds = remember { mutableStateMapOf<DetailTab, Pair<Dp, Dp>>() }
+    var barCoords by remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+    Box(Modifier.fillMaxWidth().onGloballyPositioned { barCoords = it }) {
         // Full-width hairline sitting under all the tab titles.
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp).background(colors.onFaint.copy(alpha = 0.25f)))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
             specs.forEach { spec ->
-                TabItem(spec, selected = spec.tab != null && spec.tab == selected, enabled = spec.tab != null) {
-                    spec.tab?.let(onSelect)
-                }
+                TabItem(
+                    spec,
+                    selected = spec.tab != null && spec.tab == selected,
+                    enabled = spec.tab != null,
+                    barCoords = barCoords,
+                    onBounds = { left, width -> spec.tab?.let { tabBounds[it] = left to width } },
+                ) { spec.tab?.let(onSelect) }
             }
+        }
+        // The one animated underline, translating between tabs.
+        val target = tabBounds[selected]
+        if (target != null) {
+            val animLeft by animateDpAsState(target.first, label = "tabUnderlineX")
+            val animWidth by animateDpAsState(target.second, label = "tabUnderlineW")
+            Box(
+                Modifier.align(Alignment.BottomStart).offset(x = animLeft).width(animWidth).height(2.5.dp)
+                    .drawBehind {
+                        // Bleed 10px past each end of the title (draw-time, so it doesn't affect layout).
+                        val bleed = 10.dp.toPx()
+                        drawRoundRect(
+                            color = colors.primary,
+                            topLeft = androidx.compose.ui.geometry.Offset(-bleed, 0f),
+                            size = androidx.compose.ui.geometry.Size(size.width + bleed * 2f, size.height),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
+                        )
+                    },
+            )
         }
     }
 }
 
 @Composable
-private fun TabItem(spec: TabSpec, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
+private fun TabItem(
+    spec: TabSpec,
+    selected: Boolean,
+    enabled: Boolean,
+    barCoords: androidx.compose.ui.layout.LayoutCoordinates?,
+    onBounds: (Dp, Dp) -> Unit,
+    onClick: () -> Unit,
+) {
     val colors = LocalArgosyColors.current
+    val density = LocalDensity.current
+    val interaction = rememberInteraction()
+    val hovered = enabled && interaction.isHovered()
+    // Hovering previews the active look (stark white title) without the underline, which only the
+    // actually-selected tab gets.
+    val active = selected || hovered
     val textColor = when {
-        selected -> Color.White
+        active -> Color.White
         enabled -> colors.onMuted
         else -> colors.onFaint
     }
     Column(
-        (if (enabled) Modifier.clickable { onClick() } else Modifier)
-            // Size to the title so the underline (fillMaxWidth) spans just this tab, not the whole row.
-            .width(androidx.compose.foundation.layout.IntrinsicSize.Max),
+        (if (enabled) Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = null) { onClick() } else Modifier)
+            // Size to the title so the reported width spans just this tab, not the whole row.
+            .width(androidx.compose.foundation.layout.IntrinsicSize.Max)
+            .onGloballyPositioned { coords ->
+                val bar = barCoords ?: return@onGloballyPositioned
+                val left = bar.localPositionOf(coords, androidx.compose.ui.geometry.Offset.Zero).x
+                onBounds(with(density) { left.toDp() }, with(density) { coords.size.width.toDp() })
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(
@@ -819,25 +944,17 @@ private fun TabItem(spec: TabSpec, selected: Boolean, enabled: Boolean, onClick:
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             modifier = Modifier.padding(top = 2.dp, bottom = 10.dp),
         ) {
-            Text(spec.label, color = textColor, fontSize = Tokens.FontMd, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-            spec.badge?.let { CountBadge(it, selected) }
+            // Reserve the bold width with an invisible SemiBold copy, so toggling the visible weight on
+            // hover/selection never reflows the tabs (and thus never drifts the underline).
+            Box(contentAlignment = Alignment.Center) {
+                Text(spec.label, color = Color.Transparent, fontSize = Tokens.FontMd, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(spec.label, color = textColor, fontSize = Tokens.FontMd, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+            }
+            spec.badge?.let { CountBadge(it, active) }
         }
-        // Colored underline for the selected tab, drawn 10px past each end of the title (draw-time,
-        // so the bleed doesn't affect layout).
-        val underline = colors.primary
-        Box(
-            Modifier.fillMaxWidth().height(2.5.dp).drawBehind {
-                if (selected) {
-                    val bleed = 10.dp.toPx()
-                    drawRoundRect(
-                        color = underline,
-                        topLeft = androidx.compose.ui.geometry.Offset(-bleed, 0f),
-                        size = androidx.compose.ui.geometry.Size(size.width + bleed * 2f, size.height),
-                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()),
-                    )
-                }
-            },
-        )
+        // The colored underline itself is drawn once by the parent (so it can animate between tabs);
+        // this spacer just reserves its 2.5dp of height so the hairline sits in the same place.
+        Spacer(Modifier.height(2.5.dp))
     }
 }
 
@@ -1270,6 +1387,12 @@ private fun ServerFileRow(
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+/** A screenshot to display: a server [url] and/or a locally-saved file path, plus its library name. */
+private data class ShotItem(val url: String?, val savedPath: String?, val fileName: String) {
+    /** What the lightbox opens — the local copy if we have it, else the remote URL. */
+    val source: String get() = savedPath ?: url.orEmpty()
+}
+
 @Composable
 private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit) {
     val colors = LocalArgosyColors.current
@@ -1279,25 +1402,33 @@ private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit
     }
 
     var rom by remember(game.id) { mutableStateOf<dev.argosy.core.api.RomMRom?>(null) }
-    var error by remember(game.id) { mutableStateOf<String?>(null) }
     var loading by remember(game.id) { mutableStateOf(true) }
     var reloadKey by remember(game.id) { mutableStateOf(0) }
 
     LaunchedEffect(game.id, reloadKey) {
-        loading = true; error = null
-        app.loadServerRom(game)
-            .onSuccess { rom = it }
-            .onFailure { error = it.message ?: "Failed to load media" }
+        loading = true
+        app.loadServerRom(game).onSuccess { rom = it }
         loading = false
     }
 
-    // Screenshots are pulled on-request only when this tab is shown; nothing is fetched during sync.
-    val shots = remember(rom) {
-        val r = rom ?: return@remember emptyList<String>()
-        (r.pathScreenshots + r.urlScreenshots + r.mergedScreenshots).filter { it.isNotBlank() }.distinct()
+    val savedFiles = remember(game.id, reloadKey) { app.savedMediaFiles(game) }
+    // Online: the server's screenshot list (each shown from its saved copy when present, else streamed).
+    // Server unavailable (offline / fetch failed): whatever's been downloaded locally, so downloaded
+    // games still show their media without a connection.
+    val shots = remember(rom, savedFiles) {
+        val serverUrls = rom?.let { (it.pathScreenshots + it.urlScreenshots + it.mergedScreenshots).filter { s -> s.isNotBlank() }.distinct() }.orEmpty()
+        if (serverUrls.isNotEmpty()) {
+            serverUrls.map { url ->
+                val name = url.substringBefore('?').substringAfterLast('/').ifBlank { "screenshot.jpg" }
+                ShotItem(url = url, savedPath = app.savedMediaPath(game, name), fileName = name)
+            }
+        } else {
+            savedFiles.map { path -> ShotItem(url = null, savedPath = path, fileName = java.io.File(path).name) }
+        }
     }
-    val videoId = rom?.youtubeVideoId
-    val hasManual = game.manualUrl != null || rom?.hasManual == true
+    val videoId = rom?.youtubeVideoId ?: game.youtubeVideoId
+    val hasManual = game.manualUrl != null || rom?.hasManual == true || app.manualOnDisk(game)
+    val serverUnavailable = rom == null
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -1306,7 +1437,8 @@ private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                "Media is streamed from the server for viewing and isn't saved unless you download it.",
+                if (serverUnavailable && shots.isNotEmpty()) "Server unavailable — showing media downloaded to this device."
+                else "Media is streamed from the server for viewing and isn't saved unless you download it.",
                 color = colors.onFaint,
                 fontSize = Tokens.FontSm,
                 modifier = Modifier.weight(1f),
@@ -1318,10 +1450,16 @@ private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 when {
-                    loading && rom == null -> item { Text("Loading media…", color = colors.onFaint, fontSize = Tokens.FontSm) }
-                    error != null && rom == null -> item { Text("Couldn't load media. Tap Refresh to retry.\n$error", color = Tokens.Warning, fontSize = Tokens.FontSm) }
+                    loading && rom == null && shots.isEmpty() -> item { Text("Loading media…", color = colors.onFaint, fontSize = Tokens.FontSm) }
                     videoId == null && shots.isEmpty() && !hasManual ->
-                        item { Text("No media reported by the server for this game.", color = colors.onFaint, fontSize = Tokens.FontSm) }
+                        item {
+                            Text(
+                                if (serverUnavailable) "No media has been downloaded for this game, and the server is unavailable."
+                                else "No media reported by the server for this game.",
+                                color = colors.onFaint,
+                                fontSize = Tokens.FontSm,
+                            )
+                        }
                     else -> {
                         if (videoId != null) {
                             item { MediaSectionLabel("Video") }
@@ -1331,9 +1469,8 @@ private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit
                             item { MediaSectionLabel("Screenshots") }
                             item {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    shots.forEachIndexed { index, shot ->
-                                        val name = shot.substringBefore('?').substringAfterLast('/').ifBlank { "screenshot-$index.jpg" }
-                                        ScreenshotTile(app = app, game = game, url = shot, fileName = name, onOpen = { onOpenLightbox(shot) })
+                                    shots.forEach { shot ->
+                                        ScreenshotTile(app = app, game = game, shot = shot, onOpen = { onOpenLightbox(shot.source) })
                                     }
                                 }
                             }
@@ -1409,26 +1546,28 @@ private fun VideoCard(app: AppState, videoId: String) {
     }
 }
 
-/** A screenshot thumbnail: click to enlarge. A Download chip appears only until it's saved to the library. */
+/** A screenshot thumbnail: click to enlarge. Shows from the saved local copy when present (so it works
+ *  offline); otherwise streams from the server with a Download chip until it's saved to the library. */
 @Composable
-private fun ScreenshotTile(app: AppState, game: Game, url: String, fileName: String, onOpen: () -> Unit) {
+private fun ScreenshotTile(app: AppState, game: Game, shot: ShotItem, onOpen: () -> Unit) {
     val colors = LocalArgosyColors.current
-    val painter = rememberRemoteImage(url, app::fetchMediaTemp)
-    var saved by remember(url) { mutableStateOf(app.mediaSaved(game, fileName)) }
-    var busy by remember(url) { mutableStateOf(false) }
+    val painter = if (shot.savedPath != null) rememberLocalPainter(shot.savedPath) else rememberRemoteImage(shot.url, app::fetchMediaTemp)
+    var saved by remember(shot.source) { mutableStateOf(shot.savedPath != null || app.mediaSaved(game, shot.fileName)) }
+    var busy by remember(shot.source) { mutableStateOf(false) }
+    val downloadUrl = shot.url
     GlassPanel(Modifier.width(220.dp).aspectRatio(16f / 9f).clickable { onOpen() }) {
         if (painter != null) {
             Image(painter, contentDescription = "Screenshot", modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.RadiusCard)), contentScale = ContentScale.Crop)
         } else {
             Box(Modifier.fillMaxSize().background(colors.surfaceStrong))
         }
-        // Only offer Download while the screenshot isn't already saved to the library.
-        if (!saved) {
+        // Offer Download only when there's a server URL to fetch and it isn't already saved.
+        if (!saved && downloadUrl != null) {
             Box(Modifier.align(Alignment.BottomEnd).padding(6.dp)) {
                 FilterChip(if (busy) "Saving..." else "Download", false, outlined = true) {
                     if (!busy) {
                         busy = true
-                        app.scope.launch { saved = app.saveMediaAsset(game, url, fileName); busy = false }
+                        app.scope.launch { saved = app.saveMediaAsset(game, downloadUrl, shot.fileName); busy = false }
                     }
                 }
             }
@@ -1436,11 +1575,13 @@ private fun ScreenshotTile(app: AppState, game: Game, url: String, fileName: Str
     }
 }
 
-/** Full-screen overlay showing a media asset at full size; click anywhere to dismiss. */
+/** Full-screen overlay showing a media asset at full size; click anywhere to dismiss. [source] is a
+ *  local file path (shown offline) or a remote URL. */
 @Composable
-private fun MediaLightbox(app: AppState, url: String, onDismiss: () -> Unit) {
+private fun MediaLightbox(app: AppState, source: String, onDismiss: () -> Unit) {
     val colors = LocalArgosyColors.current
-    val painter = rememberRemoteImage(url, app::fetchMediaTemp)
+    val isLocal = remember(source) { source.isNotBlank() && java.io.File(source).exists() }
+    val painter = if (isLocal) rememberLocalPainter(source) else rememberRemoteImage(source, app::fetchMediaTemp)
     // Fully hide the section back/forward arrows while the full-screen preview is up.
     androidx.compose.runtime.DisposableEffect(Unit) {
         app.setOverlayOpen(true)

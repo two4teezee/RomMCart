@@ -1,5 +1,7 @@
 package dev.argosy.core.savesync
 
+import dev.argosy.core.activity.ActivityCategory
+import dev.argosy.core.activity.ActivityStatus
 import dev.argosy.core.api.RomMConnection
 import dev.argosy.core.api.RomMSave
 import dev.argosy.core.api.RomMState
@@ -37,6 +39,7 @@ class SaveSyncEngine(
     private val emulatorDao: EmulatorDao,
     private val configDao: EmulatorConfigDao,
     private val saveSyncDao: SaveSyncDao,
+    private val activityLog: dev.argosy.core.activity.ActivityLog,
 ) {
     private val log = LoggerFactory.getLogger("dev.argosy.core.savesync.SaveSyncEngine")
 
@@ -134,6 +137,10 @@ class SaveSyncEngine(
     /** Count of known local save + state records for a game (for the Save Data tab badge). */
     fun localRecordCount(gameId: Long): Int = saveSyncDao.getByGame(gameId).size
 
+    /** Game ids that have at least one save file / save state (for the library filters). */
+    fun gameIdsWithSaves(): Set<Long> = saveSyncDao.gameIdsWith(SaveKind.SAVE)
+    fun gameIdsWithSaveStates(): Set<Long> = saveSyncDao.gameIdsWith(SaveKind.STATE)
+
     suspend fun snapshot(game: Game): SavesSnapshot = withContext(Dispatchers.IO) {
         val emulator = emulatorFor(game)
         // Local scanning must never take down the server-side view — a filesystem/config quirk on
@@ -188,15 +195,47 @@ class SaveSyncEngine(
             val emulator = emulatorFor(game) ?: error("No emulator assigned for ${game.platformSlug}")
             val handler = handlerFor(emulator) ?: error("No save handler for ${emulator.name}")
             val server = connection.api?.getSaves(romId = game.rommId) ?: emptyList()
-            downloadSave(game, emulator, handler, saveId, server)
+            activityLog.track(ActivityCategory.SAVE, game.title, "Save download", retry = { downloadServerSave(game, saveId) }) {
+                downloadSave(game, emulator, handler, saveId, server)
+            }
         }
+    }
+
+    /**
+     * Pre-launch sync: pulls the latest save AND latest state from the server so a session starts with
+     * the newest data (e.g. after playing on another device). Saves go through the normal bidirectional
+     * reconcile; the newest server state is downloaded when the client doesn't already hold it.
+     */
+    suspend fun syncBeforeLaunch(game: Game): Result<SyncOutcome> = withContext(Dispatchers.IO) {
+        val outcome = syncGame(game) // saves (self-gates on saveSyncEnabled / connection / rommId)
+        runCatching {
+            if (settings.current.saveSyncEnabled && game.rommId != null) {
+                val emulator = emulatorFor(game)
+                val handler = emulator?.let { handlerFor(it) }
+                if (emulator != null && handler != null) downloadLatestState(game, emulator, handler)
+            }
+        }
+        outcome
+    }
+
+    /** Downloads the newest server state for a game if the client doesn't already have that state locally. */
+    private suspend fun downloadLatestState(game: Game, emulator: Emulator, handler: SaveHandler) {
+        val api = connection.api ?: return
+        val rommId = game.rommId ?: return
+        val serverStates = runCatching { api.getStates(romId = rommId) }.getOrDefault(emptyList())
+        // updatedAt is ISO-8601, so a lexicographic max is chronological.
+        val latest = serverStates.maxByOrNull { it.updatedAt ?: "" } ?: return
+        val alreadyHave = saveSyncDao.getByGame(game.id, SaveKind.STATE).any { it.serverSaveId == latest.id }
+        if (!alreadyHave) runCatching { downloadState(game, emulator, handler, latest.id, serverStates) }
     }
 
     /** Uploads a local save (identified by its sync record) to the server. */
     suspend fun uploadLocalSave(game: Game, record: SaveSyncRecord): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val emulator = emulatorFor(game) ?: error("No emulator assigned for ${game.platformSlug}")
-            uploadSave(game, emulator, record)
+            activityLog.track(ActivityCategory.SAVE, game.title, "Save upload · ${record.fileName}", retry = { uploadLocalSave(game, record) }) {
+                uploadSave(game, emulator, record)
+            }
         }
     }
 
@@ -206,7 +245,9 @@ class SaveSyncEngine(
             val emulator = emulatorFor(game) ?: error("No emulator assigned for ${game.platformSlug}")
             val handler = handlerFor(emulator) ?: error("No save handler for ${emulator.name}")
             val server = connection.api?.getStates(romId = game.rommId) ?: emptyList()
-            downloadState(game, emulator, handler, stateId, server)
+            activityLog.track(ActivityCategory.SAVE, game.title, "State download", retry = { downloadServerState(game, stateId) }) {
+                downloadState(game, emulator, handler, stateId, server)
+            }
         }
     }
 
@@ -214,7 +255,9 @@ class SaveSyncEngine(
     suspend fun uploadLocalState(game: Game, record: SaveSyncRecord): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val emulator = emulatorFor(game) ?: error("No emulator assigned for ${game.platformSlug}")
-            uploadState(game, emulator, record)
+            activityLog.track(ActivityCategory.SAVE, game.title, "State upload · ${record.fileName}", retry = { uploadLocalState(game, record) }) {
+                uploadState(game, emulator, record)
+            }
         }
     }
 
@@ -237,6 +280,9 @@ class SaveSyncEngine(
             val onDevice = record.localPath?.let { File(it).exists() } == true
             val changed = onDevice && record.localHash != null && record.localHash != record.lastUploadedHash
             if (changed) runCatching { uploadState(game, emulator, record) }.onSuccess { uploaded++ }
+        }
+        if (uploaded > 0) {
+            activityLog.log(ActivityCategory.SAVE, game.title, "State upload · $uploaded state${if (uploaded == 1) "" else "s"}", ActivityStatus.SUCCESS)
         }
         uploaded
     }
@@ -337,7 +383,7 @@ class SaveSyncEngine(
      * States stay manual, via [downloadServerState]/[uploadLocalState] per item in the UI.
      */
     suspend fun syncGame(game: Game): Result<SyncOutcome> = withContext(Dispatchers.IO) {
-        runCatching {
+        val result = runCatching {
             if (!settings.current.saveSyncEnabled) return@runCatching SyncOutcome(skipped = "Save sync is turned off in Settings")
             val api = connection.api ?: return@runCatching SyncOutcome(skipped = "Not connected to the server")
             if (game.rommId == null) return@runCatching SyncOutcome(skipped = "This game isn't linked to the server")
@@ -356,6 +402,16 @@ class SaveSyncEngine(
             _conflicts.value = saveSyncDao.getConflicts()
             outcome
         }
+        // Log to the activity feed only when the reconcile actually did (or attempted) something.
+        result.onSuccess { o ->
+            when {
+                o.failed > 0 -> activityLog.log(ActivityCategory.SAVE, game.title, "Save sync", ActivityStatus.FAILED, o.summary(), retry = { syncGame(game) })
+                o.uploaded + o.downloaded + o.conflicts > 0 -> activityLog.log(ActivityCategory.SAVE, game.title, "Save sync", ActivityStatus.SUCCESS)
+            }
+        }.onFailure {
+            activityLog.log(ActivityCategory.SAVE, game.title, "Save sync", ActivityStatus.FAILED, it.message, retry = { syncGame(game) })
+        }
+        result
     }
 
     private suspend fun negotiate(

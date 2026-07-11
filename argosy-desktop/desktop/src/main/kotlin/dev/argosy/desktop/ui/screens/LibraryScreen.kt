@@ -2,118 +2,319 @@ package dev.argosy.desktop.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.argosy.core.model.Game
 import dev.argosy.desktop.app.AppState
 import dev.argosy.desktop.app.Screen
+import dev.argosy.desktop.theme.ArtBackdrop
 import dev.argosy.desktop.theme.LocalArgosyColors
 import dev.argosy.desktop.theme.Tokens
 import dev.argosy.desktop.ui.focusItem
+import dev.argosy.desktop.ui.hoverHighlight
 import dev.argosy.desktop.ui.isFocused
+import dev.argosy.desktop.ui.isHovered
 import dev.argosy.desktop.ui.rememberInteraction
 
 @Composable
 fun LibraryScreen(app: AppState, platformId: Long?) {
     val colors = LocalArgosyColors.current
     val library by app.library.collectAsState()
-    val settings by app.settingsFlow.collectAsState()
+    val title = platformId?.let { app.platformById(it)?.displayName } ?: "Library"
+    val visibleGames = remember(library, platformId) {
+        if (platformId != null) app.gamesForPlatform(platformId) else library.allGames
+    }
+    LibraryBrowser(
+        app = app,
+        title = title,
+        visibleGames = visibleGames,
+        showPlatformFacet = platformId == null,
+        hiddenGames = { app.hiddenGames(platformId) },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
 
-    val platform = platformId?.let { app.platformById(it) }
-    val title = platform?.displayName ?: "Library"
+/**
+ * The shared Library experience: a toolbar (search, A–Z sort, grid/list, downloaded, filters), the
+ * game grid/list with its alphabet index, and the docked full-height filter panel over an optional
+ * blurred backdrop. Used by the platform/all-library screen and the collection detail view.
+ *
+ * [visibleGames] is the non-hidden pool; [hiddenGames] is folded in only when the Status filter opts
+ * into "Hidden". Filter/sort/scroll/view state is remembered per host screen via rememberSaveable.
+ */
+@Composable
+fun LibraryBrowser(
+    app: AppState,
+    title: String,
+    visibleGames: List<Game>,
+    showPlatformFacet: Boolean,
+    modifier: Modifier = Modifier,
+    showBackdrop: Boolean = true,
+    hiddenGames: () -> List<Game> = { emptyList() },
+) {
+    val colors = LocalArgosyColors.current
+    val library by app.library.collectAsState()
 
     // rememberSaveable (+ the SaveableStateHolder in RootShell keyed per screen) preserves the
     // filter/sort/scroll state across navigation, so returning from a game restores this exact view.
-    // Each platform screen and the all-library view get their own saved slot via the screen key.
     var filters by rememberSaveable(stateSaver = LibraryFilterStateSaver) { mutableStateOf(LibraryFilterState()) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
-    var showHiddenOnly by rememberSaveable { mutableStateOf(false) }
+    var listView by rememberSaveable { mutableStateOf(false) }
+    var listSort by rememberSaveable(stateSaver = ListSortStateSaver) { mutableStateOf(ListSortState()) }
     val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
 
-    val baseGames = remember(library, platformId, showHiddenOnly) {
-        if (showHiddenOnly) {
-            app.hiddenGames(platformId)
-        } else if (platformId != null) {
-            app.gamesForPlatform(platformId)
-        } else {
-            library.allGames
-        }
+    // Hidden games are normally excluded; they're only pulled into the pool when the Status filter
+    // opts in to "Hidden" (so it can then match them).
+    val includeHidden = LibraryFilterOptions.HIDDEN in filters.statuses
+    val baseGames = remember(visibleGames, includeHidden) {
+        if (includeHidden) visibleGames + hiddenGames() else visibleGames
     }
-    val options = remember(baseGames, platformId) {
-        LibraryFilterOptions(baseGames, showPlatform = platformId == null) { id -> app.platformById(id)?.displayName ?: "Unknown" }
+    val options = remember(baseGames, showPlatformFacet) {
+        LibraryFilterOptions(baseGames, showPlatform = showPlatformFacet) { id -> app.platformById(id)?.displayName ?: "Unknown" }
     }
-    val games = remember(baseGames, filters) { baseGames.applyLibraryFilters(filters) }
+    val savesIds = remember(library) { app.gamesWithSaves() }
+    val stateIds = remember(library) { app.gamesWithSaveStates() }
+    val games = remember(baseGames, filters, savesIds, stateIds) { baseGames.applyLibraryFilters(filters, savesIds, stateIds) }
 
-    Column(Modifier.fillMaxSize().background(colors.base)) {
+    Box(modifier.fillMaxSize()) {
+        // Backdrop (a random cover) is drawn by the window-level BackdropLayer; register it here — but
+        // only when this browser owns the backdrop (the collection detail registers its own instead).
+        if (showBackdrop) dev.argosy.desktop.ui.RegisterBackdrop(rememberRandomBoxArt(games))
+        // Header + body sit in a column beside the filter panel, so the panel spans the full window
+        // height (top to bottom) rather than only the area below the header.
+        Row(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Column(Modifier.padding(end = 24.dp)) {
-                Text(title, color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
-                Text("${games.size} games", color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 2.dp))
+            // fill = false keeps short titles compact (chips stay grouped next to them); long platform
+            // names are capped to the leftover space and truncate instead of pushing the chips off-screen.
+            Column(Modifier.weight(1f, fill = false).padding(end = 24.dp)) {
+                Text(
+                    title,
+                    color = colors.onBase,
+                    fontSize = Tokens.Font3xl,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                Text("${games.size} games", color = colors.onMuted, fontSize = Tokens.FontSm, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
             }
             LibrarySearchField(filters.searchTerm, onValueChange = { filters = filters.copy(searchTerm = it) }, modifier = Modifier.width(220.dp).padding(end = 16.dp))
-            FilterChip("A-Z", filters.sort == LibrarySort.ALPHA, outlined = true) { filters = filters.copy(sort = LibrarySort.ALPHA) }
-            FilterChip("Recent", filters.sort == LibrarySort.RECENT, outlined = true) { filters = filters.copy(sort = LibrarySort.RECENT) }
-            FilterChip("Favorites", filters.favoritesOnly, outlined = true) { filters = filters.copy(favoritesOnly = !filters.favoritesOnly) }
-            FilterChip("Downloaded", filters.downloadedOnly, outlined = true) { filters = filters.copy(downloadedOnly = !filters.downloadedOnly) }
-            FilterChip("Hidden", showHiddenOnly, outlined = true) { showHiddenOnly = !showHiddenOnly }
-            FilterChip(
-                if (filters.activeFacetCount > 0) "Filters (${filters.activeFacetCount})" else "Filters",
-                showFilters || filters.activeFacetCount > 0,
-                outlined = true,
+            // A–Z sort as a two-sided pill: ascending (A→Z) / descending (Z→A), selecting alpha sort.
+            // Disabled in list view, where sorting is driven by the clickable column headers instead.
+            AlphaSortToggle(active = filters.sort == LibrarySort.ALPHA, ascending = filters.sortAscending, enabled = !listView) { asc ->
+                filters = filters.copy(sort = LibrarySort.ALPHA, sortAscending = asc)
+            }
+            ViewModeToggle(listView) { listView = it }
+            // Quick access to the Downloaded SHOW toggle; clicking flips between all and only.
+            IconPillButton(Icons.Filled.Download, "Downloaded", active = filters.downloaded == TriToggle.ONLY, tooltip = "View Downloaded Only") {
+                filters = filters.copy(downloaded = if (filters.downloaded == TriToggle.ONLY) TriToggle.ALL else TriToggle.ONLY)
+            }
+            IconPillButton(
+                Icons.Filled.FilterList,
+                "Filters",
+                active = showFilters || filters.activeFacetCount > 0,
+                badge = filters.activeFacetCount,
+                tooltip = "Filter: ${filters.activeFacetCount} Active",
             ) { showFilters = !showFilters }
         }
 
-        Row(Modifier.fillMaxSize()) {
-            dev.argosy.desktop.ui.IndexedGrid(
-                gridState = gridState,
-                sortKeys = games.map { it.sortTitle },
-                columns = GridCells.Adaptive(minSize = 150.dp),
-                modifier = Modifier.weight(1f).fillMaxSize().padding(start = Tokens.RowPad - 6.dp),
-                showAlphabet = filters.sort == LibrarySort.ALPHA,
-            ) {
-                items(games, key = { it.id }) { game ->
-                    GameCard(
-                        game,
-                        onOpen = { app.openGame(game.id) },
-                        // While browsing hidden games, the useful quick action is unhiding them
-                        // rather than favoriting — there'd otherwise be no way to unhide short
-                        // of visiting the detail page for a game the grid doesn't even show.
-                        onContext = { if (showHiddenOnly) app.toggleHidden(game) else app.toggleFavorite(game) },
-                    )
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            if (listView) {
+                val sortedGames = remember(games, listSort) {
+                    games.sortedForList(listSort) { id -> app.platformById(id)?.displayName ?: "" }
+                }
+                LibraryListView(
+                    app = app,
+                    games = sortedGames,
+                    listState = listState,
+                    onOpen = { app.openGame(it.id, sortedGames.map { g -> g.id }) },
+                    onFavorite = { if (it.isHidden) app.toggleHidden(it) else app.toggleFavorite(it) },
+                    modifier = Modifier.weight(1f).fillMaxSize(),
+                    // The A–Z index is meaningful whenever the list is ordered by title (it inverts to
+                    // Z–A for descending).
+                    showAlphabet = listSort.column == LibraryListColumn.TITLE,
+                    sortColumn = listSort.column,
+                    ascending = listSort.ascending,
+                    onSort = { col ->
+                        listSort = if (listSort.column == col) listSort.copy(ascending = !listSort.ascending)
+                        else ListSortState(col, col.ascendingByDefault)
+                    },
+                )
+            } else {
+                dev.argosy.desktop.ui.IndexedGrid(
+                    gridState = gridState,
+                    sortKeys = games.map { it.sortTitle },
+                    columns = GridCells.Adaptive(minSize = 150.dp),
+                    modifier = Modifier.weight(1f).fillMaxSize().padding(start = Tokens.RowPad - 6.dp),
+                    showAlphabet = filters.sort == LibrarySort.ALPHA,
+                    descending = !filters.sortAscending,
+                ) {
+                    items(games, key = { it.id }) { game ->
+                        GameCard(
+                            game,
+                            onOpen = { app.openGame(game.id, games.map { it.id }) },
+                            // For a hidden game (shown via the Status=Hidden filter) the useful quick
+                            // action is unhiding it; otherwise favorite/unfavorite.
+                            onContext = { if (game.isHidden) app.toggleHidden(game) else app.toggleFavorite(game) },
+                        )
+                    }
                 }
             }
+        }
+        }
+        if (showFilters) {
+            // Tell the shell a right panel is open so it hides the nav arrows behind us.
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                app.setRightPanelOpen(true)
+                onDispose { app.setRightPanelOpen(false) }
+            }
+            LibraryFilterPanel(options, filters, onChange = { filters = it }, onClose = { showFilters = false })
+        }
+        }
+    }
+}
 
-            if (showFilters) {
-                // Tell the shell a right panel is open so it hides the nav arrows behind us.
-                androidx.compose.runtime.DisposableEffect(Unit) {
-                    app.setRightPanelOpen(true)
-                    onDispose { app.setRightPanelOpen(false) }
-                }
-                LibraryFilterPanel(options, filters, onChange = { filters = it })
+/**
+ * Picks a random game's cover from [games] for a blurred backdrop, keeping the same pick as long as
+ * that game stays in the (re-filtered) selection — so searching/sorting/filtering doesn't reshuffle
+ * the backdrop, but a pick that drops out of view is replaced.
+ */
+@Composable
+fun rememberRandomBoxArt(games: List<Game>): androidx.compose.ui.graphics.painter.Painter? {
+    var pickedId by rememberSaveable { mutableStateOf(-1L) }
+    val picked = remember(games, pickedId) {
+        games.firstOrNull { it.id == pickedId && !it.coverPath.isNullOrBlank() }
+            ?: games.filter { !it.coverPath.isNullOrBlank() }.randomOrNull()
+    }
+    LaunchedEffect(picked?.id) { picked?.let { pickedId = it.id } }
+    return dev.argosy.desktop.theme.rememberLocalPainter(picked?.coverPath)
+}
+
+/** Two-sided A–Z sort pill: ascending / descending, styled like the grid/list switcher. */
+@Composable
+fun AlphaSortToggle(active: Boolean, ascending: Boolean, enabled: Boolean = true, onSelect: (Boolean) -> Unit) {
+    val colors = LocalArgosyColors.current
+    Row(
+        Modifier.padding(end = 8.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
+            .border(1.dp, colors.onMuted.copy(alpha = if (enabled) 0.4f else 0.15f), RoundedCornerShape(Tokens.RadiusPill)),
+    ) {
+        ViewModeButton(Icons.Filled.ArrowUpward, "Sort A to Z", active = active && ascending, enabled = enabled, tooltip = "Sort Ascending") { onSelect(true) }
+        ViewModeButton(Icons.Filled.ArrowDownward, "Sort Z to A", active = active && !ascending, enabled = enabled, tooltip = "Sort Descending") { onSelect(false) }
+    }
+}
+
+/** Segmented grid/list view switcher for the Library. */
+@Composable
+fun ViewModeToggle(listView: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = LocalArgosyColors.current
+    Row(
+        Modifier.padding(end = 8.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
+            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill)),
+    ) {
+        ViewModeButton(Icons.Filled.GridView, "Grid view", active = !listView, tooltip = "Grid View") { onChange(false) }
+        ViewModeButton(Icons.AutoMirrored.Filled.ViewList, "List view", active = listView, tooltip = "Table View") { onChange(true) }
+    }
+}
+
+/** A pill button containing only an [icon] (Downloaded / Filters), with an optional count [badge]. */
+@Composable
+fun IconPillButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    desc: String,
+    active: Boolean,
+    badge: Int = 0,
+    tooltip: String? = null,
+    onClick: () -> Unit,
+) {
+    val colors = LocalArgosyColors.current
+    val interaction = rememberInteraction()
+    val hovered = interaction.isHovered()
+    Box(Modifier.padding(end = 8.dp)) {
+        dev.argosy.desktop.ui.Tooltip(tooltip) {
+            Box(
+                Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
+                    .background(if (active) colors.primary else colors.surface)
+                    .hoverHighlight(hovered && !active)
+                    .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+                    .hoverable(interaction)
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Icon(icon, contentDescription = desc, tint = if (active) Color.White else colors.onMuted, modifier = Modifier.size(20.dp))
             }
+        }
+        if (badge > 0) {
+            // Contrasts on both the active (primary) and inactive (surface) button backgrounds.
+            Box(
+                Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp)
+                    .size(16.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(Color.White),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("$badge", color = colors.primary, fontSize = Tokens.FontXs, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ViewModeButton(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, active: Boolean, enabled: Boolean = true, tooltip: String? = null, onClick: () -> Unit) {
+    val colors = LocalArgosyColors.current
+    val interaction = rememberInteraction()
+    val hovered = enabled && interaction.isHovered()
+    dev.argosy.desktop.ui.Tooltip(tooltip) {
+        Box(
+            Modifier.background(if (active && enabled) colors.primary else androidx.compose.ui.graphics.Color.Transparent)
+                .hoverHighlight(hovered && !(active && enabled))
+                .hoverable(interaction, enabled = enabled)
+                .clickable(enabled = enabled, onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            Icon(
+                icon,
+                contentDescription = desc,
+                tint = if (!enabled) colors.onFaint else if (active) androidx.compose.ui.graphics.Color.White else colors.onMuted,
+                modifier = Modifier.width(20.dp),
+            )
         }
     }
 }
@@ -123,10 +324,12 @@ fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, outlined
     val colors = LocalArgosyColors.current
     val interaction = rememberInteraction()
     val focused = enabled && interaction.isFocused()
+    val hovered = enabled && interaction.isHovered()
     Box(
         Modifier.padding(end = 8.dp)
             .clip(RoundedCornerShape(Tokens.RadiusPill))
             .background(if (active && enabled) colors.primary else if (focused) colors.surfaceStrong else colors.surface)
+            .hoverHighlight(hovered && !(active && enabled) && !focused)
             .then(if (outlined) Modifier.border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill)) else Modifier)
             .focusItem(interaction, onConfirm = { if (enabled) onClick() })
             .padding(horizontal = 16.dp, vertical = 8.dp),

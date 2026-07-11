@@ -42,6 +42,7 @@ class DownloadManager(
     private val firmwareDao: FirmwareDao,
     private val imageCache: dev.argosy.core.cache.ImageCache,
     private val mediaStore: dev.argosy.core.cache.MediaStore,
+    private val activityLog: dev.argosy.core.activity.ActivityLog,
     private val scope: CoroutineScope,
 ) {
     private val _queue = MutableStateFlow<List<DownloadItem>>(emptyList())
@@ -191,12 +192,25 @@ class DownloadManager(
             }.orEmpty()
             shots.forEach { url ->
                 val name = url.substringBefore('?').substringAfterLast('/').ifBlank { "screenshot.jpg" }
-                runCatching { mediaStore.saveToLibrary(url, game.platformSlug, game.title, name) }
+                runCatching { downloadMedia(game, url, name) }
             }
         }
         // Manual (into the shared Manuals folder), if the game has one and it isn't already local.
-        if (hasManual(game) && !manualOnDisk(game)) runCatching { fetchManual(game) }
+        if (hasManual(game) && !manualOnDisk(game)) runCatching { downloadManualTracked(game) }
     }
+
+    /** Downloads one media asset to the library, logging it to the activity feed. Returns true on success. */
+    suspend fun downloadMedia(game: Game, url: String, fileName: String): Boolean =
+        activityLog.track(dev.argosy.core.activity.ActivityCategory.MEDIA, game.title, "Media · $fileName", retry = { downloadMedia(game, url, fileName) }) {
+            mediaStore.saveToLibrary(url, game.platformSlug, game.title, fileName) ?: error("Download failed")
+            true
+        }
+
+    /** Downloads the manual to the Manuals folder, logging it to the activity feed. */
+    private suspend fun downloadManualTracked(game: Game): java.io.File =
+        activityLog.track(dev.argosy.core.activity.ActivityCategory.MEDIA, game.title, "Manual", retry = { downloadManualTracked(game) }) {
+            fetchManual(game).getOrThrow()
+        }
 
     /** Cancels a queued (waiting on a worker slot) or in-progress download. */
     fun cancel(id: Long) {
@@ -212,6 +226,15 @@ class DownloadManager(
 
     fun clearCompletedAndFailed() {
         downloadDao.clearCompletedAndFailed()
+        refresh()
+    }
+
+    /** Re-queues and restarts every failed download item. */
+    fun retryFailed() {
+        downloadDao.getAll().filter { it.status == DownloadStatus.FAILED }.forEach { item ->
+            downloadDao.updateStatus(item.id, DownloadStatus.QUEUED, null)
+            launchWorker(item.id)
+        }
         refresh()
     }
 
@@ -331,8 +354,27 @@ class DownloadManager(
         }
     }
 
-    /** All of a game's downloadable files (base + variants + discs). */
-    fun filesFor(game: Game): List<GameFile> = gameFileDao.getByGame(game.id)
+    /**
+     * All of a game's downloadable files (base + variants + discs), with each file's localPath
+     * reconciled against the on-disk folder. A library sync resets stored per-file paths, which would
+     * otherwise hide the multi-file play picker after a reboot until files are re-downloaded — so we
+     * re-derive (and persist) the path from disk here for anything actually present.
+     */
+    fun filesFor(game: Game): List<GameFile> {
+        val files = gameFileDao.getByGame(game.id)
+        if (files.isEmpty()) return files
+        val onDisk = gameDownloadDir(game).listFiles()?.filter { it.isFile }.orEmpty()
+        return files.map { f ->
+            if (f.localPath != null && File(f.localPath).exists()) return@map f
+            val s = sanitizeFileName(f.fileName)
+            val match = onDisk.firstOrNull { it.name == s }
+                ?: onDisk.firstOrNull { it.name.substringBeforeLast('.') == s.substringBeforeLast('.') }
+            when {
+                match != null -> { gameFileDao.setLocalPath(f.id, match.absolutePath); f.copy(localPath = match.absolutePath) }
+                else -> f.copy(localPath = null) // stored path is gone from disk
+            }
+        }
+    }
 
     /** The on-disk folder a game's files download into (mirrors [resolveDestDir]). */
     fun gameDownloadDir(game: Game): File {
