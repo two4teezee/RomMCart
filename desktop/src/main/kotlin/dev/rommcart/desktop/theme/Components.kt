@@ -1,0 +1,172 @@
+package dev.rommcart.desktop.theme
+
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.draw.paint
+
+/** Frosted glass panel: translucent fill + hairline border + rounded corners. */
+@Composable
+fun GlassPanel(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = Tokens.RadiusCard,
+    containerColor: Color? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val colors = LocalRomMCartColors.current
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(containerColor ?: colors.panel)
+            .border(1.dp, colors.panelBorder, RoundedCornerShape(cornerRadius)),
+        content = content,
+    )
+}
+
+/**
+ * Dual-layer blurred cover-art backdrop that cross-fades when the focused/hovered
+ * artwork changes. Mirrors RomM v2's .r-v2-bg layers.
+ */
+@Composable
+fun ArtBackdrop(
+    painter: Painter?,
+    modifier: Modifier = Modifier,
+    blurRadius: Dp = 42.dp,
+    zoom: Float = 1f,
+) {
+    val colors = LocalRomMCartColors.current
+    // clip so a >1 zoom (e.g. a platform icon blown up as texture) doesn't bleed past the backdrop.
+    Box(modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).background(colors.base)) {
+        Crossfade(targetState = painter, label = "backdrop") { p ->
+            if (p != null) {
+                androidx.compose.foundation.Image(
+                    painter = p,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().scale(zoom).blur(blurRadius),
+                )
+            }
+        }
+        // Gradient wash for legibility, darkened for a more subdued backdrop.
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to colors.base.copy(alpha = 0.55f),
+                    0.6f to colors.base.copy(alpha = 0.85f),
+                    1f to colors.base.copy(alpha = 0.98f),
+                ),
+            ),
+        )
+    }
+}
+
+/** A 2:3 box-art tile with focus scale/glow and elevation shadow. */
+@Composable
+fun BoxArtTile(
+    painter: Painter?,
+    title: String,
+    focused: Boolean,
+    modifier: Modifier = Modifier,
+    hovered: Boolean = false,
+    scaleOverride: Float? = null,
+) {
+    val colors = LocalRomMCartColors.current
+    // Mouse hover zooms the art like focus does (the highlight), but only focus draws the border.
+    // Callers can supply [scaleOverride] to drive the zoom themselves (e.g. to keep overlaid badges
+    // in step with the art) — otherwise it's animated locally.
+    val animated by animateFloatAsState(
+        targetValue = if (focused || hovered) Tokens.FocusScale else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+        label = "focusScale",
+    )
+    val scale = scaleOverride ?: animated
+    val borderColor by animateColorAsState(
+        targetValue = if (focused) colors.primary else Color.Transparent,
+        label = "focusBorder",
+    )
+    Box(
+        modifier = modifier
+            .scale(scale)
+            .aspectRatio(Tokens.BoxArtRatio)
+            .clip(RoundedCornerShape(Tokens.RadiusArt))
+            .background(colors.surfaceStrong)
+            .border(if (focused) 2.5.dp else 0.dp, borderColor, RoundedCornerShape(Tokens.RadiusArt)),
+    ) {
+        if (painter != null) {
+            androidx.compose.foundation.Image(
+                painter = painter,
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            // Placeholder with title text.
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.linearGradient(listOf(colors.surface, colors.surfaceStrong)),
+                ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    title,
+                    color = colors.onMuted,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(8.dp),
+                )
+            }
+        }
+    }
+}
+
+/** White-emphasis Play pill designed to sit over cover art (fixed overlay tokens). */
+@Composable
+fun PlayPill(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(Tokens.RadiusPill))
+            .background(Tokens.OverlayEmphasis)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Tokens.OverlayEmphasisText, fontWeight = FontWeight.Bold, fontSize = Tokens.FontMd)
+    }
+}
+
+/** Uppercase eyebrow label (section headers). */
+@Composable
+fun Eyebrow(text: String, modifier: Modifier = Modifier) {
+    val colors = LocalRomMCartColors.current
+    Text(
+        text.uppercase(),
+        color = colors.onMuted,
+        fontSize = Tokens.FontXs,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = androidx.compose.ui.unit.TextUnit(0.08f, androidx.compose.ui.unit.TextUnitType.Em),
+        modifier = modifier,
+    )
+}

@@ -1,0 +1,994 @@
+package dev.rommcart.desktop.app
+
+import dev.rommcart.core.achievement.AchievementService
+import dev.rommcart.core.api.ConnectionState
+import dev.rommcart.core.api.DeviceAuthChallenge
+import dev.rommcart.core.api.RomMConnection
+import dev.rommcart.core.cache.ImageCache
+import dev.rommcart.core.db.CollectionDao
+import dev.rommcart.core.db.EmulatorConfigDao
+import dev.rommcart.core.db.EmulatorDao
+import dev.rommcart.core.db.FirmwareDao
+import dev.rommcart.core.db.GameDao
+import dev.rommcart.core.db.PlatformDao
+import dev.rommcart.core.download.DownloadManager
+import dev.rommcart.core.emulator.EmulatorDetector
+import dev.rommcart.core.emulator.GameLauncher
+import dev.rommcart.core.emulator.LaunchResult
+import dev.rommcart.core.emulator.PlaySessionTracker
+import dev.rommcart.core.model.Collection
+import dev.rommcart.core.model.DownloadStatus
+import dev.rommcart.core.model.Emulator
+import dev.rommcart.core.model.Game
+import dev.rommcart.core.model.Platform
+import dev.rommcart.core.prefs.AppSettings
+import dev.rommcart.core.prefs.SettingsStore
+import dev.rommcart.core.savesync.SaveSyncEngine
+import dev.rommcart.core.storage.StorageDir
+import dev.rommcart.core.storage.StorageManager
+import dev.rommcart.core.sync.BackgroundScheduler
+import dev.rommcart.core.sync.LibrarySync
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Top-level navigation destinations. */
+sealed interface Screen {
+    data object FirstRun : Screen
+    data object Home : Screen
+    data object Library : Screen
+    data object Collections : Screen
+    data object Downloads : Screen
+    data object SaveSync : Screen
+    data object Settings : Screen
+    data object Platforms : Screen
+    data class GameDetail(val gameId: Long) : Screen
+    data class PlatformLibrary(val platformId: Long) : Screen
+    data class CollectionView(val collectionId: Long) : Screen
+}
+
+/** State for the back/forward arrows shown top-right. */
+data class NavArrows(val visible: Boolean = false, val canBack: Boolean = false, val canForward: Boolean = false)
+
+/**
+ * Progress shown in the floating dock for save-sync activity — a bulk "Save Sync" run, the automatic
+ * pre-launch / post-play sync, and the brief "launching" step. [message] is the full dock title.
+ */
+data class SaveSyncProgress(
+    val running: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val message: String = "",
+    /** True while spawning the emulator (dock shows a play icon instead of the sync icon). */
+    val launching: Boolean = false,
+) {
+    /** 0f..1f, or -1f while the total isn't known yet. */
+    val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else -1f
+}
+
+/** A transient post-sync flash message; [error] picks the icon/colour (check vs error). */
+data class SaveSyncFlashState(val message: String, val error: Boolean = false)
+
+/** Snapshot of the library for the UI. */
+data class LibraryState(
+    /** Full catalog of known platforms (for the sync picker / selection). */
+    val platforms: List<Platform> = emptyList(),
+    /** Platforms that actually have synced games locally (for browsing). */
+    val browsablePlatforms: List<Platform> = emptyList(),
+    val continuePlaying: List<Game> = emptyList(),
+    val recentlyAdded: List<Game> = emptyList(),
+    val pinnedCollections: List<Collection> = emptyList(),
+    val allGames: List<Game> = emptyList(),
+    val collections: List<Collection> = emptyList(),
+    val emulators: List<Emulator> = emptyList(),
+    /** Platform-level emulator assignments, keyed by platform id. */
+    val platformConfigs: Map<Long, dev.rommcart.core.model.EmulatorConfig> = emptyMap(),
+)
+
+/**
+ * Central UI state holder. Bridges core services to Compose. Not a full MVVM
+ * framework, but exposes StateFlows the UI observes and action methods it calls.
+ */
+class AppState(
+    val settings: SettingsStore,
+    val connection: RomMConnection,
+    private val platformDao: PlatformDao,
+    private val gameDao: GameDao,
+    private val collectionDao: CollectionDao,
+    private val firmwareDao: FirmwareDao,
+    private val emulatorDao: EmulatorDao,
+    private val emulatorConfigDao: EmulatorConfigDao,
+    val librarySync: LibrarySync,
+    val downloadManager: DownloadManager,
+    val imageCache: ImageCache,
+    private val mediaStore: dev.rommcart.core.cache.MediaStore,
+    val activityLog: dev.rommcart.core.activity.ActivityLog,
+    private val emulatorDetector: EmulatorDetector,
+    private val gameLauncher: GameLauncher,
+    private val playSessionTracker: PlaySessionTracker,
+    val saveSyncEngine: SaveSyncEngine,
+    private val saveWatcher: dev.rommcart.core.savesync.SaveWatcher,
+    val achievementService: AchievementService,
+    private val backgroundScheduler: BackgroundScheduler,
+    private val storageManager: StorageManager,
+    val scope: CoroutineScope,
+) {
+    private val _screen = MutableStateFlow<Screen>(Screen.Home)
+    val screen: StateFlow<Screen> = _screen.asStateFlow()
+
+    /** A history entry: the screen plus the top-level tab it was viewed under (for the nav highlight). */
+    private data class NavEntry(val screen: Screen, val tab: Screen)
+    private val backStack = ArrayDeque<NavEntry>()
+
+    /** The top-level tab currently being browsed; drilling into a game/collection keeps this tab. */
+    private var currentTab: Screen = Screen.Home
+    private val _activeTab = MutableStateFlow<Screen>(Screen.Home)
+    val activeTab: StateFlow<Screen> = _activeTab.asStateFlow()
+
+    private val _library = MutableStateFlow(LibraryState())
+    val library: StateFlow<LibraryState> = _library.asStateFlow()
+
+    /** Tiles member game covers into a per-collection mosaic thumbnail (see updateGameCollections/sync). */
+    private val collectionCovers = CollectionCoverComposer(settings, gameDao, collectionDao)
+
+    val connectionState: StateFlow<ConnectionState> = connection.state
+    val settingsFlow: StateFlow<AppSettings> = settings.settings
+    val syncProgress = librarySync.progress
+    val downloadQueue = downloadManager.queue
+    val saveConflicts = saveSyncEngine.conflicts
+
+    private val _launchResult = MutableStateFlow<LaunchResult?>(null)
+    val launchResult: StateFlow<LaunchResult?> = _launchResult.asStateFlow()
+
+    private val _toast = MutableStateFlow<String?>(null)
+    val toast: StateFlow<String?> = _toast.asStateFlow()
+
+    val activeGame = playSessionTracker.activeGame
+
+    init {
+        playSessionTracker.onSessionEnd = { game ->
+            // Stop watching, then (when the feature is on) reconcile saves and upload any states that
+            // changed during the session — the automatic half of "watch saves during play". Progress
+            // shows in the dock while it runs, then a brief "synced" flash that fades out.
+            saveWatcher.stop()
+            if (settings.current.saveWatcherEnabled) {
+                _saveSyncProgress.value = SaveSyncProgress(running = true, message = "Syncing saves — ${game.title}")
+                var states = 0
+                val ok = runCatching {
+                    saveSyncEngine.syncGame(game).getOrThrow()
+                    states = saveSyncEngine.uploadChangedStates(game)
+                }.isSuccess
+                _saveSyncProgress.value = SaveSyncProgress(running = false)
+                if (ok) {
+                    flashSaveSync("Saves synced — ${game.title}" + if (states > 0) " · uploaded $states state${if (states == 1) "" else "s"}" else "")
+                } else {
+                    flashSaveSync("Save sync failed — ${game.title}", error = true)
+                }
+            }
+            reloadLibrary()
+        }
+        // Refresh the library whenever a download finishes, so screens reading `game.isDownloaded`
+        // (e.g. the game detail Play/Download button) update live instead of needing a manual refresh.
+        scope.launch {
+            var completedIds = emptySet<Long>()
+            downloadQueue.collect { items ->
+                val nowCompleted = items.filter { it.status == DownloadStatus.COMPLETED }.mapTo(mutableSetOf()) { it.id }
+                if (!completedIds.containsAll(nowCompleted)) reloadLibrary()
+                completedIds = nowCompleted
+            }
+        }
+        // On exit, delete the cached media of platforms unsynced during this session (their games are
+        // already removed; this scrubs the now-orphaned covers/backgrounds/badges/logos/manuals).
+        Runtime.getRuntime().addShutdownHook(Thread { runCatching { scrubUnsyncedPlatformMedia() } })
+    }
+
+    /** Platform slugs unsynced this session, pending media cleanup on close. */
+    private val platformMediaToScrub = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    private fun scrubUnsyncedPlatformMedia() {
+        val root = java.io.File(settings.current.effectiveImageCacheDir)
+        synchronized(platformMediaToScrub) { platformMediaToScrub.toList() }.forEach { slug ->
+            val safe = dev.rommcart.core.util.sanitizeFileName(slug)
+            listOf("covers", "backgrounds", "badges", "logos", "Manuals").forEach { kind ->
+                java.io.File(java.io.File(root, kind), safe).deleteRecursively()
+            }
+        }
+    }
+
+    // -- Boot ----------------------------------------------------------------
+
+    fun boot() {
+        _screen.value = if (settings.current.firstRunComplete) Screen.Home else Screen.FirstRun
+        reloadLibrary()
+        scope.launch {
+            connection.reconnectFromStored()
+            if (connection.isConnected) {
+                backgroundScheduler.start()
+                imageCache.refreshMissing()
+            }
+        }
+        scope.launch(Dispatchers.IO) {
+            // One-time: relocate flat-cached art into the per-platform/per-game folder layout, then
+            // record it so it doesn't run again (per-item failures are swallowed; a systemic failure
+            // leaves the flag unset so it retries next launch).
+            if (!settings.current.cacheLayoutMigrated) {
+                val ok = runCatching {
+                    imageCache.migrateLayout()
+                    downloadManager.migrateManuals()
+                }.isSuccess
+                if (ok) settings.update { it.copy(cacheLayoutMigrated = true) }
+                reloadLibrary()
+            }
+            // One-time: shrink already-cached covers/backgrounds to WebP (the relocate pass moves them
+            // verbatim; this re-encodes them). Idempotent — skips anything already WebP.
+            if (!settings.current.artReencoded) {
+                val ok = runCatching { imageCache.reencodeExistingArt() }.isSuccess
+                if (ok) settings.update { it.copy(artReencoded = true) }
+                reloadLibrary()
+            }
+            // Build any missing collection mosaic covers from already-cached art (idempotent; skips ones
+            // whose thumbnail already exists), so existing collections show thumbnails without a resync.
+            collectionCovers.regenerateAll()
+            reloadLibrary()
+        }
+        // Detect emulators in the background.
+        scope.launch(Dispatchers.IO) {
+            emulatorDetector.detectAndStore()
+            reloadLibrary()
+        }
+    }
+
+    // -- Navigation ----------------------------------------------------------
+
+    // Browser-style history: back returns to wherever you came from (a collection, Home, the
+    // Library grid, …) under the same tab, forward re-does. Arrows are driven by these stacks.
+    private val forwardStack = ArrayDeque<NavEntry>()
+    // Last screen visited under each browsable tab, so a nav-rail click restores where you left off.
+    private var lastLibraryScreen: Screen = Screen.Library
+    private var lastCollectionsScreen: Screen = Screen.Collections
+
+    private val _navArrows = MutableStateFlow(NavArrows())
+    val navArrows: StateFlow<NavArrows> = _navArrows.asStateFlow()
+
+    // True while a right-docked panel (filter sidebar, collection picker) is open, so the nav arrows
+    // overlay can hide behind it.
+    // A docked right-side panel (filters, collection picker). Nav arrows stay visible but shift left of it.
+    private val _rightPanelOpen = MutableStateFlow(false)
+    val rightPanelOpen: StateFlow<Boolean> = _rightPanelOpen.asStateFlow()
+    fun setRightPanelOpen(open: Boolean) { _rightPanelOpen.value = open }
+
+    // A full-screen overlay (e.g. the media lightbox). Nav arrows are hidden entirely while it's up.
+    private val _overlayOpen = MutableStateFlow(false)
+    val overlayOpen: StateFlow<Boolean> = _overlayOpen.asStateFlow()
+    fun setOverlayOpen(open: Boolean) { _overlayOpen.value = open }
+
+    /** Applies a (screen, tab) pair as the current view and refreshes derived nav state. */
+    private fun setCurrent(screen: Screen, tab: Screen) {
+        _screen.value = screen
+        currentTab = tab
+        _activeTab.value = tab
+        when (tab) {
+            is Screen.Library -> lastLibraryScreen = screen
+            is Screen.Collections -> lastCollectionsScreen = screen
+            else -> {}
+        }
+        _navArrows.value = NavArrows(
+            visible = backStack.isNotEmpty() || forwardStack.isNotEmpty(),
+            canBack = backStack.isNotEmpty(),
+            canForward = forwardStack.isNotEmpty(),
+        )
+    }
+
+    /** Drill-in navigation within the current tab (open a game/collection/platform). */
+    fun navigate(target: Screen) {
+        if (_screen.value == target) return
+        backStack.addLast(NavEntry(_screen.value, currentTab))
+        forwardStack.clear()
+        setCurrent(target, currentTab)
+    }
+
+    // The ordered game ids of the list a game was opened from (filtered library, collection, rail…),
+    // powering Previous/Next Game on the detail view. Empty when opened without a list context.
+    private val _browseSiblings = MutableStateFlow<List<Long>>(emptyList())
+    val browseSiblings: StateFlow<List<Long>> = _browseSiblings.asStateFlow()
+
+    fun openGame(gameId: Long, siblings: List<Long> = emptyList()) {
+        _browseSiblings.value = siblings
+        navigate(Screen.GameDetail(gameId))
+    }
+
+    fun openCollection(collectionId: Long) = navigate(Screen.CollectionView(collectionId))
+
+    /**
+     * Moves to a sibling game within the current browse list. Replaces the detail view rather than
+     * pushing history, so the section Back arrow still returns to the origin list, not each browsed game.
+     */
+    private fun browseToGame(gameId: Long) {
+        forwardStack.clear()
+        setCurrent(Screen.GameDetail(gameId), currentTab)
+    }
+
+    fun browsePrevious(currentId: Long) {
+        val list = _browseSiblings.value
+        val i = list.indexOf(currentId)
+        if (i > 0) browseToGame(list[i - 1])
+    }
+
+    fun browseNext(currentId: Long) {
+        val list = _browseSiblings.value
+        val i = list.indexOf(currentId)
+        if (i in 0 until list.lastIndex) browseToGame(list[i + 1])
+    }
+
+    fun back(): Boolean {
+        val prev = backStack.removeLastOrNull() ?: return false
+        forwardStack.addLast(NavEntry(_screen.value, currentTab))
+        setCurrent(prev.screen, prev.tab)
+        return true
+    }
+
+    fun forward(): Boolean {
+        val next = forwardStack.removeLastOrNull() ?: return false
+        backStack.addLast(NavEntry(_screen.value, currentTab))
+        setCurrent(next.screen, next.tab)
+        return true
+    }
+
+    // The top-right arrows are just browser back/forward.
+    fun sectionBack() { back() }
+    fun sectionForward() { forward() }
+
+    /**
+     * Nav-rail tab click. Switches the active tab; for Library/Collections, collapses to the landing
+     * grid if you're already on that tab, otherwise restores that tab's last-viewed screen.
+     */
+    fun goTop(target: Screen) {
+        val destination = when (target) {
+            is Screen.Library -> if (currentTab is Screen.Library) Screen.Library else lastLibraryScreen
+            is Screen.Collections -> if (currentTab is Screen.Collections) Screen.Collections else lastCollectionsScreen
+            else -> target
+        }
+        if (_screen.value == destination && currentTab == target) return
+        backStack.addLast(NavEntry(_screen.value, currentTab))
+        forwardStack.clear()
+        setCurrent(destination, target)
+    }
+
+    // -- Library data --------------------------------------------------------
+
+    fun reloadLibrary() {
+        scope.launch(Dispatchers.IO) {
+            val platforms = platformDao.getAll()
+            val browsable = platforms.filter { gameDao.countByPlatform(it.id) > 0 }
+            val state = LibraryState(
+                platforms = platforms,
+                browsablePlatforms = browsable,
+                continuePlaying = gameDao.getContinuePlaying(),
+                recentlyAdded = gameDao.getRecentlyAdded(),
+                pinnedCollections = collectionDao.getPinned(),
+                allGames = gameDao.getAllVisible(),
+                collections = collectionDao.getAll(),
+                emulators = emulatorDao.getAll(),
+                platformConfigs = emulatorConfigDao.allPlatformConfigs(),
+            )
+            _library.value = state
+        }
+    }
+
+    fun gamesForPlatform(platformId: Long): List<Game> = gameDao.getByPlatform(platformId)
+
+    /** Hidden games, for the Library screen's "Hidden" toggle — otherwise hidden games are excluded everywhere. */
+    fun hiddenGames(platformId: Long? = null): List<Game> =
+        if (platformId != null) gameDao.getHiddenByPlatform(platformId) else gameDao.getAllHidden()
+
+    fun gameById(id: Long): Game? = gameDao.getById(id)
+    fun collectionById(id: Long): Collection? = collectionDao.getById(id)
+    fun searchGames(term: String): List<Game> = if (term.isBlank()) emptyList() else gameDao.search(term)
+
+    fun platformById(id: Long): Platform? = platformDao.getById(id)
+    fun firmwareForPlatform(id: Long) = firmwareDao.getByPlatform(id)
+
+    // -- Actions -------------------------------------------------------------
+
+    fun syncLibrary() {
+        scope.launch {
+            val result = librarySync.syncLibrary()
+            result.onSuccess {
+                imageCache.refreshMissing()
+                reloadLibrary()
+                showToast("Library synced")
+                // Once covers have finished caching, build each collection's mosaic thumbnail.
+                scope.launch(Dispatchers.IO) {
+                    withTimeoutOrNull(60_000) { imageCache.pending.first { it == 0 } }
+                    collectionCovers.regenerateAll()
+                    reloadLibrary()
+                }
+                // Opt-in: pull every synced game's full media set locally (potentially large).
+                if (settings.current.autoDownloadMediaOnSync) {
+                    scope.launch(Dispatchers.IO) {
+                        gameDao.getAllVisible().forEach { runCatching { downloadManager.downloadAllMedia(it) } }
+                    }
+                }
+            }.onFailure { showToast("Sync failed: ${it.message}") }
+        }
+    }
+
+    private val _syncingDownloaded = MutableStateFlow(false)
+    val syncingDownloaded: StateFlow<Boolean> = _syncingDownloaded.asStateFlow()
+
+    private val _saveSyncProgress = MutableStateFlow(SaveSyncProgress())
+    val saveSyncProgress: StateFlow<SaveSyncProgress> = _saveSyncProgress.asStateFlow()
+
+    // A short-lived "saves synced" message shown in the dock after a sync completes, then auto-cleared
+    // (the UI fades it out). Used for the automatic post-play sync.
+    private val _saveSyncFlash = MutableStateFlow<SaveSyncFlashState?>(null)
+    val saveSyncFlash: StateFlow<SaveSyncFlashState?> = _saveSyncFlash.asStateFlow()
+    private var saveSyncFlashJob: kotlinx.coroutines.Job? = null
+    private fun flashSaveSync(message: String, error: Boolean = false) {
+        saveSyncFlashJob?.cancel()
+        _saveSyncFlash.value = SaveSyncFlashState(message, error)
+        saveSyncFlashJob = scope.launch { kotlinx.coroutines.delay(4500); _saveSyncFlash.value = null }
+    }
+
+    /**
+     * Reconciles saves (bidirectional, via the negotiate API) and uploads any changed save-states,
+     * across every downloaded game. Fire-and-forget action (like [syncDownloaded]) — progress shows in
+     * the floating dock, and any conflicts surface there as a link to the Save Sync resolution screen.
+     */
+    fun syncAllSaves() {
+        if (_saveSyncProgress.value.running) return
+        scope.launch(Dispatchers.IO) {
+            val downloaded = gameDao.getAllVisible().filter { it.isDownloaded }
+            when {
+                downloaded.isEmpty() -> { showToast("No downloaded games to sync"); return@launch }
+                !connection.isConnected -> { showToast("Not connected to the server"); return@launch }
+            }
+            _saveSyncProgress.value = SaveSyncProgress(running = true, total = downloaded.size, message = "Syncing saves…")
+            try {
+                var games = 0; var states = 0; var failed = 0
+                downloaded.forEachIndexed { index, g ->
+                    _saveSyncProgress.value = SaveSyncProgress(running = true, done = index, total = downloaded.size, message = "Syncing saves — ${g.title}")
+                    runCatching {
+                        saveSyncEngine.syncGame(g).getOrThrow()
+                        states += saveSyncEngine.uploadChangedStates(g)
+                        games++
+                    }.onFailure { failed++ }
+                }
+                reloadLibrary()
+                val summary = buildString {
+                    append("Synced saves for $games game${if (games == 1) "" else "s"}")
+                    if (states > 0) append(" · uploaded $states state${if (states == 1) "" else "s"}")
+                    if (failed > 0) append(" · $failed failed")
+                }
+                showToast(summary)
+            } finally {
+                _saveSyncProgress.value = SaveSyncProgress(running = false)
+            }
+        }
+    }
+
+    /**
+     * Syncs only downloaded games with the server: refreshes their metadata/props and reconciles
+     * their saves — no full library scan.
+     */
+    fun syncDownloaded() {
+        if (_syncingDownloaded.value) return
+        scope.launch(Dispatchers.IO) {
+            val downloaded = gameDao.getAllVisible().filter { it.isDownloaded }
+            when {
+                downloaded.isEmpty() -> { showToast("No downloaded games to sync"); return@launch }
+                !connection.isConnected -> { showToast("Not connected to the server"); return@launch }
+            }
+            _syncingDownloaded.value = true
+            try {
+                librarySync.syncGames(downloaded)
+                downloaded.forEach { runCatching { saveSyncEngine.syncGame(it); saveSyncEngine.uploadChangedStates(it) } }
+                // Honor the auto-media preference here too — re-read each game so we use the media
+                // URLs the sync just refreshed, rather than the pre-sync snapshot.
+                if (settings.current.autoDownloadMediaOnDownload) {
+                    downloaded.forEach { g -> gameDao.getById(g.id)?.let { runCatching { downloadManager.downloadAllMedia(it) } } }
+                }
+                reloadLibrary()
+                showToast("Synced ${downloaded.size} downloaded game${if (downloaded.size == 1) "" else "s"}")
+            } finally {
+                _syncingDownloaded.value = false
+            }
+        }
+    }
+
+    fun download(game: Game) {
+        downloadManager.enqueueGame(game)
+        showToast("Queued ${game.title}")
+    }
+
+    fun toggleFavorite(game: Game) {
+        val nowFavorite = !game.isFavorite
+        gameDao.setFavorite(game.id, nowFavorite)
+        reloadLibrary()
+        // Mirror to RomM's Favorites collection (found by is_favorite), creating it if needed.
+        val rommId = game.rommId ?: return
+        scope.launch(Dispatchers.IO) {
+            val api = connection.api?.takeIf { connection.isConnected } ?: return@launch
+            runCatching {
+                val favId = api.getCollections().firstOrNull { it.isFavorite }?.id
+                    ?: if (nowFavorite) api.createCollection("Favorites", null, isFavorite = true).id else null
+                favId?.let {
+                    if (nowFavorite) api.addRomsToCollection(it, listOf(rommId))
+                    else api.removeRomsFromCollection(it, listOf(rommId))
+                }
+            }.onFailure { showToast("Couldn't sync favorite: ${it.message}") }
+        }
+    }
+
+    fun toggleHidden(game: Game) {
+        setHidden(game, !game.isHidden)
+    }
+
+    /** Current server user's id, for distinguishing "my" notes from other users' public ones. */
+    fun currentUserId(): Long? = (connection.state.value as? ConnectionState.Connected)?.user?.id
+
+    /** All notes visible for this game (the caller's own, plus other users' public ones). Requires a live connection. */
+    suspend fun loadNotes(game: Game): Result<List<dev.rommcart.core.api.RomMNote>> {
+        val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
+        val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+        return runCatching { withContext(Dispatchers.IO) { api.getRomNotes(rommId) } }
+    }
+
+    /** Fresh server-side ROM detail (files with hashes, Hasheous match) for the Files tab. */
+    suspend fun loadServerRom(game: Game): Result<dev.rommcart.core.api.RomMRom> {
+        val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
+        val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+        return runCatching { withContext(Dispatchers.IO) { api.getRom(rommId) } }
+    }
+
+    /** Queues a single server file (by its RomM file id) for download — used by the Files tab. */
+    fun downloadServerFile(game: Game, fileId: Long, fileName: String, sizeBytes: Long) {
+        downloadManager.enqueueGameFile(game, fileId, fileName, sizeBytes, discIndex = null)
+        showToast("Queued $fileName — ${game.title}")
+    }
+
+    /** Which of [serverFileNames] are already present in the game's roms folder on disk. */
+    fun downloadedServerFiles(game: Game, serverFileNames: List<String>): Set<String> =
+        downloadManager.downloadedServerFiles(game, serverFileNames)
+
+    /** True when the game's manual is already downloaded to the Manuals folder. */
+    fun manualOnDisk(game: Game): Boolean = downloadManager.manualOnDisk(game)
+
+    /**
+     * Fetches a media asset to the ephemeral display cache and returns its local path (for the Media
+     * tab's transient rendering). Null when offline or on failure. Never persists past the session.
+     */
+    suspend fun fetchMediaTemp(pathOrUrl: String): String? {
+        if (!connection.isConnected) return null
+        return mediaStore.fetchToTemp(pathOrUrl)?.path
+    }
+
+    /** Opens an external URL (e.g. a YouTube watch link) in the system browser. */
+    fun openUrl(url: String) {
+        scope.launch(Dispatchers.IO) {
+            runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
+                .onFailure { showToast("Couldn't open link: ${it.message}") }
+        }
+    }
+
+    /** Opens a local folder in the system file browser (creating it if it doesn't exist yet). */
+    fun openFolder(path: String) {
+        scope.launch(Dispatchers.IO) {
+            val dir = java.io.File(path)
+            runCatching {
+                if (!dir.exists()) dir.mkdirs()
+                java.awt.Desktop.getDesktop().open(dir)
+            }.onFailure { showToast("Couldn't open folder: ${it.message}") }
+        }
+    }
+
+    /** True when this media file is already saved to the library for the game. */
+    fun mediaSaved(game: Game, fileName: String): Boolean = mediaStore.isSaved(game.platformSlug, game.title, fileName)
+
+    /** Local path of a saved media file, or null — lets the Media tab display downloaded media offline. */
+    fun savedMediaPath(game: Game, fileName: String): String? = mediaStore.savedFile(game.platformSlug, game.title, fileName)?.path
+
+    /** Paths of all media saved to the library for a game (for offline display). */
+    fun savedMediaFiles(game: Game): List<String> = mediaStore.savedFiles(game.platformSlug, game.title).map { it.path }
+
+    /**
+     * Explicitly saves a media asset to the persistent media folder — the only disk write for media.
+     * Returns true if it's now on disk (suspending so the UI can reflect the result immediately).
+     */
+    suspend fun saveMediaAsset(game: Game, pathOrUrl: String, fileName: String): Boolean {
+        if (!connection.isConnected) { showToast("Not connected to the server"); return false }
+        // Routed through the download manager so it's logged on the Downloads screen (with retry).
+        val ok = runCatching { downloadManager.downloadMedia(game, pathOrUrl, fileName) }.getOrDefault(false)
+        showToast(if (ok) "Saved $fileName" else "Couldn't save $fileName")
+        return ok
+    }
+
+    /** Retries every failed download and every failed logged activity (Downloads screen "Retry"). */
+    fun retryAllFailed() {
+        downloadManager.retryFailed()
+        activityLog.retryFailed()
+    }
+
+    /** Clears finished downloads and finished activity-log entries (Downloads screen "Clear"). */
+    fun clearFinishedActivity() {
+        downloadManager.clearCompletedAndFailed()
+        activityLog.clearFinished()
+    }
+
+    suspend fun createNote(game: Game, title: String, content: String, isPublic: Boolean): Result<dev.rommcart.core.api.RomMNote> {
+        val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
+        val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+        return runCatching {
+            withContext(Dispatchers.IO) { api.createRomNote(rommId, dev.rommcart.core.api.RomNoteRequest(title, content, isPublic)) }
+        }
+    }
+
+    /**
+     * [tags] should be the note's existing tags (unchanged) — this client has no tag-editing UI,
+     * so omitting them here would silently wipe out tags set via another RomM client.
+     */
+    suspend fun updateNote(game: Game, noteId: Long, title: String, content: String, isPublic: Boolean, tags: List<String>): Result<dev.rommcart.core.api.RomMNote> {
+        val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
+        val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+        return runCatching {
+            withContext(Dispatchers.IO) { api.updateRomNote(rommId, noteId, dev.rommcart.core.api.RomNoteRequest(title, content, isPublic, tags)) }
+        }
+    }
+
+    suspend fun deleteNote(game: Game, noteId: Long): Result<Unit> {
+        val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
+        val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+        return runCatching { withContext(Dispatchers.IO) { api.deleteRomNote(rommId, noteId) } }
+    }
+
+    /** Whether this game has a manual, for gating a "Manual" button in the UI. */
+    fun hasManual(game: Game): Boolean = downloadManager.hasManual(game)
+
+    /** Opens the game's manual, downloading it to the Manuals folder first if it isn't local yet. */
+    fun openManual(game: Game) {
+        scope.launch(Dispatchers.IO) { openManualAwait(game) }
+    }
+
+    /** Suspending variant: downloads (if needed) + opens the manual; returns true if it's now on disk. */
+    suspend fun openManualAwait(game: Game): Boolean {
+        downloadManager.fetchManual(game)
+            .onSuccess { f ->
+                runCatching { java.awt.Desktop.getDesktop().open(f) }
+                    .onFailure { showToast("Couldn't open manual: ${it.message}") }
+            }
+            .onFailure { showToast("Couldn't download manual: ${it.message}") }
+        return downloadManager.manualOnDisk(game)
+    }
+
+    fun setUserRating(game: Game, rating: Int) {
+        gameDao.setUserRating(game.id, rating)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching {
+                    connection.api?.updateRomProps(rommId, dev.rommcart.core.api.RomUserProps(rating = rating))
+                }
+            }
+        }
+    }
+
+    fun setUserDifficulty(game: Game, difficulty: Int) {
+        gameDao.setUserDifficulty(game.id, difficulty)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching {
+                    connection.api?.updateRomProps(rommId, dev.rommcart.core.api.RomUserProps(difficulty = difficulty))
+                }
+            }
+        }
+    }
+
+    fun setUserCompletion(game: Game, completion: Int) {
+        gameDao.setCompletion(game.id, completion)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching {
+                    connection.api?.updateRomProps(rommId, dev.rommcart.core.api.RomUserProps(completion = completion))
+                }
+            }
+        }
+    }
+
+    /** Sets (or clears, with null) the play status enum and syncs it to the server. */
+    fun setUserStatus(game: Game, status: String?) {
+        gameDao.setStatus(game.id, status)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching { connection.api?.updateRomStatus(rommId, status) }
+            }
+        }
+    }
+
+    fun setNowPlaying(game: Game, value: Boolean) {
+        gameDao.setNowPlaying(game.id, value)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching { connection.api?.updateRomProps(rommId, dev.rommcart.core.api.RomUserProps(nowPlaying = value)) }
+            }
+        }
+    }
+
+    fun setBacklogged(game: Game, value: Boolean) {
+        gameDao.setBacklogged(game.id, value)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching { connection.api?.updateRomProps(rommId, dev.rommcart.core.api.RomUserProps(backlogged = value)) }
+            }
+        }
+    }
+
+    /** Sets hidden state and syncs it to the server. */
+    fun setHidden(game: Game, hidden: Boolean) {
+        gameDao.setHidden(game.id, hidden)
+        reloadLibrary()
+        val rommId = game.rommId
+        scope.launch(Dispatchers.IO) {
+            if (rommId != null && connection.isConnected) {
+                runCatching { connection.api?.updateRomProps(rommId, dev.rommcart.core.api.RomUserProps(hidden = hidden)) }
+            }
+        }
+    }
+
+    /** Number of known local save + state records for a game, for the Save Data tab badge. */
+    fun saveDataCount(game: Game): Int = saveSyncEngine.localRecordCount(game.id)
+
+    /** Game-id sets for the library's "Has saves" / "Has save states" filters. */
+    fun gamesWithSaves(): Set<Long> = saveSyncEngine.gameIdsWithSaves()
+    fun gamesWithSaveStates(): Set<Long> = saveSyncEngine.gameIdsWithSaveStates()
+
+    /** Applies collection-membership changes for [game]: adds to [toAdd], removes from [toRemove]. */
+    fun updateGameCollections(game: Game, toAdd: List<Collection>, toRemove: List<Collection>) {
+        if (toAdd.isEmpty() && toRemove.isEmpty()) return
+        toAdd.forEach { collectionDao.addGame(it.id, game.id) }
+        toRemove.forEach { collectionDao.removeGame(it.id, game.id) }
+        reloadLibrary()
+        // Rebuild the mosaic covers of the collections whose membership just changed.
+        val affected = (toAdd + toRemove).map { it.id }.distinct()
+        scope.launch(Dispatchers.IO) {
+            if (affected.map { collectionCovers.regenerate(it) }.any { it }) reloadLibrary()
+        }
+        val rommId = game.rommId
+        if (rommId != null) {
+            scope.launch(Dispatchers.IO) {
+                val api = connection.api?.takeIf { connection.isConnected } ?: return@launch
+                toAdd.filter { it.rommId != null }.forEach { col ->
+                    runCatching { api.addRomsToCollection(col.rommId!!, listOf(rommId)) }
+                        .onFailure { showToast("Couldn't add to ${col.name}: ${it.message}") }
+                }
+                toRemove.filter { it.rommId != null }.forEach { col ->
+                    runCatching { api.removeRomsFromCollection(col.rommId!!, listOf(rommId)) }
+                        .onFailure { showToast("Couldn't remove from ${col.name}: ${it.message}") }
+                }
+            }
+        }
+        val added = toAdd.size
+        val removed = toRemove.size
+        showToast(
+            when {
+                added > 0 && removed > 0 -> "Added to $added, removed from $removed"
+                added > 0 -> "Added to $added collection${if (added == 1) "" else "s"}"
+                else -> "Removed from $removed collection${if (removed == 1) "" else "s"}"
+            },
+        )
+    }
+
+    /** Makes [file] the active file to play, without launching (used by the download picker). */
+    fun setActiveFile(game: Game, file: dev.rommcart.core.model.GameFile) {
+        val path = file.localPath?.takeIf { java.io.File(it).exists() } ?: return
+        gameDao.setLocalPath(game.id, path, java.io.File(path).length())
+        reloadLibrary()
+    }
+
+    fun launch(game: Game, chosenDiscPath: String? = null) {
+        scope.launch {
+            try {
+                // Pre-launch: pull the latest save + state from the server, when auto-sync-on-start is on.
+                if (settings.current.autoSyncOnGameStart && connection.isConnected) {
+                    _saveSyncProgress.value = SaveSyncProgress(running = true, message = "Syncing saves — ${game.title}")
+                    saveSyncEngine.syncBeforeLaunch(game)
+                }
+                // Booting: show the same dock popup while the emulator process spins up.
+                _saveSyncProgress.value = SaveSyncProgress(running = true, message = "Launching ${game.title}", launching = true)
+                val result = withContext(Dispatchers.IO) { gameLauncher.launch(game, chosenDiscPath) }
+                when (result) {
+                    is LaunchResult.Started -> {
+                        playSessionTracker.track(result.game, result.process)
+                        // Watch the emulator's save/state dirs during the session so changes are picked up.
+                        if (settings.current.saveWatcherEnabled) {
+                            runCatching { saveWatcher.start(result.game, saveSyncEngine.watchDirsFor(result.game)) }
+                        }
+                    }
+                    is LaunchResult.NeedsDiscChoice, is LaunchResult.NeedsEmulator -> _launchResult.value = result
+                    is LaunchResult.Error -> showToast(result.message)
+                }
+            } finally {
+                _saveSyncProgress.value = SaveSyncProgress(running = false)
+            }
+        }
+    }
+
+    fun dismissLaunchResult() { _launchResult.value = null }
+
+    // -- Multi-file games (base + translation/hack/… variants) ----------------
+
+    /** All downloadable files for a game, or empty if it isn't a multi-file ROM. */
+    fun gameFiles(game: Game): List<dev.rommcart.core.model.GameFile> = downloadManager.filesFor(game)
+
+    /** True when the game has alternate playable versions worth showing a picker for. */
+    fun hasVariants(game: Game): Boolean = downloadManager.hasVariants(game)
+
+    /** Downloads one specific file (base or variant); it becomes the active file to play when done. */
+    fun downloadFile(game: Game, file: dev.rommcart.core.model.GameFile) {
+        downloadManager.enqueueGameFile(game, file.rommFileId, file.fileName, file.fileSizeBytes, discIndex = null)
+        showToast("Queued ${file.variantLabel} — ${game.title}")
+    }
+
+    /** Makes [file] the active file and launches it (used by the Play button after a dropdown pick). */
+    fun launchFile(game: Game, file: dev.rommcart.core.model.GameFile) {
+        val path = file.localPath?.takeIf { java.io.File(it).exists() } ?: return
+        gameDao.setLocalPath(game.id, path, java.io.File(path).length())
+        reloadLibrary()
+        gameById(game.id)?.let { launch(it) }
+    }
+
+    fun pinCollection(collection: Collection, pinned: Boolean) {
+        collectionDao.setPinned(collection.id, pinned, collection.pinOrder)
+        reloadLibrary()
+    }
+
+    fun toggleCollectionHidden(collection: Collection) {
+        collectionDao.setHidden(collection.id, !collection.isHidden)
+        reloadLibrary()
+    }
+
+    /** Enqueues every game in the collection that isn't already downloaded. */
+    fun downloadCollection(collection: Collection) {
+        val games = collection.gameIds.mapNotNull { gameDao.getById(it) }.filterNot { it.isDownloaded }
+        games.forEach { downloadManager.enqueueGame(it) }
+        showToast(if (games.isEmpty()) "All games already downloaded" else "Queued ${games.size} game${if (games.size == 1) "" else "s"}")
+    }
+
+    // -- Selective sync ------------------------------------------------------
+
+    /** Fetches platform + collection metadata for the selection picker. */
+    suspend fun fetchServerCatalog(): Result<dev.rommcart.core.sync.ServerCatalog> {
+        val result = librarySync.fetchServerCatalog()
+        result.onSuccess { reloadLibrary() }
+        return result
+    }
+
+    fun setPlatformSyncEnabled(platformId: Long, enabled: Boolean) {
+        val slug = platformById(platformId)?.slug
+        platformDao.setSyncEnabled(platformId, enabled)
+        // Disabling a platform removes its synced games so it stops appearing in
+        // the library. Downloaded files on disk are left untouched; its cached media is scrubbed on close.
+        if (!enabled) gameDao.deleteByPlatform(platformId)
+        slug?.let { if (enabled) platformMediaToScrub.remove(it) else platformMediaToScrub.add(it) }
+        reloadLibrary()
+    }
+
+    fun setAllPlatformsSyncEnabled(enabled: Boolean) {
+        platformDao.getAll().forEach {
+            platformDao.setSyncEnabled(it.id, enabled)
+            if (!enabled) gameDao.deleteByPlatform(it.id)
+            if (enabled) platformMediaToScrub.remove(it.slug) else platformMediaToScrub.add(it.slug)
+        }
+        reloadLibrary()
+    }
+
+    fun toggleFollowedCollection(rommId: Long) {
+        settings.update {
+            val set = it.followedCollectionRommIds.toMutableSet()
+            if (!set.add(rommId)) set.remove(rommId)
+            it.copy(followedCollectionRommIds = set.toList())
+        }
+    }
+
+    fun isCollectionFollowed(rommId: Long): Boolean =
+        rommId in settings.current.followedCollectionRommIds
+
+    /** Marks the initial selective-sync selection as made. */
+    fun markSyncSelectionMade() {
+        settings.update { it.copy(syncSelectionMade = true) }
+    }
+
+    fun detectEmulators() {
+        scope.launch(Dispatchers.IO) {
+            emulatorDetector.detectAndStore()
+            reloadLibrary()
+            showToast("Emulator scan complete")
+        }
+    }
+
+    fun addEmulatorManually(emulator: Emulator) {
+        emulatorDao.upsert(emulator)
+        reloadLibrary()
+    }
+
+    fun removeEmulator(id: String) {
+        emulatorConfigDao.clearForEmulator(id)
+        emulatorDao.delete(id)
+        reloadLibrary()
+    }
+
+    fun reorderEmulators(orderedIds: List<String>) {
+        emulatorDao.reorder(orderedIds)
+        reloadLibrary()
+    }
+
+    fun setPlatformEmulator(platformId: Long, emulatorId: String, coreId: String?) {
+        emulatorConfigDao.setForPlatform(platformId, emulatorId, coreId, null)
+        reloadLibrary()
+    }
+
+    fun clearPlatformEmulator(platformId: Long) {
+        emulatorConfigDao.clearForPlatform(platformId)
+        reloadLibrary()
+    }
+
+    fun platformConfig(platformId: Long): dev.rommcart.core.model.EmulatorConfig? =
+        emulatorConfigDao.getForPlatform(platformId)
+
+    fun installedCores(emulatorId: String): List<String> = gameLauncher.listInstalledCores(emulatorId)
+
+    fun resolveConflict(record: dev.rommcart.core.model.SaveSyncRecord, keepLocal: Boolean) {
+        scope.launch { saveSyncEngine.resolveConflict(record, keepLocal) }
+    }
+
+    // -- Storage -------------------------------------------------------------
+
+    fun storageDir(kind: StorageDir): String = storageManager.currentDir(kind)
+
+    fun storageHasContents(kind: StorageDir): Boolean = storageManager.hasContents(kind)
+
+    fun changeStorageDirectory(kind: StorageDir, newPath: String, moveContents: Boolean) {
+        scope.launch {
+            storageManager.changeDirectory(kind, newPath, moveContents)
+                .onSuccess {
+                    reloadLibrary()
+                    showToast(if (moveContents) "Moved to new location" else "Location updated")
+                }
+                .onFailure { showToast("Couldn't change location: ${it.message}") }
+        }
+    }
+
+    fun setConcurrentDownloads(count: Int) {
+        settings.update { it.copy(maxConcurrentDownloads = count.coerceIn(1, 8)) }
+    }
+
+    fun completeFirstRun() {
+        settings.update { it.copy(firstRunComplete = true) }
+        goTop(Screen.Home)
+        boot()
+    }
+
+    fun showToast(msg: String) {
+        _toast.value = msg
+        scope.launch {
+            kotlinx.coroutines.delay(2500)
+            if (_toast.value == msg) _toast.value = null
+        }
+    }
+}
