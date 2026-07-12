@@ -183,6 +183,22 @@ class AppState(
                 completedIds = nowCompleted
             }
         }
+        // On exit, delete the cached media of platforms unsynced during this session (their games are
+        // already removed; this scrubs the now-orphaned covers/backgrounds/badges/logos/manuals).
+        Runtime.getRuntime().addShutdownHook(Thread { runCatching { scrubUnsyncedPlatformMedia() } })
+    }
+
+    /** Platform slugs unsynced this session, pending media cleanup on close. */
+    private val platformMediaToScrub = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    private fun scrubUnsyncedPlatformMedia() {
+        val root = java.io.File(settings.current.effectiveImageCacheDir)
+        synchronized(platformMediaToScrub) { platformMediaToScrub.toList() }.forEach { slug ->
+            val safe = dev.argosy.core.util.sanitizeFileName(slug)
+            listOf("covers", "backgrounds", "badges", "logos", "Manuals").forEach { kind ->
+                java.io.File(java.io.File(root, kind), safe).deleteRecursively()
+            }
+        }
     }
 
     // -- Boot ----------------------------------------------------------------
@@ -197,9 +213,27 @@ class AppState(
                 imageCache.refreshMissing()
             }
         }
-        // Build any missing collection mosaic covers from already-cached art (idempotent; skips ones
-        // whose thumbnail already exists), so existing collections show thumbnails without a resync.
         scope.launch(Dispatchers.IO) {
+            // One-time: relocate flat-cached art into the per-platform/per-game folder layout, then
+            // record it so it doesn't run again (per-item failures are swallowed; a systemic failure
+            // leaves the flag unset so it retries next launch).
+            if (!settings.current.cacheLayoutMigrated) {
+                val ok = runCatching {
+                    imageCache.migrateLayout()
+                    downloadManager.migrateManuals()
+                }.isSuccess
+                if (ok) settings.update { it.copy(cacheLayoutMigrated = true) }
+                reloadLibrary()
+            }
+            // One-time: shrink already-cached covers/backgrounds to WebP (the relocate pass moves them
+            // verbatim; this re-encodes them). Idempotent — skips anything already WebP.
+            if (!settings.current.artReencoded) {
+                val ok = runCatching { imageCache.reencodeExistingArt() }.isSuccess
+                if (ok) settings.update { it.copy(artReencoded = true) }
+                reloadLibrary()
+            }
+            // Build any missing collection mosaic covers from already-cached art (idempotent; skips ones
+            // whose thumbnail already exists), so existing collections show thumbnails without a resync.
             collectionCovers.regenerateAll()
             reloadLibrary()
         }
@@ -543,6 +577,17 @@ class AppState(
         }
     }
 
+    /** Opens a local folder in the system file browser (creating it if it doesn't exist yet). */
+    fun openFolder(path: String) {
+        scope.launch(Dispatchers.IO) {
+            val dir = java.io.File(path)
+            runCatching {
+                if (!dir.exists()) dir.mkdirs()
+                java.awt.Desktop.getDesktop().open(dir)
+            }.onFailure { showToast("Couldn't open folder: ${it.message}") }
+        }
+    }
+
     /** True when this media file is already saved to the library for the game. */
     fun mediaSaved(game: Game, fileName: String): Boolean = mediaStore.isSaved(game.platformSlug, game.title, fileName)
 
@@ -835,10 +880,12 @@ class AppState(
     }
 
     fun setPlatformSyncEnabled(platformId: Long, enabled: Boolean) {
+        val slug = platformById(platformId)?.slug
         platformDao.setSyncEnabled(platformId, enabled)
         // Disabling a platform removes its synced games so it stops appearing in
-        // the library. Downloaded files on disk are left untouched.
+        // the library. Downloaded files on disk are left untouched; its cached media is scrubbed on close.
         if (!enabled) gameDao.deleteByPlatform(platformId)
+        slug?.let { if (enabled) platformMediaToScrub.remove(it) else platformMediaToScrub.add(it) }
         reloadLibrary()
     }
 
@@ -846,6 +893,7 @@ class AppState(
         platformDao.getAll().forEach {
             platformDao.setSyncEnabled(it.id, enabled)
             if (!enabled) gameDao.deleteByPlatform(it.id)
+            if (enabled) platformMediaToScrub.remove(it.slug) else platformMediaToScrub.add(it.slug)
         }
         reloadLibrary()
     }

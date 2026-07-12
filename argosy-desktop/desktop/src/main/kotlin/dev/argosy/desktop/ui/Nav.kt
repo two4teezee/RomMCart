@@ -22,6 +22,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sync
@@ -140,6 +141,7 @@ fun ProgressDock(
     queue: List<DownloadItem>,
     saveSync: dev.argosy.desktop.app.SaveSyncProgress,
     conflictCount: Int,
+    mediaConvert: dev.argosy.core.cache.ImageCache.ConvertProgress,
     onResolveConflicts: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -147,7 +149,7 @@ fun ProgressDock(
     val activeDownloads = queue.filter {
         it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.EXTRACTING || it.status == DownloadStatus.QUEUED
     }
-    if (!sync.running && activeDownloads.isEmpty() && !saveSync.running && conflictCount <= 0) return
+    if (!sync.running && activeDownloads.isEmpty() && !saveSync.running && conflictCount <= 0 && !mediaConvert.running) return
 
     Column(
         modifier
@@ -162,7 +164,13 @@ fun ProgressDock(
             ProgressRow(
                 icon = Icons.Filled.Sync,
                 title = sync.message.ifBlank { "Syncing library..." },
-                detail = if (sync.platformsTotal > 0) "${sync.platformsDone}/${sync.platformsTotal}" else null,
+                // Show the per-platform game progress while a platform is syncing (so large platforms
+                // visibly advance), falling back to the platform count.
+                detail = when {
+                    sync.gamesInPlatform > 0 -> "${sync.gamesDoneInPlatform}/${sync.gamesInPlatform} games"
+                    sync.platformsTotal > 0 -> "${sync.platformsDone}/${sync.platformsTotal}"
+                    else -> null
+                },
                 fraction = sync.fraction,
             )
         }
@@ -172,6 +180,14 @@ fun ProgressDock(
                 title = saveSync.message.ifBlank { "Syncing saves…" },
                 detail = if (saveSync.total > 0) "${saveSync.done}/${saveSync.total}" else null,
                 fraction = saveSync.fraction,
+            )
+        }
+        if (mediaConvert.running) {
+            ProgressRow(
+                icon = Icons.Filled.PhotoLibrary,
+                title = "Optimizing images…",
+                detail = if (mediaConvert.total > 0) "${mediaConvert.done}/${mediaConvert.total}" else null,
+                fraction = if (mediaConvert.total > 0) (mediaConvert.done.toFloat() / mediaConvert.total).coerceIn(0f, 1f) else -1f,
             )
         }
         // Persistent, tappable while any conflicts remain — takes the user to the resolution screen.

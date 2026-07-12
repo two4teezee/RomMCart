@@ -181,6 +181,7 @@ fun RootShell(app: AppState) {
             val saveSyncProgress by app.saveSyncProgress.collectAsState()
             val saveConflicts by app.saveConflicts.collectAsState()
             val saveSyncFlash by app.saveSyncFlash.collectAsState()
+            val mediaConvert by app.imageCache.convertProgress.collectAsState()
             val toast by app.toast.collectAsState()
             Column(
                 Modifier.align(Alignment.BottomEnd).padding(20.dp),
@@ -195,6 +196,7 @@ fun RootShell(app: AppState) {
                     downloadQueue,
                     saveSyncProgress,
                     saveConflicts.size,
+                    mediaConvert,
                     onResolveConflicts = { app.navigate(Screen.SaveSync) },
                 )
             }

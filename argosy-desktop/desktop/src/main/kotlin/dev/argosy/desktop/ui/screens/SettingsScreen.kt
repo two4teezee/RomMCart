@@ -66,7 +66,7 @@ import dev.argosy.desktop.ui.rememberInteraction
 import kotlinx.coroutines.launch
 
 private enum class SettingsSection(val label: String) {
-    SERVER("Server"), STORAGE("Storage"), DISPLAY("Display"), EMULATORS("Emulators"), SYNC("Sync")
+    SERVER("Server"), STORAGE("Storage"), DISPLAY("Display"), WIDGETS("Widgets"), EMULATORS("Emulators"), APP_SYNC("App Sync Options"), PLATFORM_SYNC("Platform Sync Options")
 }
 
 @Composable
@@ -88,8 +88,10 @@ fun SettingsScreen(app: AppState) {
                     SettingsSection.SERVER -> ServerSection(app)
                     SettingsSection.STORAGE -> StorageSection(app)
                     SettingsSection.DISPLAY -> DisplaySection(app)
+                    SettingsSection.WIDGETS -> WidgetsSection(app)
                     SettingsSection.EMULATORS -> EmulatorsSection(app)
-                    SettingsSection.SYNC -> SyncSection(app)
+                    SettingsSection.APP_SYNC -> AppSyncSection(app)
+                    SettingsSection.PLATFORM_SYNC -> PlatformSyncSection(app)
                 }
             }
         }
@@ -276,6 +278,35 @@ private fun DisplaySection(app: AppState) {
                         FilterChip("3D Box", settings.boxArtStyle == BoxArtStyle.BOX_3D) { app.settings.update { it.copy(boxArtStyle = BoxArtStyle.BOX_3D) } }
                     }
                     HighlightColorRow(app, settings.highlightColor)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WidgetsSection(app: AppState) {
+    val colors = LocalArgosyColors.current
+    val settings by app.settingsFlow.collectAsState()
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
+        item { SectionTitle("Widgets") }
+        item {
+            GlassPanel(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("Choose which widgets appear on the Home screen.", color = colors.onMuted, fontSize = Tokens.FontSm)
+                    dev.argosy.desktop.ui.widgets.AllWidgets.forEach { w ->
+                        val enabled = w.id in settings.enabledWidgetIds
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            ToggleRow(w.title, enabled) {
+                                app.settings.update {
+                                    val ids = it.enabledWidgetIds.toMutableList()
+                                    if (w.id in ids) ids.remove(w.id) else ids.add(w.id)
+                                    it.copy(enabledWidgetIds = ids)
+                                }
+                            }
+                            Text(w.description, color = colors.onFaint, fontSize = Tokens.FontXs)
+                        }
+                    }
                 }
             }
         }
@@ -748,25 +779,18 @@ private fun Modifier.clickableSimple(onClick: () -> Unit): Modifier =
     this.hoverButton(onClick = onClick)
 
 @Composable
-private fun SyncSection(app: AppState) {
-    val colors = LocalArgosyColors.current
+private fun AppSyncSection(app: AppState) {
     val settings by app.settingsFlow.collectAsState()
-    val progress by app.syncProgress.collectAsState()
-    val conn by app.connectionState.collectAsState()
-    val connected = conn is ConnectionState.Connected
-
-    var collections by remember { mutableStateOf<List<dev.argosy.core.api.RomMCollection>>(emptyList()) }
-    var loadingCatalog by remember { mutableStateOf(false) }
     var showSyncMediaWarning by remember { mutableStateOf(false) }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
-        item { SectionTitle("Sync") }
+        item { SectionTitle("App Sync Options") }
         item {
             GlassPanel(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ToggleRow("Save sync enabled", settings.saveSyncEnabled) { app.settings.update { it.copy(saveSyncEnabled = !it.saveSyncEnabled) } }
                     ToggleRow("Automatically sync save on game start", settings.autoSyncOnGameStart) { app.settings.update { it.copy(autoSyncOnGameStart = !it.autoSyncOnGameStart) } }
-                    ToggleRow("Watch saves during play", settings.saveWatcherEnabled) { app.settings.update { it.copy(saveWatcherEnabled = !it.saveWatcherEnabled) } }
+                    ToggleRow("Automatically sync save on game close", settings.saveWatcherEnabled) { app.settings.update { it.copy(saveWatcherEnabled = !it.saveWatcherEnabled) } }
                     ToggleRow("Delete orphaned games on sync", settings.deleteOrphansOnSync) { app.settings.update { it.copy(deleteOrphansOnSync = !it.deleteOrphansOnSync) } }
                     ToggleRow("Download all Media for Downloaded Games", settings.autoDownloadMediaOnDownload) {
                         app.settings.update { it.copy(autoDownloadMediaOnDownload = !it.autoDownloadMediaOnDownload) }
@@ -776,42 +800,6 @@ private fun SyncSection(app: AppState) {
                         if (!settings.autoDownloadMediaOnSync) showSyncMediaWarning = true
                         else app.settings.update { it.copy(autoDownloadMediaOnSync = false) }
                     }
-                }
-            }
-        }
-
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SectionTitle("Platforms & Collections")
-                Box(Modifier.weight(1f))
-                if (connected) {
-                    FilterChip(if (loadingCatalog) "Loading..." else "Refresh from server", false) {
-                        if (!loadingCatalog) {
-                            loadingCatalog = true
-                            app.scope.launch {
-                                app.fetchServerCatalog().onSuccess { collections = it.collections }
-                                loadingCatalog = false
-                            }
-                        }
-                    }
-                    Box(Modifier.padding(start = 8.dp)) {
-                        FilterChip(if (progress.running) "Syncing..." else "Sync now", false) { if (!progress.running) app.syncLibrary() }
-                    }
-                }
-            }
-        }
-
-        if (!connected) {
-            item { Text("Connect to a server (Server tab) to choose platforms and collections.", color = colors.onMuted) }
-        } else {
-            item {
-                Text("Toggle which platforms and collections to keep in sync.", color = colors.onMuted, fontSize = Tokens.FontSm)
-            }
-            item {
-                // Embeds the shared picker; it reads platforms from the local DB and
-                // the collection list fetched via "Refresh from server".
-                Box(Modifier.fillMaxWidth().height(420.dp)) {
-                    dev.argosy.desktop.ui.screens.SyncSelectionPanel(app, collections, showHeader = true)
                 }
             }
         }
@@ -830,6 +818,46 @@ private fun SyncSection(app: AppState) {
             },
             onCancel = { showSyncMediaWarning = false },
         )
+    }
+}
+
+@Composable
+private fun PlatformSyncSection(app: AppState) {
+    val colors = LocalArgosyColors.current
+    val progress by app.syncProgress.collectAsState()
+    val conn by app.connectionState.collectAsState()
+    val connected = conn is ConnectionState.Connected
+
+    var collections by remember { mutableStateOf<List<dev.argosy.core.api.RomMCollection>>(emptyList()) }
+    var loadingCatalog by remember { mutableStateOf(false) }
+
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
+        SectionTitle("Platforms Sync Options")
+
+        if (!connected) {
+            Text("Connect to a server (Server tab) to choose platforms.", color = colors.onMuted)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Toggle which platforms to keep in sync.", color = colors.onMuted, fontSize = Tokens.FontSm)
+                Box(Modifier.weight(1f))
+                FilterChip(if (loadingCatalog) "Loading..." else "Refresh from server", false) {
+                    if (!loadingCatalog) {
+                        loadingCatalog = true
+                        app.scope.launch {
+                            app.fetchServerCatalog().onSuccess { collections = it.collections }
+                            loadingCatalog = false
+                        }
+                    }
+                }
+                Box(Modifier.padding(start = 8.dp)) {
+                    FilterChip(if (progress.running) "Syncing..." else "Sync now", false) { if (!progress.running) app.syncLibrary() }
+                }
+            }
+            // Fills the rest of the view.
+            Box(Modifier.fillMaxWidth().weight(1f)) {
+                dev.argosy.desktop.ui.screens.SyncSelectionPanel(app, collections, showHeader = true)
+            }
+        }
     }
 }
 

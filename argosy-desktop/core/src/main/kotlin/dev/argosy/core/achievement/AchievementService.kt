@@ -40,7 +40,9 @@ class AchievementService(
 
         // Earned set from user progression. RomM keys earned achievements by the
         // RA "badge name", which corresponds to each achievement's `badge_id`.
-        val earnedBadges = fetchEarnedBadges(game.raId)
+        // Map badge id -> earned date so we can persist when each was unlocked.
+        val earnedDates = fetchEarnedDates(game.raId)
+        val earnedBadges = earnedDates.keys
 
         fun str(obj: kotlinx.serialization.json.JsonObject, key: String): String? =
             obj[key]?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }?.takeIf { it.isNotBlank() && it != "null" }
@@ -65,6 +67,7 @@ class AchievementService(
                 points = str(obj, "points")?.toIntOrNull() ?: 0,
                 badgeUrl = badge,
                 earned = earned,
+                earnedDate = if (earned) earnedDates[badgeId] else null,
                 displayOrder = str(obj, "display_order")?.toIntOrNull() ?: index,
             )
         }
@@ -75,7 +78,7 @@ class AchievementService(
             coroutineScope {
                 parsed.map { a ->
                     async {
-                        val local = a.badgeUrl?.takeIf { it.isNotBlank() }?.let { imageCache.cacheBadge(it) }
+                        val local = a.badgeUrl?.takeIf { it.isNotBlank() }?.let { imageCache.cacheBadge(game.platformSlug, game.title, a.raAchievementId, it) }
                         if (local != null) a.copy(badgePath = local.absolutePath) else a
                     }
                 }.awaitAll()
@@ -92,13 +95,19 @@ class AchievementService(
         return achievementDao.getByGame(game.id)
     }
 
-    private suspend fun fetchEarnedBadges(raGameId: Long?): Set<String> {
-        if (raGameId == null) return emptySet()
-        val api = connection.api ?: return emptySet()
-        val user = runCatching { api.currentUser() }.getOrNull() ?: return emptySet()
-        val progression = user.raProgression?.results?.firstOrNull { it.romRaId == raGameId } ?: return emptySet()
-        return progression.earnedAchievements.mapNotNull { it.id }.toSet()
+    /** Earned achievements for a game keyed by RA badge id, mapped to the unlock date (hardcore preferred). */
+    private suspend fun fetchEarnedDates(raGameId: Long?): Map<String, String?> {
+        if (raGameId == null) return emptyMap()
+        val api = connection.api ?: return emptyMap()
+        val user = runCatching { api.currentUser() }.getOrNull() ?: return emptyMap()
+        val progression = user.raProgression?.results?.firstOrNull { it.romRaId == raGameId } ?: return emptyMap()
+        return progression.earnedAchievements
+            .mapNotNull { e -> e.id?.let { it to (e.dateHardcore ?: e.date) } }
+            .toMap()
     }
+
+    /** The most recently earned achievement across the whole library (for the Home widget). */
+    fun latestEarned(): Achievement? = achievementDao.latestEarned()
 
     /** Triggers server-side RA progression refresh (>= any version that supports it). */
     suspend fun refreshProgression() {

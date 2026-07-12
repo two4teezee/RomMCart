@@ -27,12 +27,23 @@ data class SyncProgress(
     val platformName: String = "",
     val platformsDone: Int = 0,
     val platformsTotal: Int = 0,
-    val gamesInPlatform: Int = 0,
+    val gamesInPlatform: Int = 0,      // total games for the platform currently syncing
+    val gamesDoneInPlatform: Int = 0,  // games pulled so far for that platform
     val message: String = "",
 ) {
-    /** 0f..1f overall progress across platforms, or -1 for indeterminate. */
+    /** Progress within the current platform (0f..1f), or -1 when unknown. */
+    val platformFraction: Float
+        get() = if (gamesInPlatform > 0) (gamesDoneInPlatform.toFloat() / gamesInPlatform).coerceIn(0f, 1f) else -1f
+
+    /**
+     * Overall 0f..1f progress that also advances *within* each platform (so a large platform's bar
+     * keeps moving), or -1 for indeterminate.
+     */
     val fraction: Float
-        get() = if (platformsTotal > 0) (platformsDone.toFloat() / platformsTotal).coerceIn(0f, 1f) else -1f
+        get() = if (platformsTotal > 0) {
+            val within = if (gamesInPlatform > 0) (gamesDoneInPlatform.toFloat() / gamesInPlatform).coerceIn(0f, 1f) else 0f
+            ((platformsDone + within) / platformsTotal).coerceIn(0f, 1f)
+        } else -1f
 }
 
 /** Server catalog for the selective-sync picker (metadata only, no ROMs). */
@@ -116,6 +127,8 @@ class LibrarySync(
                         platformName = platform.displayName,
                         platformsDone = step,
                         platformsTotal = totalSteps,
+                        gamesInPlatform = platform.romCount, // rough total until paging reports the exact one
+                        gamesDoneInPlatform = 0,
                         message = "Syncing ${platform.displayName}",
                     )
                     syncPlatformRoms(platform.rommId, localPlatformId)
@@ -271,7 +284,7 @@ class LibrarySync(
                 upsertRom(rom, localPlatformId)
                 fetched++
             }
-            _progress.value = _progress.value.copy(gamesInPlatform = fetched)
+            _progress.value = _progress.value.copy(gamesDoneInPlatform = fetched, gamesInPlatform = total)
             offset += page.items.size
             if (page.items.size < PAGE_SIZE) break
         }

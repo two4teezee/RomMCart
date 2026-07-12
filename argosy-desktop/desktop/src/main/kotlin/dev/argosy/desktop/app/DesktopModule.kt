@@ -9,6 +9,7 @@ import org.koin.dsl.module
 val desktopModule = module {
     single { ModalityTracker() }
     single { InputDispatcher() }
+    single<dev.argosy.core.cache.ImageReencoder> { dev.argosy.desktop.theme.SkiaImageReencoder() }
 
     single {
         AppState(

@@ -60,6 +60,12 @@ data class AppSettings(
     val followedCollectionRommIds: List<Long> = emptyList(),
     // True once the user has completed the initial platform-selection step.
     val syncSelectionMade: Boolean = false,
+    // Home-screen widgets the user has enabled (by widget id). Default: the daily recommender.
+    val enabledWidgetIds: List<String> = listOf("random-recommender"),
+    // True once cached art has been relocated into the per-platform/per-game folder layout.
+    val cacheLayoutMigrated: Boolean = false,
+    // True once already-cached covers/backgrounds have been re-encoded to WebP to shrink them.
+    val artReencoded: Boolean = false,
 ) {
     val effectiveRomsDir: String get() = romsDir ?: AppPaths.defaultRomsDir.absolutePath
     val effectiveBiosDir: String get() = biosDir ?: AppPaths.defaultBiosDir.absolutePath

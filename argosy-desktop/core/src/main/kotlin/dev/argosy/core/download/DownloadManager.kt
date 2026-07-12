@@ -135,8 +135,10 @@ class DownloadManager(
     private fun manualGameFile(gameId: Long): GameFile? =
         gameFileDao.getByGame(gameId).firstOrNull { it.category?.contains("manual", ignoreCase = true) == true }
 
-    /** Manuals are stored together under the image-cache folder rather than next to the ROM. */
-    private fun manualsDir(): File = File(settings.current.effectiveImageCacheDir, "Manuals").apply { mkdirs() }
+    /** Manuals live under the image-cache folder, per platform/game (mirrors covers/media). */
+    private fun manualDir(game: Game): File =
+        File(File(File(settings.current.effectiveImageCacheDir, "Manuals"), sanitizeFileName(game.platformSlug)), sanitizeFileName(game.title))
+            .apply { mkdirs() }
 
     /** Deterministic on-disk path for a game's manual (shared by download and the on-device check). */
     fun manualDestFile(game: Game): File? {
@@ -144,7 +146,19 @@ class DownloadManager(
             game.manualUrl != null -> game.manualUrl!!.substringAfterLast('.', "pdf").substringBefore('?').take(5)
             else -> manualGameFile(game.id)?.fileName?.substringAfterLast('.', "pdf")?.take(5)
         }?.ifBlank { "pdf" } ?: return null
-        return File(manualsDir(), sanitizeFileName("${game.platformSlug}-${game.title}-manual.$ext"))
+        return File(manualDir(game), "manual.$ext")
+    }
+
+    /** One-time relocation of manuals from the old flat `Manuals/<platform>-<title>-manual.<ext>` layout. */
+    suspend fun migrateManuals() = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val manualsRoot = File(settings.current.effectiveImageCacheDir, "Manuals")
+        if (!manualsRoot.isDirectory) return@withContext
+        (gameDao.getAllVisible() + gameDao.getAllHidden()).forEach { game ->
+            val dest = manualDestFile(game) ?: return@forEach
+            if (dest.exists()) return@forEach
+            val old = File(manualsRoot, sanitizeFileName("${game.platformSlug}-${game.title}-manual.${dest.extension}"))
+            if (old.isFile) runCatching { old.copyTo(dest, overwrite = true); old.delete() }
+        }
     }
 
     /** True when the game's manual is already downloaded to the Manuals folder. */

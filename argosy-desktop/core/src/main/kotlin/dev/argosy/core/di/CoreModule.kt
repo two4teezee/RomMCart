@@ -61,7 +61,7 @@ val coreModule = module {
 
     // Services
     single { ActivityLog(get(named("appScope"))) }
-    single { ImageCache(get(), get(), get(), get(), get(named("appScope"))) }
+    single { ImageCache(get(), get(), get(), get(), get(), get(), get(named("appScope"))) }
     single { MediaStore(get(), get()) }
     single { LibrarySync(get(), get(), get(), get(), get(), get(), get()) }
     single { DownloadManager(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(named("appScope"))) }

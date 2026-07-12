@@ -694,6 +694,13 @@ class AchievementDao(private val db: Database) {
         }
     }
 
+    /** The most recently earned achievement across all games (by earned date), or null if none earned. */
+    fun latestEarned(): Achievement? = db.read { c ->
+        c.prepareStatement(
+            "SELECT * FROM achievements WHERE earned=1 AND earnedDate IS NOT NULL ORDER BY earnedDate DESC LIMIT 1",
+        ).use { ps -> ps.executeQuery().use { rs -> if (rs.next()) map(rs) else null } }
+    }
+
     fun replaceForGame(gameId: Long, list: List<Achievement>) = db.write { c ->
         c.prepareStatement("DELETE FROM achievements WHERE gameId=?").use { it.setLong(1, gameId); it.executeUpdate() }
         c.prepareStatement(

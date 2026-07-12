@@ -73,6 +73,7 @@ fun HomeScreen(app: AppState) {
             if (library.browsablePlatforms.isEmpty()) {
                 item { EmptyLibraryCta(app) }
             }
+            item { dev.argosy.desktop.ui.widgets.WidgetRow(app) }
             item { CardRow("Continue Playing", library.continuePlaying) { app.openGame(it.id, library.continuePlaying.map { g -> g.id }) } }
             item { CardRow("Recently Added", library.recentlyAdded) { app.openGame(it.id, library.recentlyAdded.map { g -> g.id }) } }
             item { PlatformRow(app, library.browsablePlatforms) }
