@@ -49,12 +49,15 @@ compose.desktop {
                 dirChooser = true
                 shortcut = true
                 upgradeUuid = "9b2b3c58-6bfa-4a97-9d5e-1f2ce1a1c0de"
+                iconFile.set(project.file("packaging/RomMCart.ico"))
             }
             macOS {
                 bundleID = "dev.rommcart.desktop"
+                iconFile.set(project.file("packaging/RomMCart.icns"))
             }
             linux {
                 shortcut = true
+                iconFile.set(project.file("packaging/RomMCart.png"))
             }
 
             modules("java.sql", "java.naming", "jdk.unsupported")

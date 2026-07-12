@@ -61,15 +61,6 @@ fun HomeScreen(app: AppState) {
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 32.dp, bottom = 48.dp),
         ) {
-            item {
-                Text(
-                    "RomMCart",
-                    color = colors.onBase,
-                    fontSize = Tokens.Font4xl,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = Tokens.RowPad, bottom = 16.dp),
-                )
-            }
             if (library.browsablePlatforms.isEmpty()) {
                 item { EmptyLibraryCta(app) }
             }

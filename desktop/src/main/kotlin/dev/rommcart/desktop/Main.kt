@@ -25,6 +25,7 @@ import dev.rommcart.desktop.input.LocalInputDispatcher
 import dev.rommcart.desktop.input.LocalModality
 import dev.rommcart.desktop.input.ModalityTracker
 import dev.rommcart.desktop.theme.RomMCartTheme
+import dev.rommcart.desktop.theme.rememberWindowIconPainter
 import dev.rommcart.desktop.theme.toColorOrNull
 import dev.rommcart.desktop.ui.RootShell
 import dev.rommcart.desktop.util.SingleInstance
@@ -71,8 +72,11 @@ fun main() = application {
     // Keep running in the tray so downloads/sync continue when the window closes.
     var windowVisible by remember { mutableStateOf(true) }
 
+    // Square brand icon for the OS window/taskbar and tray; falls back to a glyph until it decodes.
+    val brandIcon = rememberWindowIconPainter() ?: rememberVectorPainter(Icons.Filled.SportsEsports)
+
     Tray(
-        icon = rememberVectorPainter(Icons.Filled.SportsEsports),
+        icon = brandIcon,
         tooltip = "RomMCart",
         menu = {
             Item("Show RomMCart", onClick = { windowVisible = true })
@@ -85,6 +89,7 @@ fun main() = application {
         state = windowState,
         visible = windowVisible,
         title = "RomMCart",
+        icon = brandIcon,
     ) {
         CompositionLocalProvider(
             LocalModality provides modality,
