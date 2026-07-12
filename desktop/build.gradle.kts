@@ -36,7 +36,10 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Dmg, TargetFormat.Deb)
             packageName = "RomMCart"
-            packageVersion = "1.0.0"
+            // jpackage requires a numeric MAJOR.MINOR.PATCH with MAJOR > 0. Release tags (e.g.
+            // 1.0.0-alpha.1) map to this numeric version via -PpackageVersion in CI; falls back to
+            // 1.0.0 for local builds.
+            packageVersion = (project.findProperty("packageVersion") as String?) ?: "1.0.0"
             description = "A desktop client for RomM: sync, download, and launch your game library."
             vendor = "RomMCart"
             licenseFile.set(rootProject.file("LICENSE"))
