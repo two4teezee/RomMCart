@@ -1,6 +1,6 @@
-package dev.argosy.desktop.theme
+package dev.rommcart.desktop.theme
 
-import dev.argosy.core.cache.ImageReencoder
+import dev.rommcart.core.cache.ImageReencoder
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Rect

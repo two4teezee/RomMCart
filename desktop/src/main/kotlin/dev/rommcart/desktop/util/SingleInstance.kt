@@ -1,10 +1,10 @@
-package dev.argosy.desktop.util
+package dev.rommcart.desktop.util
 
 import java.net.InetAddress
 import java.net.ServerSocket
 
 /**
- * Ensures only one Argosy instance runs by binding a loopback socket. If binding
+ * Ensures only one RomMCart instance runs by binding a loopback socket. If binding
  * fails, another instance already holds it.
  */
 object SingleInstance {

@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.screens
+package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
@@ -39,14 +39,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.model.Collection
-import dev.argosy.core.model.CollectionType
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.theme.rememberLocalPainter
-import dev.argosy.desktop.ui.AlphabetIndexBar
-import dev.argosy.desktop.ui.BackdropSource
-import dev.argosy.desktop.ui.hoverBackdrop
+import dev.rommcart.core.model.Collection
+import dev.rommcart.core.model.CollectionType
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.theme.rememberLocalPainter
+import dev.rommcart.desktop.ui.AlphabetIndexBar
+import dev.rommcart.desktop.ui.BackdropSource
+import dev.rommcart.desktop.ui.hoverBackdrop
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -103,7 +103,7 @@ fun CollectionListView(
     modifier: Modifier = Modifier,
     showAlphabet: Boolean = false,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row(modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             Row(
@@ -147,7 +147,7 @@ private fun HeaderCell(
     ascending: Boolean,
     onSort: (CollectionListColumn) -> Unit,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val active = column == sortColumn
     Row(
         modifier.clickable { onSort(column) }.padding(end = 4.dp),
@@ -175,7 +175,7 @@ private fun HeaderCell(
 
 @Composable
 private fun CollectionListRow(col: Collection, onOpen: (Collection) -> Unit, onPin: (Collection) -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val cover = rememberLocalPainter(col.coverPath)
     Row(
         Modifier.fillMaxWidth()
@@ -213,7 +213,7 @@ private fun CollectionListRow(col: Collection, onOpen: (Collection) -> Unit, onP
 }
 
 @Composable
-private fun Cell(text: String, width: Dp, color: androidx.compose.ui.graphics.Color = LocalArgosyColors.current.onMuted) {
+private fun Cell(text: String, width: Dp, color: androidx.compose.ui.graphics.Color = LocalRomMCartColors.current.onMuted) {
     Text(text, color = color, fontSize = Tokens.FontSm, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(width).padding(end = 8.dp))
 }
 

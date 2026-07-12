@@ -1,4 +1,4 @@
-package dev.argosy.core.api
+package dev.rommcart.core.api
 
 /**
  * Feature gating by RomM server version, mirroring Argosy Launcher's

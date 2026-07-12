@@ -1,4 +1,4 @@
-package dev.argosy.desktop
+package dev.rommcart.desktop
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SportsEsports
@@ -16,28 +16,28 @@ import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
-import dev.argosy.core.di.coreModule
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.app.desktopModule
-import dev.argosy.desktop.input.GamepadService
-import dev.argosy.desktop.input.InputDispatcher
-import dev.argosy.desktop.input.LocalInputDispatcher
-import dev.argosy.desktop.input.LocalModality
-import dev.argosy.desktop.input.ModalityTracker
-import dev.argosy.desktop.theme.ArgosyTheme
-import dev.argosy.desktop.theme.toColorOrNull
-import dev.argosy.desktop.ui.RootShell
-import dev.argosy.desktop.util.SingleInstance
+import dev.rommcart.core.di.coreModule
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.app.desktopModule
+import dev.rommcart.desktop.input.GamepadService
+import dev.rommcart.desktop.input.InputDispatcher
+import dev.rommcart.desktop.input.LocalInputDispatcher
+import dev.rommcart.desktop.input.LocalModality
+import dev.rommcart.desktop.input.ModalityTracker
+import dev.rommcart.desktop.theme.RomMCartTheme
+import dev.rommcart.desktop.theme.toColorOrNull
+import dev.rommcart.desktop.ui.RootShell
+import dev.rommcart.desktop.util.SingleInstance
 import kotlinx.coroutines.CoroutineScope
 import org.koin.core.context.startKoin
 import org.koin.core.qualifier.named
 
 fun main() = application {
     // slf4j-simple config (must be set before the first logger is created). Keep third-party
-    // libraries quiet, but let our own dev.argosy.* loggers surface auth/sync diagnostics.
+    // libraries quiet, but let our own dev.rommcart.* loggers surface auth/sync diagnostics.
     remember {
         System.setProperty("org.slf4j.simpleLogger.defaultLogLevel", "warn")
-        System.setProperty("org.slf4j.simpleLogger.log.dev.argosy", "info")
+        System.setProperty("org.slf4j.simpleLogger.log.dev.rommcart", "info")
         System.setProperty("org.slf4j.simpleLogger.showThreadName", "false")
         System.setProperty("org.slf4j.simpleLogger.showDateTime", "true")
         System.setProperty("org.slf4j.simpleLogger.dateTimeFormat", "HH:mm:ss.SSS")
@@ -73,9 +73,9 @@ fun main() = application {
 
     Tray(
         icon = rememberVectorPainter(Icons.Filled.SportsEsports),
-        tooltip = "Argosy Desktop",
+        tooltip = "RomMCart",
         menu = {
-            Item("Show Argosy", onClick = { windowVisible = true })
+            Item("Show RomMCart", onClick = { windowVisible = true })
             Item("Quit", onClick = { gamepad.stop(); SingleInstance.release(); exitApplication() })
         },
     )
@@ -84,13 +84,13 @@ fun main() = application {
         onCloseRequest = { windowVisible = false },
         state = windowState,
         visible = windowVisible,
-        title = "Argosy Desktop",
+        title = "RomMCart",
     ) {
         CompositionLocalProvider(
             LocalModality provides modality,
             LocalInputDispatcher provides dispatcher,
         ) {
-            ArgosyTheme(themeMode = settings.theme, highlightColor = settings.highlightColor?.toColorOrNull()) {
+            RomMCartTheme(themeMode = settings.theme, highlightColor = settings.highlightColor?.toColorOrNull()) {
                 RootShell(appState)
             }
         }

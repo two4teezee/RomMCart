@@ -1,4 +1,4 @@
-package dev.argosy.desktop.theme
+package dev.rommcart.desktop.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -12,10 +12,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import dev.argosy.core.prefs.ThemeMode
+import dev.rommcart.core.prefs.ThemeMode
 
 /** Semantic palette resolved for the active theme. */
-data class ArgosyColors(
+data class RomMCartColors(
     val dark: Boolean,
     val base: Color,
     val surface: Color,
@@ -55,8 +55,8 @@ fun String.toColorOrNull(): Color? {
 
 private fun hoverOf(primary: Color): Color = lerp(primary, Color.White, 0.18f)
 
-val LocalArgosyColors = staticCompositionLocalOf {
-    ArgosyColors(
+val LocalRomMCartColors = staticCompositionLocalOf {
+    RomMCartColors(
         dark = true,
         base = Tokens.Dark.Base,
         surface = Tokens.Dark.Surface,
@@ -74,9 +74,9 @@ val LocalArgosyColors = staticCompositionLocalOf {
     )
 }
 
-private fun darkColors(highlight: Color?): ArgosyColors {
+private fun darkColors(highlight: Color?): RomMCartColors {
     val primary = highlight ?: Tokens.Primary
-    return ArgosyColors(
+    return RomMCartColors(
         dark = true,
         base = Tokens.Dark.Base,
         surface = Tokens.Dark.Surface,
@@ -94,9 +94,9 @@ private fun darkColors(highlight: Color?): ArgosyColors {
     )
 }
 
-private fun lightColors(highlight: Color?): ArgosyColors {
+private fun lightColors(highlight: Color?): RomMCartColors {
     val primary = highlight ?: Tokens.Light.PrimaryDeep
-    return ArgosyColors(
+    return RomMCartColors(
         dark = false,
         base = Tokens.Light.Base,
         surface = Tokens.Light.Surface,
@@ -114,7 +114,7 @@ private fun lightColors(highlight: Color?): ArgosyColors {
     )
 }
 
-private fun argosyTypography(onBase: Color, onMuted: Color) = Typography(
+private fun rommcartTypography(onBase: Color, onMuted: Color) = Typography(
     displayLarge = TextStyle(fontSize = Tokens.Font4xl, fontWeight = FontWeight.Bold, color = onBase),
     headlineMedium = TextStyle(fontSize = Tokens.Font2xl, fontWeight = FontWeight.SemiBold, color = onBase),
     titleLarge = TextStyle(fontSize = Tokens.FontXl, fontWeight = FontWeight.SemiBold, color = onBase),
@@ -125,7 +125,7 @@ private fun argosyTypography(onBase: Color, onMuted: Color) = Typography(
 )
 
 @Composable
-fun ArgosyTheme(themeMode: ThemeMode, highlightColor: Color? = null, content: @Composable () -> Unit) {
+fun RomMCartTheme(themeMode: ThemeMode, highlightColor: Color? = null, content: @Composable () -> Unit) {
     val dark = when (themeMode) {
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
@@ -159,10 +159,10 @@ fun ArgosyTheme(themeMode: ThemeMode, highlightColor: Color? = null, content: @C
         )
     }
 
-    CompositionLocalProvider(LocalArgosyColors provides colors) {
+    CompositionLocalProvider(LocalRomMCartColors provides colors) {
         MaterialTheme(
             colorScheme = scheme,
-            typography = argosyTypography(colors.onBase, colors.onMuted),
+            typography = rommcartTypography(colors.onBase, colors.onMuted),
             content = content,
         )
     }

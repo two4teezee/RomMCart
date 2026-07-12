@@ -1,4 +1,4 @@
-package dev.argosy.core.model
+package dev.rommcart.core.model
 
 /** A gaming platform/system synced from RomM. */
 data class Platform(

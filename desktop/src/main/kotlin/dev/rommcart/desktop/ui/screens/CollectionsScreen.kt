@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.screens
+package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -45,21 +45,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.model.Collection
-import dev.argosy.core.model.CollectionType
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.app.Screen
-import dev.argosy.desktop.theme.ArtBackdrop
-import dev.argosy.desktop.theme.BoxArtTile
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.theme.rememberLocalPainter
-import dev.argosy.desktop.ui.BackdropSource
-import dev.argosy.desktop.ui.hoverBackdrop
-import dev.argosy.desktop.ui.focusItem
-import dev.argosy.desktop.ui.isFocused
-import dev.argosy.desktop.ui.isHovered
-import dev.argosy.desktop.ui.rememberInteraction
+import dev.rommcart.core.model.Collection
+import dev.rommcart.core.model.CollectionType
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.app.Screen
+import dev.rommcart.desktop.theme.ArtBackdrop
+import dev.rommcart.desktop.theme.BoxArtTile
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.theme.rememberLocalPainter
+import dev.rommcart.desktop.ui.BackdropSource
+import dev.rommcart.desktop.ui.hoverBackdrop
+import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.isHovered
+import dev.rommcart.desktop.ui.rememberInteraction
 
 @Composable
 fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
@@ -71,7 +71,7 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
         return
     }
 
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     // rememberSaveable (+ RootShell's SaveableStateHolder) keeps search/sort/view/scroll across navigation.
     var searchTerm by rememberSaveable { mutableStateOf("") }
     var sortAscending by rememberSaveable { mutableStateOf(true) }
@@ -97,7 +97,7 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
         filtered.flatMap { it.gameIds }.distinct().mapNotNull { app.gameById(it) }
     }
     Box(Modifier.fillMaxSize()) {
-        dev.argosy.desktop.ui.RegisterBackdrop(rememberRandomBoxArt(backdropGames))
+        dev.rommcart.desktop.ui.RegisterBackdrop(rememberRandomBoxArt(backdropGames))
         Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.padding(end = 24.dp)) {
@@ -135,7 +135,7 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            dev.argosy.desktop.ui.IndexedGrid(
+            dev.rommcart.desktop.ui.IndexedGrid(
                 gridState = gridState,
                 sortKeys = gridCollections.map { it.name },
                 columns = GridCells.Adaptive(220.dp),
@@ -154,7 +154,7 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
 
 @Composable
 private fun CollectionDetailScreen(app: AppState, col: Collection) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     // Re-read the collection's games so state updates (download/hide) reflect without navigating away.
     val allGames = remember(library, col.id, col.gameIds) { col.gameIds.mapNotNull { app.gameById(it) } }
@@ -164,7 +164,7 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
         // A random game's art from the collection, falling back to the collection's own cover.
         val gameArt = rememberRandomBoxArt(visibleGames)
         val fallback = rememberLocalPainter(col.coverPath)
-        dev.argosy.desktop.ui.RegisterBackdrop(gameArt ?: fallback)
+        dev.rommcart.desktop.ui.RegisterBackdrop(gameArt ?: fallback)
 
         Row(Modifier.fillMaxSize()) {
             // Cover + actions column.
@@ -203,7 +203,7 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
 
 @Composable
 private fun CollectionTile(col: Collection, onOpen: () -> Unit, onPin: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()

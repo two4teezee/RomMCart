@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui
+package dev.rommcart.desktop.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.TooltipArea
@@ -12,8 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
 
 /**
  * Wraps [content] so a small hover tooltip appears after a short delay. A null/blank [text] renders
@@ -26,7 +26,7 @@ fun Tooltip(text: String?, content: @Composable () -> Unit) {
         content()
         return
     }
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     TooltipArea(
         tooltip = {
             Box(

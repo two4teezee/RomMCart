@@ -1,7 +1,7 @@
-package dev.argosy.desktop.app
+package dev.rommcart.desktop.app
 
-import dev.argosy.desktop.input.InputDispatcher
-import dev.argosy.desktop.input.ModalityTracker
+import dev.rommcart.desktop.input.InputDispatcher
+import dev.rommcart.desktop.input.ModalityTracker
 import kotlinx.coroutines.CoroutineScope
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
@@ -9,7 +9,7 @@ import org.koin.dsl.module
 val desktopModule = module {
     single { ModalityTracker() }
     single { InputDispatcher() }
-    single<dev.argosy.core.cache.ImageReencoder> { dev.argosy.desktop.theme.SkiaImageReencoder() }
+    single<dev.rommcart.core.cache.ImageReencoder> { dev.rommcart.desktop.theme.SkiaImageReencoder() }
 
     single {
         AppState(

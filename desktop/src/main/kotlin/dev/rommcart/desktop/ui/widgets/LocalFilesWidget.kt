@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.widgets
+package dev.rommcart.desktop.ui.widgets
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,12 +36,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.theme.Eyebrow
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.ui.Tooltip
-import dev.argosy.desktop.ui.hoverButton
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.theme.Eyebrow
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.Tooltip
+import dev.rommcart.desktop.ui.hoverButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -58,7 +58,7 @@ object LocalFilesWidget : HomeWidget {
 
     @Composable
     override fun Content(app: AppState, modifier: Modifier) {
-        val colors = LocalArgosyColors.current
+        val colors = LocalRomMCartColors.current
         val settings by app.settingsFlow.collectAsState()
         val roms = settings.effectiveRomsDir
         val bios = settings.effectiveBiosDir
@@ -99,7 +99,7 @@ object LocalFilesWidget : HomeWidget {
 
 @Composable
 private fun StatLine(label: String, bytes: Long?) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             label,
@@ -116,7 +116,7 @@ private fun StatLine(label: String, bytes: Long?) {
 
 @Composable
 private fun BarButton(icon: ImageVector, tooltip: String, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Tooltip(tooltip) {
         Box(
             Modifier.size(26.dp).clip(CircleShape)

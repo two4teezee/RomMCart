@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.screens
+package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.shape.CircleShape
-import dev.argosy.core.storage.StorageDir
+import dev.rommcart.core.storage.StorageDir
 import java.io.File
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -46,23 +46,23 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.api.ConnectionState
-import dev.argosy.core.emulator.EmulatorRegistry
-import dev.argosy.core.prefs.BoxArtStyle
-import dev.argosy.core.prefs.ThemeMode
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.app.Screen
-import dev.argosy.desktop.input.LocalFocusActions
-import dev.argosy.desktop.theme.GlassPanel
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.theme.toColorOrNull
-import dev.argosy.desktop.theme.toHexString
-import dev.argosy.desktop.ui.focusItem
-import dev.argosy.desktop.ui.hoverButton
-import dev.argosy.desktop.ui.isFocused
-import dev.argosy.desktop.ui.isHovered
-import dev.argosy.desktop.ui.rememberInteraction
+import dev.rommcart.core.api.ConnectionState
+import dev.rommcart.core.emulator.EmulatorRegistry
+import dev.rommcart.core.prefs.BoxArtStyle
+import dev.rommcart.core.prefs.ThemeMode
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.app.Screen
+import dev.rommcart.desktop.input.LocalFocusActions
+import dev.rommcart.desktop.theme.GlassPanel
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.theme.toColorOrNull
+import dev.rommcart.desktop.theme.toHexString
+import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.hoverButton
+import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.isHovered
+import dev.rommcart.desktop.ui.rememberInteraction
 import kotlinx.coroutines.launch
 
 private enum class SettingsSection(val label: String) {
@@ -71,13 +71,13 @@ private enum class SettingsSection(val label: String) {
 
 @Composable
 fun SettingsScreen(app: AppState) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     var section by remember { mutableStateOf(SettingsSection.SERVER) }
 
     Box(Modifier.fillMaxSize()) {
         // Backdrop (a random platform icon at 300%) is drawn by the window-level BackdropLayer.
-        dev.argosy.desktop.ui.RegisterBackdrop(rememberRandomPlatformIcon(library.browsablePlatforms), zoom = 3f)
+        dev.rommcart.desktop.ui.RegisterBackdrop(rememberRandomPlatformIcon(library.browsablePlatforms), zoom = 3f)
         Row(Modifier.fillMaxSize()) {
             Column(Modifier.width(220.dp).fillMaxHeight().padding(Tokens.SpaceLg), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Settings", color = colors.onBase, fontSize = Tokens.Font2xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
@@ -100,7 +100,7 @@ fun SettingsScreen(app: AppState) {
 
 @Composable
 private fun SidebarItem(label: String, active: Boolean, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     Box(
@@ -162,12 +162,12 @@ private data class PendingDirChange(val kind: StorageDir, val newPath: String)
 
 @Composable
 private fun StorageSection(app: AppState) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val settings by app.settingsFlow.collectAsState()
     var pending by remember { mutableStateOf<PendingDirChange?>(null) }
 
     fun choose(kind: StorageDir, current: String) {
-        val picked = dev.argosy.desktop.util.DirectoryPicker.pick("Select folder", current) ?: return
+        val picked = dev.rommcart.desktop.util.DirectoryPicker.pick("Select folder", current) ?: return
         if (File(picked).absolutePath == File(current).absolutePath) return
         if (app.storageHasContents(kind)) {
             pending = PendingDirChange(kind, picked)
@@ -211,7 +211,7 @@ private fun StorageSection(app: AppState) {
 
 @Composable
 private fun DirectoryRow(label: String, value: String, onChange: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, color = colors.onFaint, fontSize = Tokens.FontXs)
@@ -223,7 +223,7 @@ private fun DirectoryRow(label: String, value: String, onChange: () -> Unit) {
 
 @Composable
 private fun Stepper(value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row(verticalAlignment = Alignment.CenterVertically) {
         FilterChip("-", false) { if (value > min) onChange(value - 1) }
         Text("$value", color = colors.onBase, modifier = Modifier.padding(horizontal = 16.dp))
@@ -233,7 +233,7 @@ private fun Stepper(value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
 
 @Composable
 private fun MoveContentsDialog(onMove: () -> Unit, onKeep: () -> Unit, onCancel: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Box(
         Modifier.fillMaxSize().background(colors.scrim),
         contentAlignment = Alignment.Center,
@@ -264,7 +264,7 @@ private fun DisplaySection(app: AppState) {
         item {
             GlassPanel(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Theme", color = LocalArgosyColors.current.onMuted, fontSize = Tokens.FontSm)
+                    Text("Theme", color = LocalRomMCartColors.current.onMuted, fontSize = Tokens.FontSm)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ThemeMode.entries.forEach { mode ->
                             FilterChip(mode.name.lowercase().replaceFirstChar { it.uppercase() }, settings.theme == mode) {
@@ -272,7 +272,7 @@ private fun DisplaySection(app: AppState) {
                             }
                         }
                     }
-                    Text("Box art style", color = LocalArgosyColors.current.onMuted, fontSize = Tokens.FontSm)
+                    Text("Box art style", color = LocalRomMCartColors.current.onMuted, fontSize = Tokens.FontSm)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip("Cover", settings.boxArtStyle == BoxArtStyle.COVER) { app.settings.update { it.copy(boxArtStyle = BoxArtStyle.COVER) } }
                         FilterChip("3D Box", settings.boxArtStyle == BoxArtStyle.BOX_3D) { app.settings.update { it.copy(boxArtStyle = BoxArtStyle.BOX_3D) } }
@@ -286,7 +286,7 @@ private fun DisplaySection(app: AppState) {
 
 @Composable
 private fun WidgetsSection(app: AppState) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val settings by app.settingsFlow.collectAsState()
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
         item { SectionTitle("Widgets") }
@@ -294,7 +294,7 @@ private fun WidgetsSection(app: AppState) {
             GlassPanel(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text("Choose which widgets appear on the Home screen.", color = colors.onMuted, fontSize = Tokens.FontSm)
-                    dev.argosy.desktop.ui.widgets.AllWidgets.forEach { w ->
+                    dev.rommcart.desktop.ui.widgets.AllWidgets.forEach { w ->
                         val enabled = w.id in settings.enabledWidgetIds
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             ToggleRow(w.title, enabled) {
@@ -327,7 +327,7 @@ private val HighlightPresets = listOf(
 
 @Composable
 private fun HighlightColorRow(app: AppState, highlightColor: String?) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val selectedHex = (highlightColor?.toColorOrNull() ?: colors.primary).toHexString()
     var hexInput by remember(highlightColor) { mutableStateOf(highlightColor ?: colors.primary.toHexString()) }
     var hexError by remember(highlightColor) { mutableStateOf(false) }
@@ -370,11 +370,11 @@ private fun ColorSwatch(color: Color, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun EmulatorsSection(app: AppState) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     var selectedId by remember { mutableStateOf<String?>(null) }
     var showAdd by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<dev.argosy.core.model.Emulator?>(null) }
+    var editing by remember { mutableStateOf<dev.rommcart.core.model.Emulator?>(null) }
 
     var confirmRemove by remember { mutableStateOf(false) }
 
@@ -430,7 +430,7 @@ private fun EmulatorsSection(app: AppState) {
     if (confirmRemove && selected != null) {
         ConfirmDialog(
             title = "Remove ${selected.name}?",
-            message = "This removes the emulator from Argosy and any platform assignments using it. Installed files on disk are not touched.",
+            message = "This removes the emulator from RomMCart and any platform assignments using it. Installed files on disk are not touched.",
             confirmLabel = "Remove",
             onConfirm = { app.removeEmulator(selected.id); confirmRemove = false },
             onCancel = { confirmRemove = false },
@@ -441,13 +441,13 @@ private fun EmulatorsSection(app: AppState) {
 @Composable
 private fun ReorderableEmulatorColumn(
     modifier: Modifier,
-    emulators: List<dev.argosy.core.model.Emulator>,
+    emulators: List<dev.rommcart.core.model.Emulator>,
     selectedId: String?,
     onSelect: (String) -> Unit,
     onReordered: (List<String>) -> Unit,
-    onEdit: (dev.argosy.core.model.Emulator) -> Unit,
+    onEdit: (dev.rommcart.core.model.Emulator) -> Unit,
 ) {
-    val items = remember { mutableStateListOf<dev.argosy.core.model.Emulator>() }
+    val items = remember { mutableStateListOf<dev.rommcart.core.model.Emulator>() }
     var draggedId by remember { mutableStateOf<String?>(null) }
     var draggedIndex by remember { mutableStateOf(-1) }
     var offsetY by remember { mutableStateOf(0f) }
@@ -507,7 +507,7 @@ private fun ConfirmDialog(
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Box(Modifier.fillMaxSize().background(colors.scrim), contentAlignment = Alignment.Center) {
         GlassPanel(Modifier.width(440.dp)) {
             Column(Modifier.padding(24.dp)) {
@@ -523,8 +523,8 @@ private fun ConfirmDialog(
 }
 
 @Composable
-private fun EmulatorListItem(emu: dev.argosy.core.model.Emulator, selected: Boolean, onClick: () -> Unit, onEdit: () -> Unit) {
-    val colors = LocalArgosyColors.current
+private fun EmulatorListItem(emu: dev.rommcart.core.model.Emulator, selected: Boolean, onClick: () -> Unit, onEdit: () -> Unit) {
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
@@ -559,11 +559,11 @@ private fun EmulatorListItem(emu: dev.argosy.core.model.Emulator, selected: Bool
 @Composable
 private fun PlatformAssignmentRow(
     app: AppState,
-    platform: dev.argosy.core.model.Platform,
-    emulator: dev.argosy.core.model.Emulator,
-    config: dev.argosy.core.model.EmulatorConfig?,
+    platform: dev.rommcart.core.model.Platform,
+    emulator: dev.rommcart.core.model.Emulator,
+    config: dev.rommcart.core.model.EmulatorConfig?,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val assignedHere = config?.emulatorId == emulator.id
     val assignedElsewhere = config != null && config.emulatorId != emulator.id
     val elsewhereName = if (assignedElsewhere) app.library.value.emulators.firstOrNull { it.id == config!!.emulatorId }?.name else null
@@ -573,7 +573,7 @@ private fun PlatformAssignmentRow(
             Column(Modifier.weight(1f)) {
                 Text(platform.displayName, color = colors.onBase)
                 when {
-                    assignedHere && emulator.kind == dev.argosy.core.model.EmulatorKind.RETROARCH ->
+                    assignedHere && emulator.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH ->
                         CoreSelector(app, platform, emulator, config?.coreId)
                     assignedElsewhere ->
                         Text("Assigned to ${elsewhereName ?: "another emulator"}", color = colors.onFaint, fontSize = Tokens.FontXs)
@@ -583,7 +583,7 @@ private fun PlatformAssignmentRow(
                 FilterChip("Assigned", true) { app.clearPlatformEmulator(platform.id) }
             } else {
                 FilterChip("Assign", false) {
-                    val core = if (emulator.kind == dev.argosy.core.model.EmulatorKind.RETROARCH) EmulatorRegistry.defaultCore(platform.slug) else null
+                    val core = if (emulator.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH) EmulatorRegistry.defaultCore(platform.slug) else null
                     app.setPlatformEmulator(platform.id, emulator.id, core)
                 }
             }
@@ -594,11 +594,11 @@ private fun PlatformAssignmentRow(
 @Composable
 private fun CoreSelector(
     app: AppState,
-    platform: dev.argosy.core.model.Platform,
-    emulator: dev.argosy.core.model.Emulator,
+    platform: dev.rommcart.core.model.Platform,
+    emulator: dev.rommcart.core.model.Emulator,
     currentCore: String?,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     var expanded by remember { mutableStateOf(false) }
     val installed = remember(emulator.id) { app.installedCores(emulator.id) }
     val suggested = EmulatorRegistry.defaultCore(platform.slug)
@@ -635,11 +635,11 @@ private fun CoreSelector(
 
 /** Shared form for both adding a new emulator and editing an existing one ([initial] non-null). */
 @Composable
-private fun EmulatorFormDialog(app: AppState, initial: dev.argosy.core.model.Emulator?, onDismiss: () -> Unit) {
-    val colors = LocalArgosyColors.current
+private fun EmulatorFormDialog(app: AppState, initial: dev.rommcart.core.model.Emulator?, onDismiss: () -> Unit) {
+    val colors = LocalRomMCartColors.current
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var exePath by remember { mutableStateOf(initial?.executablePath ?: "") }
-    var isRetroArch by remember { mutableStateOf(initial?.kind == dev.argosy.core.model.EmulatorKind.RETROARCH) }
+    var isRetroArch by remember { mutableStateOf(initial?.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH) }
     var coresDir by remember { mutableStateOf(initial?.coresDir ?: "") }
     var savesDir by remember { mutableStateOf(initial?.savesDir ?: "") }
     var statesDir by remember { mutableStateOf(initial?.statesDir ?: "") }
@@ -658,7 +658,7 @@ private fun EmulatorFormDialog(app: AppState, initial: dev.argosy.core.model.Emu
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(exePath.ifBlank { "No file selected" }, color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.weight(1f))
                     FilterChip("Browse", false) {
-                        dev.argosy.desktop.util.FilePicker.pick("Select emulator executable", exePath.ifBlank { null })?.let {
+                        dev.rommcart.desktop.util.FilePicker.pick("Select emulator executable", exePath.ifBlank { null })?.let {
                             exePath = it
                             if (name.isBlank()) name = File(it).nameWithoutExtension
                         }
@@ -688,17 +688,17 @@ private fun EmulatorFormDialog(app: AppState, initial: dev.argosy.core.model.Emu
                     FilterChip(if (initial == null) "Add" else "Save", false) {
                         when {
                             name.isBlank() -> error = "Name is required"
-                            exePath.isBlank() || !dev.argosy.core.emulator.MacAppBundle.isValidExecutable(exePath) -> error = "Choose a valid executable"
+                            exePath.isBlank() || !dev.rommcart.core.emulator.MacAppBundle.isValidExecutable(exePath) -> error = "Choose a valid executable"
                             else -> {
                                 val exeFile = File(exePath)
                                 val installDir = exeFile.parentFile
-                                val isMacBundle = dev.argosy.core.emulator.MacAppBundle.isBundle(exePath)
-                                val macDocs = if (isMacBundle) dev.argosy.core.emulator.MacAppBundle.retroArchDocumentsDir() else null
+                                val isMacBundle = dev.rommcart.core.emulator.MacAppBundle.isBundle(exePath)
+                                val macDocs = if (isMacBundle) dev.rommcart.core.emulator.MacAppBundle.retroArchDocumentsDir() else null
                                 val id = initial?.id
                                     ?: ("custom-" + name.lowercase().replace(Regex("[^a-z0-9]"), "-") + "-" + (System.currentTimeMillis() % 100000))
 
                                 val defaultCores = if (isMacBundle) {
-                                    File(dev.argosy.core.emulator.MacAppBundle.retroArchSupportDir(), "cores")
+                                    File(dev.rommcart.core.emulator.MacAppBundle.retroArchSupportDir(), "cores")
                                 } else {
                                     File(installDir, "cores")
                                 }
@@ -708,20 +708,20 @@ private fun EmulatorFormDialog(app: AppState, initial: dev.argosy.core.model.Emu
                                 val defaultSaves = if (isRetroArch) {
                                     macDocs?.resolve("saves") ?: File(installDir, "saves")
                                 } else {
-                                    dev.argosy.core.savesync.StandaloneSaveConventions.defaultSavesDir(id, installDir)
+                                    dev.rommcart.core.savesync.StandaloneSaveConventions.defaultSavesDir(id, installDir)
                                 }
                                 val defaultStates = if (isRetroArch) {
                                     macDocs?.resolve("states") ?: File(installDir, "states")
                                 } else {
-                                    dev.argosy.core.savesync.StandaloneSaveConventions.defaultStatesDir(id, installDir)
+                                    dev.rommcart.core.savesync.StandaloneSaveConventions.defaultStatesDir(id, installDir)
                                 }
 
                                 app.addEmulatorManually(
-                                    dev.argosy.core.model.Emulator(
+                                    dev.rommcart.core.model.Emulator(
                                         id = id,
                                         name = name.trim(),
                                         executablePath = exeFile.absolutePath,
-                                        kind = if (isRetroArch) dev.argosy.core.model.EmulatorKind.RETROARCH else dev.argosy.core.model.EmulatorKind.STANDALONE,
+                                        kind = if (isRetroArch) dev.rommcart.core.model.EmulatorKind.RETROARCH else dev.rommcart.core.model.EmulatorKind.STANDALONE,
                                         coresDir = if (isRetroArch) coresDir.ifBlank { defaultCores.absolutePath } else null,
                                         savesDir = savesDir.ifBlank { defaultSaves.absolutePath },
                                         statesDir = statesDir.ifBlank { defaultStates.absolutePath },
@@ -743,7 +743,7 @@ private fun EmulatorFormDialog(app: AppState, initial: dev.argosy.core.model.Emu
 
 @Composable
 private fun DirectoryFieldRow(label: String, value: String, placeholder: String, onChange: (String) -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Column {
         Text(label, color = colors.onMuted, fontSize = Tokens.FontXs)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -751,7 +751,7 @@ private fun DirectoryFieldRow(label: String, value: String, placeholder: String,
                 SmallTextField(value, placeholder, onChange)
             }
             FilterChip("Browse", false) {
-                dev.argosy.desktop.util.DirectoryPicker.pick("Select $label", value.ifBlank { null })?.let(onChange)
+                dev.rommcart.desktop.util.DirectoryPicker.pick("Select $label", value.ifBlank { null })?.let(onChange)
             }
         }
     }
@@ -759,7 +759,7 @@ private fun DirectoryFieldRow(label: String, value: String, placeholder: String,
 
 @Composable
 private fun SmallTextField(value: String, placeholder: String, onChange: (String) -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val focusActions = LocalFocusActions.current
     Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard)).background(colors.surface).padding(horizontal = 12.dp, vertical = 10.dp)) {
         if (value.isEmpty()) Text(placeholder, color = colors.onFaint, fontSize = Tokens.FontSm)
@@ -823,12 +823,12 @@ private fun AppSyncSection(app: AppState) {
 
 @Composable
 private fun PlatformSyncSection(app: AppState) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val progress by app.syncProgress.collectAsState()
     val conn by app.connectionState.collectAsState()
     val connected = conn is ConnectionState.Connected
 
-    var collections by remember { mutableStateOf<List<dev.argosy.core.api.RomMCollection>>(emptyList()) }
+    var collections by remember { mutableStateOf<List<dev.rommcart.core.api.RomMCollection>>(emptyList()) }
     var loadingCatalog by remember { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
@@ -855,7 +855,7 @@ private fun PlatformSyncSection(app: AppState) {
             }
             // Fills the rest of the view.
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                dev.argosy.desktop.ui.screens.SyncSelectionPanel(app, collections, showHeader = true)
+                dev.rommcart.desktop.ui.screens.SyncSelectionPanel(app, collections, showHeader = true)
             }
         }
     }
@@ -863,12 +863,12 @@ private fun PlatformSyncSection(app: AppState) {
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, color = LocalArgosyColors.current.onBase, fontSize = Tokens.Font2xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
+    Text(text, color = LocalRomMCartColors.current.onBase, fontSize = Tokens.Font2xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
 }
 
 @Composable
 private fun InfoField(label: String, value: String) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Column(Modifier.padding(vertical = 4.dp)) {
         Text(label, color = colors.onFaint, fontSize = Tokens.FontXs)
         Text(value, color = colors.onBase, fontSize = Tokens.FontMd)
@@ -877,7 +877,7 @@ private fun InfoField(label: String, value: String) {
 
 @Composable
 private fun ToggleRow(label: String, checked: Boolean, onToggle: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = colors.onBase, modifier = Modifier.weight(1f))
         Switch(checked = checked, onCheckedChange = { onToggle() })

@@ -1,4 +1,4 @@
-package dev.argosy.core.cache
+package dev.rommcart.core.cache
 
 /**
  * Downscales + re-encodes raster images. Implemented in the desktop module (Skia) and injected, so

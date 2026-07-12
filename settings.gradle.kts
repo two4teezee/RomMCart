@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "argosy-desktop"
+rootProject.name = "RomMCart"
 
 include(":core")
 include(":desktop")

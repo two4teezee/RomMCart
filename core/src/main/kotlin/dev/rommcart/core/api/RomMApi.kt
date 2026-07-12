@@ -1,4 +1,4 @@
-package dev.argosy.core.api
+package dev.rommcart.core.api
 
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -58,7 +58,7 @@ class RomMApi(
     baseUrl: String,
     private val tokenStore: TokenStore,
 ) {
-    private val log = LoggerFactory.getLogger("dev.argosy.core.api.RomMApi")
+    private val log = LoggerFactory.getLogger("dev.rommcart.core.api.RomMApi")
 
     /** Normalized base URL, always ending in '/'. */
     val baseUrl: String = baseUrl.trim().removeSuffix("/") + "/"

@@ -1,19 +1,19 @@
-package dev.argosy.core.download
+package dev.rommcart.core.download
 
-import dev.argosy.core.api.RomMConnection
-import dev.argosy.core.db.DownloadDao
-import dev.argosy.core.db.FirmwareDao
-import dev.argosy.core.db.GameDao
-import dev.argosy.core.db.GameFileDao
-import dev.argosy.core.db.PlatformDao
-import dev.argosy.core.model.DownloadItem
-import dev.argosy.core.model.DownloadKind
-import dev.argosy.core.model.DownloadStatus
-import dev.argosy.core.model.Firmware
-import dev.argosy.core.model.Game
-import dev.argosy.core.model.GameFile
-import dev.argosy.core.prefs.SettingsStore
-import dev.argosy.core.util.sanitizeFileName
+import dev.rommcart.core.api.RomMConnection
+import dev.rommcart.core.db.DownloadDao
+import dev.rommcart.core.db.FirmwareDao
+import dev.rommcart.core.db.GameDao
+import dev.rommcart.core.db.GameFileDao
+import dev.rommcart.core.db.PlatformDao
+import dev.rommcart.core.model.DownloadItem
+import dev.rommcart.core.model.DownloadKind
+import dev.rommcart.core.model.DownloadStatus
+import dev.rommcart.core.model.Firmware
+import dev.rommcart.core.model.Game
+import dev.rommcart.core.model.GameFile
+import dev.rommcart.core.prefs.SettingsStore
+import dev.rommcart.core.util.sanitizeFileName
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,9 +40,9 @@ class DownloadManager(
     private val gameFileDao: GameFileDao,
     private val platformDao: PlatformDao,
     private val firmwareDao: FirmwareDao,
-    private val imageCache: dev.argosy.core.cache.ImageCache,
-    private val mediaStore: dev.argosy.core.cache.MediaStore,
-    private val activityLog: dev.argosy.core.activity.ActivityLog,
+    private val imageCache: dev.rommcart.core.cache.ImageCache,
+    private val mediaStore: dev.rommcart.core.cache.MediaStore,
+    private val activityLog: dev.rommcart.core.activity.ActivityLog,
     private val scope: CoroutineScope,
 ) {
     private val _queue = MutableStateFlow<List<DownloadItem>>(emptyList())
@@ -215,14 +215,14 @@ class DownloadManager(
 
     /** Downloads one media asset to the library, logging it to the activity feed. Returns true on success. */
     suspend fun downloadMedia(game: Game, url: String, fileName: String): Boolean =
-        activityLog.track(dev.argosy.core.activity.ActivityCategory.MEDIA, game.title, "Media · $fileName", retry = { downloadMedia(game, url, fileName) }) {
+        activityLog.track(dev.rommcart.core.activity.ActivityCategory.MEDIA, game.title, "Media · $fileName", retry = { downloadMedia(game, url, fileName) }) {
             mediaStore.saveToLibrary(url, game.platformSlug, game.title, fileName) ?: error("Download failed")
             true
         }
 
     /** Downloads the manual to the Manuals folder, logging it to the activity feed. */
     private suspend fun downloadManualTracked(game: Game): java.io.File =
-        activityLog.track(dev.argosy.core.activity.ActivityCategory.MEDIA, game.title, "Manual", retry = { downloadManualTracked(game) }) {
+        activityLog.track(dev.rommcart.core.activity.ActivityCategory.MEDIA, game.title, "Manual", retry = { downloadManualTracked(game) }) {
             fetchManual(game).getOrThrow()
         }
 

@@ -1,4 +1,4 @@
-package dev.argosy.core.activity
+package dev.rommcart.core.activity
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

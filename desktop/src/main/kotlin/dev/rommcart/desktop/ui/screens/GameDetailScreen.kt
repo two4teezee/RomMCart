@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.screens
+package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -93,31 +93,31 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import dev.argosy.core.model.Achievement
-import dev.argosy.core.model.Game
-import dev.argosy.desktop.app.AppState
+import dev.rommcart.core.model.Achievement
+import dev.rommcart.core.model.Game
+import dev.rommcart.desktop.app.AppState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import dev.argosy.desktop.input.LocalFocusActions
-import dev.argosy.desktop.theme.ArtBackdrop
-import dev.argosy.desktop.theme.BoxArtTile
-import dev.argosy.desktop.theme.GlassPanel
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.theme.rememberLocalPainter
-import dev.argosy.desktop.theme.rememberRemoteImage
-import dev.argosy.desktop.ui.focusItem
-import dev.argosy.desktop.ui.hoverButton
-import dev.argosy.desktop.ui.hoverHighlight
-import dev.argosy.desktop.ui.isFocused
-import dev.argosy.desktop.ui.isHovered
-import dev.argosy.desktop.ui.rememberInteraction
+import dev.rommcart.desktop.input.LocalFocusActions
+import dev.rommcart.desktop.theme.ArtBackdrop
+import dev.rommcart.desktop.theme.BoxArtTile
+import dev.rommcart.desktop.theme.GlassPanel
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.theme.rememberLocalPainter
+import dev.rommcart.desktop.theme.rememberRemoteImage
+import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.hoverButton
+import dev.rommcart.desktop.ui.hoverHighlight
+import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.isHovered
+import dev.rommcart.desktop.ui.rememberInteraction
 
 private enum class DetailTab { OVERVIEW, FILES, MEDIA, ACHIEVEMENTS, SAVES, PERSONAL }
 
 @Composable
 fun GameDetailScreen(app: AppState, gameId: Long) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     // Re-read the game so state updates (favorite/download) reflect.
     val game = remember(library, gameId) { app.gameById(gameId) } ?: run {
@@ -131,7 +131,7 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
     var lightbox by remember(gameId) { mutableStateOf<String?>(null) }
     // Detailed server rom (screenshots live only here, not on the list-synced Game) — used to give the
     // Media tab an accurate item count in its badge.
-    var serverRom by remember(gameId) { mutableStateOf<dev.argosy.core.api.RomMRom?>(null) }
+    var serverRom by remember(gameId) { mutableStateOf<dev.rommcart.core.api.RomMRom?>(null) }
 
     LaunchedEffect(gameId) {
         if (game.raId != null) {
@@ -152,7 +152,7 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
     }
 
     Box(Modifier.fillMaxSize()) {
-        dev.argosy.desktop.ui.RegisterBackdrop(rememberLocalPainter(game.backgroundPath ?: game.coverPath))
+        dev.rommcart.desktop.ui.RegisterBackdrop(rememberLocalPainter(game.backgroundPath ?: game.coverPath))
 
         Row(Modifier.fillMaxSize().padding(Tokens.RowPad), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             // Cover column
@@ -197,10 +197,10 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
  */
 @Composable
 private fun CollectionPickerPanel(app: AppState, game: Game, onDismiss: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     val collections = remember(library.collections) {
-        library.collections.filter { it.type == dev.argosy.core.model.CollectionType.USER && !it.isHidden }
+        library.collections.filter { it.type == dev.rommcart.core.model.CollectionType.USER && !it.isHidden }
     }
     // Collections the game is currently in — the baseline the checkboxes start from.
     val initial = remember(collections, game.id) { collections.filter { game.id in it.gameIds }.map { it.id }.toSet() }
@@ -264,7 +264,7 @@ private fun CollectionPickerPanel(app: AppState, game: Game, onDismiss: () -> Un
 /** System icon + name · year · downloaded ✓/✗ · region badges. */
 @Composable
 private fun GameInfoRow(app: AppState, game: Game) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val platformName = remember(game.platformId) { app.platformById(game.platformId)?.displayName ?: game.platformSlug }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -294,7 +294,7 @@ private fun GameInfoRow(app: AppState, game: Game) {
 
 @Composable
 private fun Dot() {
-    Text("•", color = LocalArgosyColors.current.onFaint, fontSize = Tokens.FontMd)
+    Text("•", color = LocalRomMCartColors.current.onFaint, fontSize = Tokens.FontMd)
 }
 
 /** Previous/Next Game arrows under the box art — steps through the list the game was opened from. */
@@ -312,7 +312,7 @@ private fun BrowseNav(app: AppState, game: Game) {
 
 @Composable
 private fun BrowseButton(icon: ImageVector, label: String, enabled: Boolean, trailing: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val fg = if (enabled) colors.onBase else colors.onFaint
     Row(
         modifier.height(40.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
@@ -330,7 +330,7 @@ private fun BrowseButton(icon: ImageVector, label: String, enabled: Boolean, tra
 
 @Composable
 private fun PillBadge(text: String) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Box(
         Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
             .padding(horizontal = 10.dp, vertical = 3.dp),
@@ -373,12 +373,12 @@ private fun ActionRow(app: AppState, game: Game, onAddToCollection: () -> Unit, 
 @Composable
 private fun PlayPill(
     enabled: Boolean,
-    files: List<dev.argosy.core.model.GameFile>,
+    files: List<dev.rommcart.core.model.GameFile>,
     activePath: String?,
     onPlay: () -> Unit,
-    onPick: (dev.argosy.core.model.GameFile) -> Unit,
+    onPick: (dev.rommcart.core.model.GameFile) -> Unit,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val playHovered = interaction.isHovered()
@@ -471,11 +471,11 @@ private fun PlayPill(
 
 @Composable
 private fun CircleAction(icon: ImageVector, desc: String, enabled: Boolean = true, active: Boolean = false, tooltip: String? = null, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
-    dev.argosy.desktop.ui.Tooltip(tooltip) {
+    dev.rommcart.desktop.ui.Tooltip(tooltip) {
         Box(
             Modifier.size(44.dp).clip(CircleShape)
                 .background(if (focused) colors.surfaceStrong else colors.surface)
@@ -514,7 +514,7 @@ private val STATUS_OPTIONS = listOf(
  */
 @Composable
 private fun StatusPicker(app: AppState, game: Game) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     var open by remember { mutableStateOf(false) }
     var anchorHeight by remember { mutableStateOf(0) }
     val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
@@ -531,7 +531,7 @@ private fun StatusPicker(app: AppState, game: Game) {
         if (game.isHidden) add(Icons.Filled.VisibilityOff to false)
     }
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
-        dev.argosy.desktop.ui.Tooltip("Status: ${activeIcons.size} Active") {
+        dev.rommcart.desktop.ui.Tooltip("Status: ${activeIcons.size} Active") {
             Row(
                 Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
                     .background(if (focused) colors.surfaceStrong else colors.surface)
@@ -605,7 +605,7 @@ private fun StatusPicker(app: AppState, game: Game) {
 
 @Composable
 private fun StatusRow(icon: ImageVector, label: String, active: Boolean, check: Boolean = false, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -622,7 +622,7 @@ private fun StatusRow(icon: ImageVector, label: String, active: Boolean, check: 
 private fun StatusDivider() {
     Box(
         Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 12.dp)
-            .height(1.dp).background(LocalArgosyColors.current.onFaint.copy(alpha = 0.2f)),
+            .height(1.dp).background(LocalRomMCartColors.current.onFaint.copy(alpha = 0.2f)),
     )
 }
 
@@ -641,7 +641,7 @@ private fun DownloadControl(app: AppState, game: Game, onShowFiles: () -> Unit) 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val hovered = interaction.isHovered()
     var open by remember { mutableStateOf(false) }
@@ -719,7 +719,7 @@ private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: ImageVector, value: Int, tint: Color, onSet: (Int) -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val hovered = interaction.isHovered()
     var open by remember { mutableStateOf(false) }
@@ -802,7 +802,7 @@ private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: Ima
  */
 @Composable
 fun PrimaryAction(label: String, icon: ImageVector, color: Color? = null, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
@@ -826,7 +826,7 @@ fun PrimaryAction(label: String, icon: ImageVector, color: Color? = null, onClic
 
 @Composable
 fun androidx.compose.foundation.layout.RowScope.SecondaryAction(label: String, icon: ImageVector, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
@@ -855,7 +855,7 @@ private data class TabSpec(val label: String, val tab: DetailTab?, val badge: St
  */
 @Composable
 private fun DetailTabBar(app: AppState, game: Game, selected: DetailTab, mediaCount: Int, onSelect: (DetailTab) -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val fileCount = remember(game.id) { app.gameFiles(game).size }
     val saveCount = remember(game.id, game.localPath) { app.saveDataCount(game) }
     val specs = listOf(
@@ -916,7 +916,7 @@ private fun TabItem(
     onBounds: (Dp, Dp) -> Unit,
     onClick: () -> Unit,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val density = LocalDensity.current
     val interaction = rememberInteraction()
     val hovered = enabled && interaction.isHovered()
@@ -960,7 +960,7 @@ private fun TabItem(
 
 @Composable
 private fun CountBadge(text: String, selected: Boolean) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Box(Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface).padding(horizontal = 7.dp, vertical = 1.dp)) {
         Text(text, color = if (selected) colors.onBase else colors.onFaint, fontSize = Tokens.FontXs)
     }
@@ -968,7 +968,7 @@ private fun CountBadge(text: String, selected: Boolean) {
 
 @Composable
 private fun OverviewTab(app: AppState, game: Game) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     // User collections this game belongs to (distinct from IGDB series/collections).
     val memberCollections = remember(game.id) {
         app.library.value.collections.filter { game.id in it.gameIds }.map { it.name }
@@ -1018,7 +1018,7 @@ private fun InfoRowList(label: String, values: List<String>) {
 
 @Composable
 private fun InfoRow(label: String, value: String) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row {
         Text(label, color = colors.onFaint, fontSize = Tokens.FontSm, modifier = Modifier.width(130.dp))
         Text(value, color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.weight(1f))
@@ -1027,7 +1027,7 @@ private fun InfoRow(label: String, value: String) {
 
 @Composable
 private fun AchievementsTab(achievements: List<Achievement>) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     if (achievements.isEmpty()) {
         Text("No achievements found.", color = colors.onMuted)
         return
@@ -1074,14 +1074,14 @@ private fun AchievementsTab(achievements: List<Achievement>) {
 
 @Composable
 private fun SavesTab(app: AppState, game: Game) {
-    val colors = LocalArgosyColors.current
-    var snapshot by remember(game.id) { mutableStateOf<dev.argosy.core.savesync.SaveSyncEngine.SavesSnapshot?>(null) }
+    val colors = LocalRomMCartColors.current
+    var snapshot by remember(game.id) { mutableStateOf<dev.rommcart.core.savesync.SaveSyncEngine.SavesSnapshot?>(null) }
     var refresh by remember(game.id) { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
-    var kind by remember(game.id) { mutableStateOf(dev.argosy.core.model.SaveKind.SAVE) }
+    var kind by remember(game.id) { mutableStateOf(dev.rommcart.core.model.SaveKind.SAVE) }
     val connectionState by app.connectionState.collectAsState()
-    val sessionExpired = connectionState is dev.argosy.core.api.ConnectionState.SessionExpired
+    val sessionExpired = connectionState is dev.rommcart.core.api.ConnectionState.SessionExpired
 
     LaunchedEffect(game.id, refresh) {
         snapshot = app.saveSyncEngine.snapshot(game)
@@ -1097,7 +1097,7 @@ private fun SavesTab(app: AppState, game: Game) {
 
         if (!snap.hasEmulator) {
             Text(
-                "Assign an emulator to ${game.platformSlug} (Settings > Emulators) so Argosy knows where this game's local saves live.",
+                "Assign an emulator to ${game.platformSlug} (Settings > Emulators) so RomMCart knows where this game's local saves live.",
                 color = Tokens.Warning,
                 fontSize = Tokens.FontSm,
                 modifier = Modifier.padding(bottom = 8.dp),
@@ -1117,8 +1117,8 @@ private fun SavesTab(app: AppState, game: Game) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilterChip("Saves", kind == dev.argosy.core.model.SaveKind.SAVE, outlined = true) { kind = dev.argosy.core.model.SaveKind.SAVE }
-            FilterChip("States", kind == dev.argosy.core.model.SaveKind.STATE, outlined = true) { kind = dev.argosy.core.model.SaveKind.STATE }
+            FilterChip("Saves", kind == dev.rommcart.core.model.SaveKind.SAVE, outlined = true) { kind = dev.rommcart.core.model.SaveKind.SAVE }
+            FilterChip("States", kind == dev.rommcart.core.model.SaveKind.STATE, outlined = true) { kind = dev.rommcart.core.model.SaveKind.STATE }
             Spacer(Modifier.weight(1f))
             // snapshot() rescans local saves+states and re-fetches both from the server, so a plain
             // re-trigger covers "refresh everything" — works offline too (local rescan only).
@@ -1149,7 +1149,7 @@ private fun SavesTab(app: AppState, game: Game) {
         }
 
         Text(
-            if (kind == dev.argosy.core.model.SaveKind.SAVE) {
+            if (kind == dev.rommcart.core.model.SaveKind.SAVE) {
                 "\"Sync now\" reconciles saves both ways: it uploads local changes and downloads anything newer on the server."
             } else {
                 "\"Sync now\" only reconciles saves. Save-states are managed per item — use Download / Upload on each state below."
@@ -1159,8 +1159,8 @@ private fun SavesTab(app: AppState, game: Game) {
             modifier = Modifier.padding(bottom = 10.dp),
         )
 
-        val localRecords = if (kind == dev.argosy.core.model.SaveKind.SAVE) snap.local else snap.localStates
-        val label = if (kind == dev.argosy.core.model.SaveKind.SAVE) "saves" else "states"
+        val localRecords = if (kind == dev.rommcart.core.model.SaveKind.SAVE) snap.local else snap.localStates
+        val label = if (kind == dev.rommcart.core.model.SaveKind.SAVE) "saves" else "states"
 
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             // Server column
@@ -1168,7 +1168,7 @@ private fun SavesTab(app: AppState, game: Game) {
                 Text("Server", color = colors.onMuted, fontSize = Tokens.FontXs, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 6.dp))
                 val serverListState = androidx.compose.foundation.lazy.rememberLazyListState()
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    val serverError = if (kind == dev.argosy.core.model.SaveKind.SAVE) snap.serverError else snap.serverStatesError
+                    val serverError = if (kind == dev.rommcart.core.model.SaveKind.SAVE) snap.serverError else snap.serverStatesError
                     LazyColumn(state = serverListState, modifier = Modifier.fillMaxSize().padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         when {
                             snap.localOnly ->
@@ -1179,11 +1179,11 @@ private fun SavesTab(app: AppState, game: Game) {
                                 item { Text("Couldn't load server $label. Tap Refresh to retry.\n$serverError", color = Tokens.Warning, fontSize = Tokens.FontSm) }
                             !snap.connected ->
                                 item { Text("Offline — connect to view and download server $label.", color = colors.onFaint, fontSize = Tokens.FontSm) }
-                            kind == dev.argosy.core.model.SaveKind.SAVE && snap.server.isEmpty() ->
+                            kind == dev.rommcart.core.model.SaveKind.SAVE && snap.server.isEmpty() ->
                                 item { Text("No saves on the server for this game.", color = colors.onFaint, fontSize = Tokens.FontSm) }
-                            kind == dev.argosy.core.model.SaveKind.STATE && snap.serverStates.isEmpty() ->
+                            kind == dev.rommcart.core.model.SaveKind.STATE && snap.serverStates.isEmpty() ->
                                 item { Text("No states on the server for this game.", color = colors.onFaint, fontSize = Tokens.FontSm) }
-                            kind == dev.argosy.core.model.SaveKind.SAVE ->
+                            kind == dev.rommcart.core.model.SaveKind.SAVE ->
                                 items(snap.server, key = { "s-${it.id}" }) { save ->
                                     val local = localRecords.firstOrNull { it.serverSaveId == save.id || it.serverFileName == save.fileName || it.fileName == save.fileName }
                                     ServerAssetRow(
@@ -1249,7 +1249,7 @@ private fun SavesTab(app: AppState, game: Game) {
                                 LocalSaveRow(record, canUpload = snap.connected && game.rommId != null && !busy) {
                                     busy = true
                                     app.scope.launch {
-                                        val result = if (kind == dev.argosy.core.model.SaveKind.SAVE) {
+                                        val result = if (kind == dev.rommcart.core.model.SaveKind.SAVE) {
                                             app.saveSyncEngine.uploadLocalSave(game, record)
                                         } else {
                                             app.saveSyncEngine.uploadLocalState(game, record)
@@ -1275,13 +1275,13 @@ private fun SavesTab(app: AppState, game: Game) {
 
 @Composable
 private fun FilesTab(app: AppState, game: Game) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     if (game.rommId == null) {
         Text("This game isn't linked to a RomM server, so there are no server files to list.", color = colors.onMuted)
         return
     }
 
-    var rom by remember(game.id) { mutableStateOf<dev.argosy.core.api.RomMRom?>(null) }
+    var rom by remember(game.id) { mutableStateOf<dev.rommcart.core.api.RomMRom?>(null) }
     var error by remember(game.id) { mutableStateOf<String?>(null) }
     var loading by remember(game.id) { mutableStateOf(true) }
     var reloadKey by remember(game.id) { mutableStateOf(0) }
@@ -1352,12 +1352,12 @@ private fun FilesTab(app: AppState, game: Game) {
 /** One server file: name, size/category, hash, and a Download button. */
 @Composable
 private fun ServerFileRow(
-    file: dev.argosy.core.api.RomMFile,
+    file: dev.rommcart.core.api.RomMFile,
     downloaded: Boolean,
     enabled: Boolean,
     onDownload: () -> Unit,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     GlassPanel(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1395,13 +1395,13 @@ private data class ShotItem(val url: String?, val savedPath: String?, val fileNa
 
 @Composable
 private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     if (game.rommId == null) {
         Text("This game isn't linked to a RomM server, so there's no server media to show.", color = colors.onMuted)
         return
     }
 
-    var rom by remember(game.id) { mutableStateOf<dev.argosy.core.api.RomMRom?>(null) }
+    var rom by remember(game.id) { mutableStateOf<dev.rommcart.core.api.RomMRom?>(null) }
     var loading by remember(game.id) { mutableStateOf(true) }
     var reloadKey by remember(game.id) { mutableStateOf(0) }
 
@@ -1492,13 +1492,13 @@ private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit
 
 @Composable
 private fun MediaSectionLabel(text: String) {
-    Text(text, color = LocalArgosyColors.current.onMuted, fontSize = Tokens.FontXs, fontWeight = FontWeight.SemiBold)
+    Text(text, color = LocalRomMCartColors.current.onMuted, fontSize = Tokens.FontXs, fontWeight = FontWeight.SemiBold)
 }
 
 /** Manual row: opens externally (downloading into the Manuals folder first), and tracks on-device state. */
 @Composable
 private fun ManualRow(app: AppState, game: Game) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     var onDevice by remember(game.id) { mutableStateOf(app.manualOnDisk(game)) }
     var busy by remember(game.id) { mutableStateOf(false) }
     GlassPanel(Modifier.fillMaxWidth()) {
@@ -1526,7 +1526,7 @@ private fun ManualRow(app: AppState, game: Game) {
 /** A YouTube video: thumbnail with a play overlay; clicking opens the watch page in the browser. */
 @Composable
 private fun VideoCard(app: AppState, videoId: String) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val painter = rememberRemoteImage("https://img.youtube.com/vi/$videoId/hqdefault.jpg", app::fetchMediaTemp)
     GlassPanel(
         Modifier.width(420.dp).aspectRatio(16f / 9f)
@@ -1550,7 +1550,7 @@ private fun VideoCard(app: AppState, videoId: String) {
  *  offline); otherwise streams from the server with a Download chip until it's saved to the library. */
 @Composable
 private fun ScreenshotTile(app: AppState, game: Game, shot: ShotItem, onOpen: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val painter = if (shot.savedPath != null) rememberLocalPainter(shot.savedPath) else rememberRemoteImage(shot.url, app::fetchMediaTemp)
     var saved by remember(shot.source) { mutableStateOf(shot.savedPath != null || app.mediaSaved(game, shot.fileName)) }
     var busy by remember(shot.source) { mutableStateOf(false) }
@@ -1579,7 +1579,7 @@ private fun ScreenshotTile(app: AppState, game: Game, shot: ShotItem, onOpen: ()
  *  local file path (shown offline) or a remote URL. */
 @Composable
 private fun MediaLightbox(app: AppState, source: String, onDismiss: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val isLocal = remember(source) { source.isNotBlank() && java.io.File(source).exists() }
     val painter = if (isLocal) rememberLocalPainter(source) else rememberRemoteImage(source, app::fetchMediaTemp)
     // Fully hide the section back/forward arrows while the full-screen preview is up.
@@ -1601,17 +1601,17 @@ private fun MediaLightbox(app: AppState, source: String, onDismiss: () -> Unit) 
 
 @Composable
 private fun PersonalTab(app: AppState, game: Game) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
 
     if (game.rommId == null) {
         Text("Notes require this game to be synced from a RomM server.", color = colors.onMuted)
         return
     }
 
-    var notes by remember(game.id) { mutableStateOf<List<dev.argosy.core.api.RomMNote>?>(null) }
+    var notes by remember(game.id) { mutableStateOf<List<dev.rommcart.core.api.RomMNote>?>(null) }
     var error by remember(game.id) { mutableStateOf<String?>(null) }
     var reloadKey by remember(game.id) { mutableStateOf(0) }
-    var editing by remember(game.id) { mutableStateOf<dev.argosy.core.api.RomMNote?>(null) }
+    var editing by remember(game.id) { mutableStateOf<dev.rommcart.core.api.RomMNote?>(null) }
     var creating by remember(game.id) { mutableStateOf(false) }
 
     LaunchedEffect(game.id, reloadKey) {
@@ -1700,8 +1700,8 @@ private fun PersonalTab(app: AppState, game: Game) {
 }
 
 @Composable
-private fun NoteRow(note: dev.argosy.core.api.RomMNote, editable: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
-    val colors = LocalArgosyColors.current
+private fun NoteRow(note: dev.rommcart.core.api.RomMNote, editable: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
+    val colors = LocalRomMCartColors.current
     GlassPanel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1723,8 +1723,8 @@ private fun NoteRow(note: dev.argosy.core.api.RomMNote, editable: Boolean, onEdi
 }
 
 @Composable
-private fun NoteEditorDialog(initial: dev.argosy.core.api.RomMNote?, onDismiss: () -> Unit, onSave: (String, String, Boolean) -> Unit) {
-    val colors = LocalArgosyColors.current
+private fun NoteEditorDialog(initial: dev.rommcart.core.api.RomMNote?, onDismiss: () -> Unit, onSave: (String, String, Boolean) -> Unit) {
+    val colors = LocalRomMCartColors.current
     val focusActions = LocalFocusActions.current
     var title by remember { mutableStateOf(initial?.title ?: "") }
     var content by remember { mutableStateOf(initial?.content ?: "") }
@@ -1791,7 +1791,7 @@ private enum class SyncBadge(val label: String) {
     SERVER_NEWER("Server newer"),
 }
 
-private fun syncBadgeFor(local: dev.argosy.core.model.SaveSyncRecord?, serverHash: String?): SyncBadge {
+private fun syncBadgeFor(local: dev.rommcart.core.model.SaveSyncRecord?, serverHash: String?): SyncBadge {
     if (local?.localPath == null) return SyncBadge.NONE
     val localHash = local.localHash
     val baseline = local.lastUploadedHash
@@ -1818,7 +1818,7 @@ private fun ServerAssetRow(
     enabled: Boolean,
     onDownload: () -> Unit,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     GlassPanel(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1846,11 +1846,11 @@ private fun ServerAssetRow(
 
 @Composable
 private fun LocalSaveRow(
-    record: dev.argosy.core.model.SaveSyncRecord,
+    record: dev.rommcart.core.model.SaveSyncRecord,
     canUpload: Boolean,
     onUpload: () -> Unit,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     GlassPanel(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

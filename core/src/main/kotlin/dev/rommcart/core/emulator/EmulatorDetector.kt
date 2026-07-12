@@ -1,9 +1,9 @@
-package dev.argosy.core.emulator
+package dev.rommcart.core.emulator
 
-import dev.argosy.core.db.EmulatorDao
-import dev.argosy.core.model.Emulator
-import dev.argosy.core.model.EmulatorKind
-import dev.argosy.core.util.AppPaths
+import dev.rommcart.core.db.EmulatorDao
+import dev.rommcart.core.model.Emulator
+import dev.rommcart.core.model.EmulatorKind
+import dev.rommcart.core.util.AppPaths
 import java.io.File
 
 /**
@@ -50,12 +50,12 @@ class EmulatorDetector(private val emulatorDao: EmulatorDao) {
         val savesDir = if (known.isRetroArch) {
             (macDocs?.resolve("saves") ?: File(installDir, "saves")).absolutePath
         } else {
-            dev.argosy.core.savesync.StandaloneSaveConventions.defaultSavesDir(known.id, installDir).absolutePath
+            dev.rommcart.core.savesync.StandaloneSaveConventions.defaultSavesDir(known.id, installDir).absolutePath
         }
         val statesDir = if (known.isRetroArch) {
             (macDocs?.resolve("states") ?: File(installDir, "states")).absolutePath
         } else {
-            dev.argosy.core.savesync.StandaloneSaveConventions.defaultStatesDir(known.id, installDir).absolutePath
+            dev.rommcart.core.savesync.StandaloneSaveConventions.defaultStatesDir(known.id, installDir).absolutePath
         }
         return Emulator(
             id = known.id,

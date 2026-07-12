@@ -7,8 +7,10 @@ romm/
 
 # Gradle / build outputs
 .gradle/
+.kotlin/
 build/
 **/build/
+local.properties
 
 # IDE
 .idea/

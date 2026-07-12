@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.screens
+package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -26,25 +26,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.model.Platform
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.app.Screen
-import dev.argosy.desktop.theme.ArtBackdrop
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.theme.rememberPlatformIconPainter
+import dev.rommcart.core.model.Platform
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.app.Screen
+import dev.rommcart.desktop.theme.ArtBackdrop
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.theme.rememberPlatformIconPainter
 
 /** Full-screen grid of platform tiles — the same tiles the Home screen shows in its Platforms rail. */
 @Composable
 fun PlatformsScreen(app: AppState) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     val platforms = library.browsablePlatforms
     val gridState = rememberLazyGridState()
 
     Box(Modifier.fillMaxSize()) {
         // Backdrop (a random platform icon at 300%) is drawn by the window-level BackdropLayer.
-        dev.argosy.desktop.ui.RegisterBackdrop(rememberRandomPlatformIcon(platforms), zoom = 3f)
+        dev.rommcart.desktop.ui.RegisterBackdrop(rememberRandomPlatformIcon(platforms), zoom = 3f)
         Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
             Column {

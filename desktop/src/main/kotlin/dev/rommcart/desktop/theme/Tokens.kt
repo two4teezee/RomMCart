@@ -1,4 +1,4 @@
-package dev.argosy.desktop.theme
+package dev.rommcart.desktop.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp

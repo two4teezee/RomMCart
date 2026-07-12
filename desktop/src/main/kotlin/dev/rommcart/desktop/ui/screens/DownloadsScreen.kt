@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.screens
+package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,17 +26,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.activity.ActivityCategory
-import dev.argosy.core.activity.ActivityEntry
-import dev.argosy.core.activity.ActivityStatus
-import dev.argosy.core.model.DownloadItem
-import dev.argosy.core.model.DownloadKind
-import dev.argosy.core.model.DownloadStatus
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.theme.ArtBackdrop
-import dev.argosy.desktop.theme.GlassPanel
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
+import dev.rommcart.core.activity.ActivityCategory
+import dev.rommcart.core.activity.ActivityEntry
+import dev.rommcart.core.activity.ActivityStatus
+import dev.rommcart.core.model.DownloadItem
+import dev.rommcart.core.model.DownloadKind
+import dev.rommcart.core.model.DownloadStatus
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.theme.ArtBackdrop
+import dev.rommcart.desktop.theme.GlassPanel
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
 
 /** Filter categories spanning both the download queue and the sync activity log. */
 private enum class DlFilter(val label: String) { ALL("All"), GAMES("Games"), FIRMWARE("Firmware"), MEDIA("Media"), SAVES("Saves") }
@@ -59,7 +59,7 @@ private sealed interface DlRow {
 
 @Composable
 fun DownloadsScreen(app: AppState) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     val queue by app.downloadQueue.collectAsState()
     val activities by app.activityLog.entries.collectAsState()
@@ -74,7 +74,7 @@ fun DownloadsScreen(app: AppState) {
 
     Box(Modifier.fillMaxSize()) {
         // Backdrop (a random platform icon at 300%) is drawn by the window-level BackdropLayer.
-        dev.argosy.desktop.ui.RegisterBackdrop(rememberRandomPlatformIcon(library.browsablePlatforms), zoom = 3f)
+        dev.rommcart.desktop.ui.RegisterBackdrop(rememberRandomPlatformIcon(library.browsablePlatforms), zoom = 3f)
         Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
             Text("Downloads and Syncs", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
@@ -118,7 +118,7 @@ private fun rowKey(row: DlRow): String = when (row) {
 
 @Composable
 private fun DownloadRow(item: DownloadItem, onCancel: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val cancellable = item.status == DownloadStatus.QUEUED || item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.EXTRACTING
     GlassPanel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
@@ -153,7 +153,7 @@ private fun DownloadRow(item: DownloadItem, onCancel: () -> Unit) {
 
 @Composable
 private fun ActivityRow(entry: ActivityEntry) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val (label, color) = when (entry.status) {
         ActivityStatus.RUNNING -> "In progress" to colors.primary
         ActivityStatus.SUCCESS -> "Completed" to Tokens.Success
@@ -182,7 +182,7 @@ private fun statusLabel(item: DownloadItem) = when (item.status) {
     DownloadStatus.WAITING_FOR_STORAGE -> "Low space"
 }
 
-private fun statusColor(item: DownloadItem, colors: dev.argosy.desktop.theme.ArgosyColors) = when (item.status) {
+private fun statusColor(item: DownloadItem, colors: dev.rommcart.desktop.theme.RomMCartColors) = when (item.status) {
     DownloadStatus.COMPLETED -> Tokens.Success
     DownloadStatus.FAILED -> Tokens.Danger
     DownloadStatus.WAITING_FOR_STORAGE -> Tokens.Warning

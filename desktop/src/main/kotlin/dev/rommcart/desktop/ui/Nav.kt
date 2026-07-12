@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui
+package dev.rommcart.desktop.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -42,20 +42,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.model.DownloadItem
-import dev.argosy.core.model.DownloadStatus
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.app.Screen
+import dev.rommcart.core.model.DownloadItem
+import dev.rommcart.core.model.DownloadStatus
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.app.Screen
 import androidx.compose.ui.layout.ContentScale
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.rememberAppIconPainter
-import dev.argosy.desktop.theme.Tokens
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.rememberAppIconPainter
+import dev.rommcart.desktop.theme.Tokens
 
 private data class NavItem(val label: String, val icon: ImageVector, val screen: Screen)
 
 @Composable
 fun NavRail(app: AppState) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     // Highlight follows the active tab (the tab a game/collection was opened under), not the raw
     // screen — so a game opened from Home keeps Home lit, from a collection keeps Collections lit.
     val activeTab by app.activeTab.collectAsState()
@@ -82,10 +82,10 @@ fun NavRail(app: AppState) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.padding(bottom = 12.dp),
         ) {
+            // Banner
             if (appIcon != null) {
-                Image(appIcon, contentDescription = "Argosy", modifier = Modifier.size(40.dp), contentScale = ContentScale.Fit)
+                Image(appIcon, contentDescription = "RomMCart", modifier = Modifier.size(40.dp), contentScale = ContentScale.Fit)
             }
-            Text("A", color = colors.primary)
         }
         items.forEach { item ->
             NavButton(item.label, item.icon, activeTab == item.screen) { app.goTop(item.screen) }
@@ -101,7 +101,7 @@ fun NavRail(app: AppState) {
 
 @Composable
 private fun NavButton(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
@@ -137,15 +137,15 @@ private fun NavButton(label: String, icon: ImageVector, selected: Boolean, onCli
  */
 @Composable
 fun ProgressDock(
-    sync: dev.argosy.core.sync.SyncProgress,
+    sync: dev.rommcart.core.sync.SyncProgress,
     queue: List<DownloadItem>,
-    saveSync: dev.argosy.desktop.app.SaveSyncProgress,
+    saveSync: dev.rommcart.desktop.app.SaveSyncProgress,
     conflictCount: Int,
-    mediaConvert: dev.argosy.core.cache.ImageCache.ConvertProgress,
+    mediaConvert: dev.rommcart.core.cache.ImageCache.ConvertProgress,
     onResolveConflicts: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val activeDownloads = queue.filter {
         it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.EXTRACTING || it.status == DownloadStatus.QUEUED
     }
@@ -211,7 +211,7 @@ fun ProgressDock(
 
 /** Post-play sync flash: green check on success, error icon on failure. See [FlashCard]. */
 @Composable
-fun SaveSyncFlash(state: dev.argosy.desktop.app.SaveSyncFlashState?, modifier: Modifier = Modifier) {
+fun SaveSyncFlash(state: dev.rommcart.desktop.app.SaveSyncFlashState?, modifier: Modifier = Modifier) {
     // Remember the last error flag so the icon/colour stay stable through the fade-out after [state] clears.
     var lastError by remember { mutableStateOf(false) }
     if (state != null) lastError = state.error
@@ -226,7 +226,7 @@ fun SaveSyncFlash(state: dev.argosy.desktop.app.SaveSyncFlashState?, modifier: M
 /** Standardized transient feedback card — the single style for all app notifications/toasts. */
 @Composable
 fun ToastFlash(message: String?, modifier: Modifier = Modifier) =
-    FlashCard(message, Icons.Filled.Info, LocalArgosyColors.current.onMuted, modifier)
+    FlashCard(message, Icons.Filled.Info, LocalRomMCartColors.current.onMuted, modifier)
 
 /**
  * Bottom-right notification card shown while [message] is non-null, then faded out. Renders nothing
@@ -234,7 +234,7 @@ fun ToastFlash(message: String?, modifier: Modifier = Modifier) =
  */
 @Composable
 private fun FlashCard(message: String?, icon: ImageVector, tint: androidx.compose.ui.graphics.Color, modifier: Modifier = Modifier) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     // Keep the last message around so it stays rendered during the fade-out after [message] clears.
     var last by remember { mutableStateOf("") }
     if (message != null) last = message
@@ -262,7 +262,7 @@ private fun FlashCard(message: String?, icon: ImageVector, tint: androidx.compos
 /** One labelled progress line: icon + title + right-aligned detail, with a determinate/indeterminate bar. */
 @Composable
 private fun ProgressRow(icon: ImageVector, title: String, detail: String?, fraction: Float) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         androidx.compose.foundation.layout.Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -299,7 +299,7 @@ private fun ProgressRow(icon: ImageVector, title: String, detail: String?, fract
 /** Persistent, tappable card shown while save-sync conflicts await a decision; opens the resolution screen. */
 @Composable
 private fun ConflictCard(count: Int, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     androidx.compose.foundation.layout.Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
@@ -323,7 +323,7 @@ private fun ConflictCard(count: Int, onClick: () -> Unit) {
 
 @Composable
 fun OfflineBadge(modifier: Modifier = Modifier) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     androidx.compose.foundation.layout.Row(
         modifier
             .clip(RoundedCornerShape(Tokens.RadiusPill))

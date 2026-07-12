@@ -1,33 +1,33 @@
-package dev.argosy.desktop.app
+package dev.rommcart.desktop.app
 
-import dev.argosy.core.achievement.AchievementService
-import dev.argosy.core.api.ConnectionState
-import dev.argosy.core.api.DeviceAuthChallenge
-import dev.argosy.core.api.RomMConnection
-import dev.argosy.core.cache.ImageCache
-import dev.argosy.core.db.CollectionDao
-import dev.argosy.core.db.EmulatorConfigDao
-import dev.argosy.core.db.EmulatorDao
-import dev.argosy.core.db.FirmwareDao
-import dev.argosy.core.db.GameDao
-import dev.argosy.core.db.PlatformDao
-import dev.argosy.core.download.DownloadManager
-import dev.argosy.core.emulator.EmulatorDetector
-import dev.argosy.core.emulator.GameLauncher
-import dev.argosy.core.emulator.LaunchResult
-import dev.argosy.core.emulator.PlaySessionTracker
-import dev.argosy.core.model.Collection
-import dev.argosy.core.model.DownloadStatus
-import dev.argosy.core.model.Emulator
-import dev.argosy.core.model.Game
-import dev.argosy.core.model.Platform
-import dev.argosy.core.prefs.AppSettings
-import dev.argosy.core.prefs.SettingsStore
-import dev.argosy.core.savesync.SaveSyncEngine
-import dev.argosy.core.storage.StorageDir
-import dev.argosy.core.storage.StorageManager
-import dev.argosy.core.sync.BackgroundScheduler
-import dev.argosy.core.sync.LibrarySync
+import dev.rommcart.core.achievement.AchievementService
+import dev.rommcart.core.api.ConnectionState
+import dev.rommcart.core.api.DeviceAuthChallenge
+import dev.rommcart.core.api.RomMConnection
+import dev.rommcart.core.cache.ImageCache
+import dev.rommcart.core.db.CollectionDao
+import dev.rommcart.core.db.EmulatorConfigDao
+import dev.rommcart.core.db.EmulatorDao
+import dev.rommcart.core.db.FirmwareDao
+import dev.rommcart.core.db.GameDao
+import dev.rommcart.core.db.PlatformDao
+import dev.rommcart.core.download.DownloadManager
+import dev.rommcart.core.emulator.EmulatorDetector
+import dev.rommcart.core.emulator.GameLauncher
+import dev.rommcart.core.emulator.LaunchResult
+import dev.rommcart.core.emulator.PlaySessionTracker
+import dev.rommcart.core.model.Collection
+import dev.rommcart.core.model.DownloadStatus
+import dev.rommcart.core.model.Emulator
+import dev.rommcart.core.model.Game
+import dev.rommcart.core.model.Platform
+import dev.rommcart.core.prefs.AppSettings
+import dev.rommcart.core.prefs.SettingsStore
+import dev.rommcart.core.savesync.SaveSyncEngine
+import dev.rommcart.core.storage.StorageDir
+import dev.rommcart.core.storage.StorageManager
+import dev.rommcart.core.sync.BackgroundScheduler
+import dev.rommcart.core.sync.LibrarySync
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,7 +88,7 @@ data class LibraryState(
     val collections: List<Collection> = emptyList(),
     val emulators: List<Emulator> = emptyList(),
     /** Platform-level emulator assignments, keyed by platform id. */
-    val platformConfigs: Map<Long, dev.argosy.core.model.EmulatorConfig> = emptyMap(),
+    val platformConfigs: Map<Long, dev.rommcart.core.model.EmulatorConfig> = emptyMap(),
 )
 
 /**
@@ -107,13 +107,13 @@ class AppState(
     val librarySync: LibrarySync,
     val downloadManager: DownloadManager,
     val imageCache: ImageCache,
-    private val mediaStore: dev.argosy.core.cache.MediaStore,
-    val activityLog: dev.argosy.core.activity.ActivityLog,
+    private val mediaStore: dev.rommcart.core.cache.MediaStore,
+    val activityLog: dev.rommcart.core.activity.ActivityLog,
     private val emulatorDetector: EmulatorDetector,
     private val gameLauncher: GameLauncher,
     private val playSessionTracker: PlaySessionTracker,
     val saveSyncEngine: SaveSyncEngine,
-    private val saveWatcher: dev.argosy.core.savesync.SaveWatcher,
+    private val saveWatcher: dev.rommcart.core.savesync.SaveWatcher,
     val achievementService: AchievementService,
     private val backgroundScheduler: BackgroundScheduler,
     private val storageManager: StorageManager,
@@ -194,7 +194,7 @@ class AppState(
     private fun scrubUnsyncedPlatformMedia() {
         val root = java.io.File(settings.current.effectiveImageCacheDir)
         synchronized(platformMediaToScrub) { platformMediaToScrub.toList() }.forEach { slug ->
-            val safe = dev.argosy.core.util.sanitizeFileName(slug)
+            val safe = dev.rommcart.core.util.sanitizeFileName(slug)
             listOf("covers", "backgrounds", "badges", "logos", "Manuals").forEach { kind ->
                 java.io.File(java.io.File(root, kind), safe).deleteRecursively()
             }
@@ -534,14 +534,14 @@ class AppState(
     fun currentUserId(): Long? = (connection.state.value as? ConnectionState.Connected)?.user?.id
 
     /** All notes visible for this game (the caller's own, plus other users' public ones). Requires a live connection. */
-    suspend fun loadNotes(game: Game): Result<List<dev.argosy.core.api.RomMNote>> {
+    suspend fun loadNotes(game: Game): Result<List<dev.rommcart.core.api.RomMNote>> {
         val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
         return runCatching { withContext(Dispatchers.IO) { api.getRomNotes(rommId) } }
     }
 
     /** Fresh server-side ROM detail (files with hashes, Hasheous match) for the Files tab. */
-    suspend fun loadServerRom(game: Game): Result<dev.argosy.core.api.RomMRom> {
+    suspend fun loadServerRom(game: Game): Result<dev.rommcart.core.api.RomMRom> {
         val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
         return runCatching { withContext(Dispatchers.IO) { api.getRom(rommId) } }
@@ -621,11 +621,11 @@ class AppState(
         activityLog.clearFinished()
     }
 
-    suspend fun createNote(game: Game, title: String, content: String, isPublic: Boolean): Result<dev.argosy.core.api.RomMNote> {
+    suspend fun createNote(game: Game, title: String, content: String, isPublic: Boolean): Result<dev.rommcart.core.api.RomMNote> {
         val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
         return runCatching {
-            withContext(Dispatchers.IO) { api.createRomNote(rommId, dev.argosy.core.api.RomNoteRequest(title, content, isPublic)) }
+            withContext(Dispatchers.IO) { api.createRomNote(rommId, dev.rommcart.core.api.RomNoteRequest(title, content, isPublic)) }
         }
     }
 
@@ -633,11 +633,11 @@ class AppState(
      * [tags] should be the note's existing tags (unchanged) — this client has no tag-editing UI,
      * so omitting them here would silently wipe out tags set via another RomM client.
      */
-    suspend fun updateNote(game: Game, noteId: Long, title: String, content: String, isPublic: Boolean, tags: List<String>): Result<dev.argosy.core.api.RomMNote> {
+    suspend fun updateNote(game: Game, noteId: Long, title: String, content: String, isPublic: Boolean, tags: List<String>): Result<dev.rommcart.core.api.RomMNote> {
         val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
         return runCatching {
-            withContext(Dispatchers.IO) { api.updateRomNote(rommId, noteId, dev.argosy.core.api.RomNoteRequest(title, content, isPublic, tags)) }
+            withContext(Dispatchers.IO) { api.updateRomNote(rommId, noteId, dev.rommcart.core.api.RomNoteRequest(title, content, isPublic, tags)) }
         }
     }
 
@@ -673,7 +673,7 @@ class AppState(
         scope.launch(Dispatchers.IO) {
             if (rommId != null && connection.isConnected) {
                 runCatching {
-                    connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(rating = rating))
+                    connection.api?.updateRomProps(rommId, dev.rommcart.core.api.RomUserProps(rating = rating))
                 }
             }
         }
@@ -686,7 +686,7 @@ class AppState(
         scope.launch(Dispatchers.IO) {
             if (rommId != null && connection.isConnected) {
                 runCatching {
-                    connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(difficulty = difficulty))
+                    connection.api?.updateRomProps(rommId, dev.rommcart.core.api.RomUserProps(difficulty = difficulty))
                 }
             }
         }
@@ -699,7 +699,7 @@ class AppState(
         scope.launch(Dispatchers.IO) {
             if (rommId != null && connection.isConnected) {
                 runCatching {
-                    connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(completion = completion))
+                    connection.api?.updateRomProps(rommId, dev.rommcart.core.api.RomUserProps(completion = completion))
                 }
             }
         }
@@ -723,7 +723,7 @@ class AppState(
         val rommId = game.rommId
         scope.launch(Dispatchers.IO) {
             if (rommId != null && connection.isConnected) {
-                runCatching { connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(nowPlaying = value)) }
+                runCatching { connection.api?.updateRomProps(rommId, dev.rommcart.core.api.RomUserProps(nowPlaying = value)) }
             }
         }
     }
@@ -734,7 +734,7 @@ class AppState(
         val rommId = game.rommId
         scope.launch(Dispatchers.IO) {
             if (rommId != null && connection.isConnected) {
-                runCatching { connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(backlogged = value)) }
+                runCatching { connection.api?.updateRomProps(rommId, dev.rommcart.core.api.RomUserProps(backlogged = value)) }
             }
         }
     }
@@ -746,7 +746,7 @@ class AppState(
         val rommId = game.rommId
         scope.launch(Dispatchers.IO) {
             if (rommId != null && connection.isConnected) {
-                runCatching { connection.api?.updateRomProps(rommId, dev.argosy.core.api.RomUserProps(hidden = hidden)) }
+                runCatching { connection.api?.updateRomProps(rommId, dev.rommcart.core.api.RomUserProps(hidden = hidden)) }
             }
         }
     }
@@ -795,7 +795,7 @@ class AppState(
     }
 
     /** Makes [file] the active file to play, without launching (used by the download picker). */
-    fun setActiveFile(game: Game, file: dev.argosy.core.model.GameFile) {
+    fun setActiveFile(game: Game, file: dev.rommcart.core.model.GameFile) {
         val path = file.localPath?.takeIf { java.io.File(it).exists() } ?: return
         gameDao.setLocalPath(game.id, path, java.io.File(path).length())
         reloadLibrary()
@@ -834,19 +834,19 @@ class AppState(
     // -- Multi-file games (base + translation/hack/… variants) ----------------
 
     /** All downloadable files for a game, or empty if it isn't a multi-file ROM. */
-    fun gameFiles(game: Game): List<dev.argosy.core.model.GameFile> = downloadManager.filesFor(game)
+    fun gameFiles(game: Game): List<dev.rommcart.core.model.GameFile> = downloadManager.filesFor(game)
 
     /** True when the game has alternate playable versions worth showing a picker for. */
     fun hasVariants(game: Game): Boolean = downloadManager.hasVariants(game)
 
     /** Downloads one specific file (base or variant); it becomes the active file to play when done. */
-    fun downloadFile(game: Game, file: dev.argosy.core.model.GameFile) {
+    fun downloadFile(game: Game, file: dev.rommcart.core.model.GameFile) {
         downloadManager.enqueueGameFile(game, file.rommFileId, file.fileName, file.fileSizeBytes, discIndex = null)
         showToast("Queued ${file.variantLabel} — ${game.title}")
     }
 
     /** Makes [file] the active file and launches it (used by the Play button after a dropdown pick). */
-    fun launchFile(game: Game, file: dev.argosy.core.model.GameFile) {
+    fun launchFile(game: Game, file: dev.rommcart.core.model.GameFile) {
         val path = file.localPath?.takeIf { java.io.File(it).exists() } ?: return
         gameDao.setLocalPath(game.id, path, java.io.File(path).length())
         reloadLibrary()
@@ -873,7 +873,7 @@ class AppState(
     // -- Selective sync ------------------------------------------------------
 
     /** Fetches platform + collection metadata for the selection picker. */
-    suspend fun fetchServerCatalog(): Result<dev.argosy.core.sync.ServerCatalog> {
+    suspend fun fetchServerCatalog(): Result<dev.rommcart.core.sync.ServerCatalog> {
         val result = librarySync.fetchServerCatalog()
         result.onSuccess { reloadLibrary() }
         return result
@@ -948,12 +948,12 @@ class AppState(
         reloadLibrary()
     }
 
-    fun platformConfig(platformId: Long): dev.argosy.core.model.EmulatorConfig? =
+    fun platformConfig(platformId: Long): dev.rommcart.core.model.EmulatorConfig? =
         emulatorConfigDao.getForPlatform(platformId)
 
     fun installedCores(emulatorId: String): List<String> = gameLauncher.listInstalledCores(emulatorId)
 
-    fun resolveConflict(record: dev.argosy.core.model.SaveSyncRecord, keepLocal: Boolean) {
+    fun resolveConflict(record: dev.rommcart.core.model.SaveSyncRecord, keepLocal: Boolean) {
         scope.launch { saveSyncEngine.resolveConflict(record, keepLocal) }
     }
 

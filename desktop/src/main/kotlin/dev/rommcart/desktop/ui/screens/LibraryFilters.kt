@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.screens
+package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -72,15 +72,15 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.model.Game
-import dev.argosy.core.util.TextUtils
-import dev.argosy.desktop.input.LocalFocusActions
-import dev.argosy.desktop.theme.GlassPanel
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.ui.hoverButton
-import dev.argosy.desktop.ui.isHovered
-import dev.argosy.desktop.ui.rememberInteraction
+import dev.rommcart.core.model.Game
+import dev.rommcart.core.util.TextUtils
+import dev.rommcart.desktop.input.LocalFocusActions
+import dev.rommcart.desktop.theme.GlassPanel
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.hoverButton
+import dev.rommcart.desktop.ui.isHovered
+import dev.rommcart.desktop.ui.rememberInteraction
 
 /** How the library grid is ordered. */
 enum class LibrarySort(val label: String) { ALPHA("A-Z"), RECENT("Recent") }
@@ -290,7 +290,7 @@ fun LibrarySearchField(
     modifier: Modifier = Modifier,
     placeholder: String = "Search library...",
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val focusActions = LocalFocusActions.current
     Row(
         // heightIn(20) on the content + 8dp vertical padding matches the 36dp height of the header pills.
@@ -334,7 +334,7 @@ fun LibraryFilterPanel(
     onChange: (LibraryFilterState) -> Unit,
     onClose: () -> Unit,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     GlassPanel(Modifier.fillMaxHeight().width(360.dp), cornerRadius = 0.dp, containerColor = colors.panel.copy(alpha = 0.3f)) {
         Column(Modifier.fillMaxSize()) {
             Row(
@@ -441,7 +441,7 @@ fun LibraryFilterPanel(
 private fun SectionHeader(text: String) {
     Text(
         text.uppercase(),
-        color = LocalArgosyColors.current.onFaint,
+        color = LocalRomMCartColors.current.onFaint,
         fontSize = Tokens.FontXs,
         fontWeight = FontWeight.Bold,
         letterSpacing = androidx.compose.ui.unit.TextUnit(1.5f, androidx.compose.ui.unit.TextUnitType.Sp),
@@ -459,7 +459,7 @@ private fun TriToggleRow(
     noneIcon: ImageVector,
     onChange: (TriToggle) -> Unit,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(leadingIcon, contentDescription = null, tint = colors.onMuted, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(12.dp))
@@ -484,7 +484,7 @@ private fun <T> FacetDropdown(
     onMode: (MatchMode) -> Unit,
 ) {
     if (options.isEmpty()) return
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     var expanded by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(Tokens.RadiusSm)
     val summary = when {
@@ -545,8 +545,8 @@ private fun <T> FacetDropdown(
 @Composable
 private fun SegmentedPill(content: @Composable RowScope.() -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(LocalArgosyColors.current.base)
-            .border(1.dp, LocalArgosyColors.current.onFaint.copy(alpha = 0.25f), RoundedCornerShape(Tokens.RadiusPill))
+        Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(LocalRomMCartColors.current.base)
+            .border(1.dp, LocalRomMCartColors.current.onFaint.copy(alpha = 0.25f), RoundedCornerShape(Tokens.RadiusPill))
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         content = content,
@@ -556,7 +556,7 @@ private fun SegmentedPill(content: @Composable RowScope.() -> Unit) {
 /** One circular segment of a [SegmentedPill]: filled when selected. */
 @Composable
 private fun Segment(icon: ImageVector, selected: Boolean, description: String, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Box(
         Modifier.size(32.dp).clip(CircleShape)
             .background(if (selected) colors.onBase else Color.Transparent)

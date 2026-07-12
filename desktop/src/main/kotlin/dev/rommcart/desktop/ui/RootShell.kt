@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui
+package dev.rommcart.desktop.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,34 +40,34 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.api.ConnectionState
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.app.Screen
-import dev.argosy.desktop.input.FocusActions
-import dev.argosy.desktop.input.InputDispatcher
-import dev.argosy.desktop.input.InputEvent
-import dev.argosy.desktop.input.InputHandler
-import dev.argosy.desktop.input.InputModality
-import dev.argosy.desktop.input.LocalFocusActions
-import dev.argosy.desktop.input.LocalInputDispatcher
-import dev.argosy.desktop.input.LocalModality
-import dev.argosy.desktop.theme.LocalArgosyColors
+import dev.rommcart.core.api.ConnectionState
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.app.Screen
+import dev.rommcart.desktop.input.FocusActions
+import dev.rommcart.desktop.input.InputDispatcher
+import dev.rommcart.desktop.input.InputEvent
+import dev.rommcart.desktop.input.InputHandler
+import dev.rommcart.desktop.input.InputModality
+import dev.rommcart.desktop.input.LocalFocusActions
+import dev.rommcart.desktop.input.LocalInputDispatcher
+import dev.rommcart.desktop.input.LocalModality
+import dev.rommcart.desktop.theme.LocalRomMCartColors
 import androidx.compose.runtime.CompositionLocalProvider
-import dev.argosy.desktop.ui.overlay.QuickMenu
-import dev.argosy.desktop.ui.overlay.LaunchDialogs
-import dev.argosy.desktop.ui.screens.CollectionsScreen
-import dev.argosy.desktop.ui.screens.DownloadsScreen
-import dev.argosy.desktop.ui.screens.FirstRunScreen
-import dev.argosy.desktop.ui.screens.GameDetailScreen
-import dev.argosy.desktop.ui.screens.HomeScreen
-import dev.argosy.desktop.ui.screens.LibraryScreen
-import dev.argosy.desktop.ui.screens.SaveSyncScreen
-import dev.argosy.desktop.ui.screens.PlatformsScreen
-import dev.argosy.desktop.ui.screens.SettingsScreen
+import dev.rommcart.desktop.ui.overlay.QuickMenu
+import dev.rommcart.desktop.ui.overlay.LaunchDialogs
+import dev.rommcart.desktop.ui.screens.CollectionsScreen
+import dev.rommcart.desktop.ui.screens.DownloadsScreen
+import dev.rommcart.desktop.ui.screens.FirstRunScreen
+import dev.rommcart.desktop.ui.screens.GameDetailScreen
+import dev.rommcart.desktop.ui.screens.HomeScreen
+import dev.rommcart.desktop.ui.screens.LibraryScreen
+import dev.rommcart.desktop.ui.screens.SaveSyncScreen
+import dev.rommcart.desktop.ui.screens.PlatformsScreen
+import dev.rommcart.desktop.ui.screens.SettingsScreen
 
 @Composable
 fun RootShell(app: AppState) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val screen by app.screen.collectAsState()
     val focusManager = LocalFocusManager.current
     val dispatcher = LocalInputDispatcher.current
@@ -210,12 +210,12 @@ fun RootShell(app: AppState) {
 
 @Composable
 private fun SectionNavArrows(
-    arrows: dev.argosy.desktop.app.NavArrows,
+    arrows: dev.rommcart.desktop.app.NavArrows,
     onBack: () -> Unit,
     onForward: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row(
         modifier
             .clip(RoundedCornerShape(50))
@@ -230,7 +230,7 @@ private fun SectionNavArrows(
 
 @Composable
 private fun ArrowButton(icon: ImageVector, desc: String, enabled: Boolean, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Box(
         Modifier.size(34.dp).clip(CircleShape).clickable(enabled = enabled) { onClick() },
         contentAlignment = Alignment.Center,

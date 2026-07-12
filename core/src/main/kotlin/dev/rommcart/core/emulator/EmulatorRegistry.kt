@@ -1,4 +1,4 @@
-package dev.argosy.core.emulator
+package dev.rommcart.core.emulator
 
 /** Static knowledge about known emulators and platform/core mappings. */
 object EmulatorRegistry {
@@ -197,12 +197,12 @@ object EmulatorRegistry {
      * standalone emulator known to handle this platform, then falls back to any installed RetroArch
      * (a universal multi-system emulator). Deliberately does NOT fall back to "just pick whatever's
      * first installed": that would have no relation to the platform being played, and both game
-     * launching ([dev.argosy.core.emulator.GameLauncher]) and save/state resolution
-     * ([dev.argosy.core.savesync.SaveSyncEngine]) need to agree on the same guess — otherwise a
+     * launching ([dev.rommcart.core.emulator.GameLauncher]) and save/state resolution
+     * ([dev.rommcart.core.savesync.SaveSyncEngine]) need to agree on the same guess — otherwise a
      * save could get looked for in a different emulator's folder than the one that actually plays it.
      */
-    fun autoSelect(platformSlug: String, installed: List<dev.argosy.core.model.Emulator>): dev.argosy.core.model.Emulator? {
+    fun autoSelect(platformSlug: String, installed: List<dev.rommcart.core.model.Emulator>): dev.rommcart.core.model.Emulator? {
         standaloneFor(platformSlug)?.let { known -> installed.firstOrNull { it.id == known.id }?.let { return it } }
-        return installed.firstOrNull { it.kind == dev.argosy.core.model.EmulatorKind.RETROARCH }
+        return installed.firstOrNull { it.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH }
     }
 }

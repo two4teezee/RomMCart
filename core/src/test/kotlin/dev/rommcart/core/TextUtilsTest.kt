@@ -1,6 +1,6 @@
-package dev.argosy.core
+package dev.rommcart.core
 
-import dev.argosy.core.util.TextUtils
+import dev.rommcart.core.util.TextUtils
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull

@@ -1,6 +1,6 @@
-package dev.argosy.core.savesync
+package dev.rommcart.core.savesync
 
-import dev.argosy.core.model.Game
+import dev.rommcart.core.model.Game
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

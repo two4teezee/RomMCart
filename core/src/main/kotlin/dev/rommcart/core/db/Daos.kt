@@ -1,22 +1,22 @@
-package dev.argosy.core.db
+package dev.rommcart.core.db
 
-import dev.argosy.core.model.Achievement
-import dev.argosy.core.model.Collection
-import dev.argosy.core.model.CollectionType
-import dev.argosy.core.model.DownloadItem
-import dev.argosy.core.model.DownloadKind
-import dev.argosy.core.model.DownloadStatus
-import dev.argosy.core.model.Emulator
-import dev.argosy.core.model.EmulatorConfig
-import dev.argosy.core.model.EmulatorKind
-import dev.argosy.core.model.Firmware
-import dev.argosy.core.model.Game
-import dev.argosy.core.model.GameFile
-import dev.argosy.core.model.Platform
-import dev.argosy.core.model.PlaySession
-import dev.argosy.core.model.SaveKind
-import dev.argosy.core.model.SaveSyncRecord
-import dev.argosy.core.model.SaveSyncStatus
+import dev.rommcart.core.model.Achievement
+import dev.rommcart.core.model.Collection
+import dev.rommcart.core.model.CollectionType
+import dev.rommcart.core.model.DownloadItem
+import dev.rommcart.core.model.DownloadKind
+import dev.rommcart.core.model.DownloadStatus
+import dev.rommcart.core.model.Emulator
+import dev.rommcart.core.model.EmulatorConfig
+import dev.rommcart.core.model.EmulatorKind
+import dev.rommcart.core.model.Firmware
+import dev.rommcart.core.model.Game
+import dev.rommcart.core.model.GameFile
+import dev.rommcart.core.model.Platform
+import dev.rommcart.core.model.PlaySession
+import dev.rommcart.core.model.SaveKind
+import dev.rommcart.core.model.SaveSyncRecord
+import dev.rommcart.core.model.SaveSyncStatus
 import java.sql.ResultSet
 
 private fun ResultSet.longOrNull(col: String): Long? = getLong(col).let { if (wasNull()) null else it }

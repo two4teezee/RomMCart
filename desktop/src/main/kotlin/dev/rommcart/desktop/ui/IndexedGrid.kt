@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui
+package dev.rommcart.desktop.ui
 
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
@@ -36,8 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -153,7 +153,7 @@ private fun AlphabetIndexBar(
     jumpTo: suspend (Int) -> Unit,
     reverseLetters: Boolean = false,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val scope = rememberCoroutineScope()
     // Only the letters actually present, ordered ("0" first, then A–Z), plus each letter's first index.
     val letters = remember(sortKeys, reverseLetters) {

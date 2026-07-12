@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.screens
+package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,23 +31,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.model.Platform
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.app.Screen
-import dev.argosy.desktop.theme.ArtBackdrop
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.theme.rememberLocalPainter
-import dev.argosy.desktop.ui.BackdropSource
-import dev.argosy.desktop.ui.focusItem
-import dev.argosy.desktop.ui.hoverBackdrop
-import dev.argosy.desktop.ui.isFocused
-import dev.argosy.desktop.ui.isHovered
-import dev.argosy.desktop.ui.rememberInteraction
+import dev.rommcart.core.model.Platform
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.app.Screen
+import dev.rommcart.desktop.theme.ArtBackdrop
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.theme.rememberLocalPainter
+import dev.rommcart.desktop.ui.BackdropSource
+import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.hoverBackdrop
+import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.isHovered
+import dev.rommcart.desktop.ui.rememberInteraction
 
 @Composable
 fun HomeScreen(app: AppState) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
 
     Box(Modifier.fillMaxSize()) {
@@ -55,7 +55,7 @@ fun HomeScreen(app: AppState) {
         val backdropPath = library.continuePlaying.firstOrNull()?.backgroundPath
             ?: library.continuePlaying.firstOrNull()?.coverPath
             ?: library.recentlyAdded.firstOrNull()?.coverPath
-        dev.argosy.desktop.ui.RegisterBackdrop(rememberLocalPainter(backdropPath))
+        dev.rommcart.desktop.ui.RegisterBackdrop(rememberLocalPainter(backdropPath))
 
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -63,7 +63,7 @@ fun HomeScreen(app: AppState) {
         ) {
             item {
                 Text(
-                    "Argosy",
+                    "RomMCart",
                     color = colors.onBase,
                     fontSize = Tokens.Font4xl,
                     fontWeight = FontWeight.Bold,
@@ -73,7 +73,7 @@ fun HomeScreen(app: AppState) {
             if (library.browsablePlatforms.isEmpty()) {
                 item { EmptyLibraryCta(app) }
             }
-            item { dev.argosy.desktop.ui.widgets.WidgetRow(app) }
+            item { dev.rommcart.desktop.ui.widgets.WidgetRow(app) }
             item { CardRow("Continue Playing", library.continuePlaying) { app.openGame(it.id, library.continuePlaying.map { g -> g.id }) } }
             item { CardRow("Recently Added", library.recentlyAdded) { app.openGame(it.id, library.recentlyAdded.map { g -> g.id }) } }
             item { PlatformRow(app, library.browsablePlatforms) }
@@ -88,7 +88,7 @@ fun HomeScreen(app: AppState) {
 @Composable
 private fun PlatformRow(app: AppState, platforms: List<Platform>) {
     if (platforms.isEmpty()) return
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Text("Platforms", color = colors.onBase, fontSize = Tokens.FontXl, modifier = Modifier.padding(start = Tokens.RowPad, bottom = 8.dp))
         LazyRow(contentPadding = PaddingValues(horizontal = Tokens.RowPad - 6.dp)) {
@@ -101,7 +101,7 @@ private fun PlatformRow(app: AppState, platforms: List<Platform>) {
 
 @Composable
 fun PlatformTile(platform: Platform, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
@@ -111,7 +111,7 @@ fun PlatformTile(platform: Platform, onClick: () -> Unit) {
         label = "platformScale",
     )
     // Prefer the bundled platform icon; fall back to the RomM logo.
-    val icon = dev.argosy.desktop.theme.rememberPlatformIconPainter(platform.slug)
+    val icon = dev.rommcart.desktop.theme.rememberPlatformIconPainter(platform.slug)
     val logo = rememberLocalPainter(platform.logoPath)
     val shape = RoundedCornerShape(Tokens.RadiusCard)
     Column(
@@ -159,12 +159,12 @@ fun PlatformTile(platform: Platform, onClick: () -> Unit) {
 
 @Composable
 private fun EmptyLibraryCta(app: AppState) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val conn by app.connectionState.collectAsState()
     Column(Modifier.fillMaxWidth().padding(Tokens.RowPad)) {
         Text("Your library is empty", color = colors.onBase, fontSize = Tokens.Font2xl, fontWeight = FontWeight.SemiBold)
         Text(
-            if (conn is dev.argosy.core.api.ConnectionState.Connected) "Sync your RomM library to get started." else "Connect to a RomM server in Settings, then sync.",
+            if (conn is dev.rommcart.core.api.ConnectionState.Connected) "Sync your RomM library to get started." else "Connect to a RomM server in Settings, then sync.",
             color = colors.onMuted,
             modifier = Modifier.padding(top = 6.dp, bottom = 12.dp),
         )

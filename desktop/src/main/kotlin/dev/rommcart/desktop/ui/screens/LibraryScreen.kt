@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.screens
+package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -43,21 +43,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.model.Game
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.app.Screen
-import dev.argosy.desktop.theme.ArtBackdrop
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.ui.focusItem
-import dev.argosy.desktop.ui.hoverHighlight
-import dev.argosy.desktop.ui.isFocused
-import dev.argosy.desktop.ui.isHovered
-import dev.argosy.desktop.ui.rememberInteraction
+import dev.rommcart.core.model.Game
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.app.Screen
+import dev.rommcart.desktop.theme.ArtBackdrop
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.hoverHighlight
+import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.isHovered
+import dev.rommcart.desktop.ui.rememberInteraction
 
 @Composable
 fun LibraryScreen(app: AppState, platformId: Long?) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     val title = platformId?.let { app.platformById(it)?.displayName } ?: "Library"
     val visibleGames = remember(library, platformId) {
@@ -91,7 +91,7 @@ fun LibraryBrowser(
     showBackdrop: Boolean = true,
     hiddenGames: () -> List<Game> = { emptyList() },
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
 
     // rememberSaveable (+ the SaveableStateHolder in RootShell keyed per screen) preserves the
@@ -119,7 +119,7 @@ fun LibraryBrowser(
     Box(modifier.fillMaxSize()) {
         // Backdrop (a random cover) is drawn by the window-level BackdropLayer; register it here — but
         // only when this browser owns the backdrop (the collection detail registers its own instead).
-        if (showBackdrop) dev.argosy.desktop.ui.RegisterBackdrop(rememberRandomBoxArt(games))
+        if (showBackdrop) dev.rommcart.desktop.ui.RegisterBackdrop(rememberRandomBoxArt(games))
         // Header + body sit in a column beside the filter panel, so the panel spans the full window
         // height (top to bottom) rather than only the area below the header.
         Row(Modifier.fillMaxSize()) {
@@ -181,7 +181,7 @@ fun LibraryBrowser(
                     },
                 )
             } else {
-                dev.argosy.desktop.ui.IndexedGrid(
+                dev.rommcart.desktop.ui.IndexedGrid(
                     gridState = gridState,
                     sortKeys = games.map { it.sortTitle },
                     columns = GridCells.Adaptive(minSize = 150.dp),
@@ -227,13 +227,13 @@ fun rememberRandomBoxArt(games: List<Game>): androidx.compose.ui.graphics.painte
             ?: games.filter { !it.coverPath.isNullOrBlank() }.randomOrNull()
     }
     LaunchedEffect(picked?.id) { picked?.let { pickedId = it.id } }
-    return dev.argosy.desktop.theme.rememberLocalPainter(picked?.coverPath)
+    return dev.rommcart.desktop.theme.rememberLocalPainter(picked?.coverPath)
 }
 
 /** Two-sided A–Z sort pill: ascending / descending, styled like the grid/list switcher. */
 @Composable
 fun AlphaSortToggle(active: Boolean, ascending: Boolean, enabled: Boolean = true, onSelect: (Boolean) -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row(
         Modifier.padding(end = 8.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
             .border(1.dp, colors.onMuted.copy(alpha = if (enabled) 0.4f else 0.15f), RoundedCornerShape(Tokens.RadiusPill)),
@@ -246,7 +246,7 @@ fun AlphaSortToggle(active: Boolean, ascending: Boolean, enabled: Boolean = true
 /** Segmented grid/list view switcher for the Library. */
 @Composable
 fun ViewModeToggle(listView: Boolean, onChange: (Boolean) -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row(
         Modifier.padding(end = 8.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
             .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill)),
@@ -266,11 +266,11 @@ fun IconPillButton(
     tooltip: String? = null,
     onClick: () -> Unit,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val hovered = interaction.isHovered()
     Box(Modifier.padding(end = 8.dp)) {
-        dev.argosy.desktop.ui.Tooltip(tooltip) {
+        dev.rommcart.desktop.ui.Tooltip(tooltip) {
             Box(
                 Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
                     .background(if (active) colors.primary else colors.surface)
@@ -298,10 +298,10 @@ fun IconPillButton(
 
 @Composable
 private fun ViewModeButton(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, active: Boolean, enabled: Boolean = true, tooltip: String? = null, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val hovered = enabled && interaction.isHovered()
-    dev.argosy.desktop.ui.Tooltip(tooltip) {
+    dev.rommcart.desktop.ui.Tooltip(tooltip) {
         Box(
             Modifier.background(if (active && enabled) colors.primary else androidx.compose.ui.graphics.Color.Transparent)
                 .hoverHighlight(hovered && !(active && enabled))
@@ -321,7 +321,7 @@ private fun ViewModeButton(icon: androidx.compose.ui.graphics.vector.ImageVector
 
 @Composable
 fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, outlined: Boolean = false, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = enabled && interaction.isFocused()
     val hovered = enabled && interaction.isHovered()

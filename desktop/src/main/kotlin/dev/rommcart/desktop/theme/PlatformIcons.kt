@@ -1,4 +1,4 @@
-package dev.argosy.desktop.theme
+package dev.rommcart.desktop.theme
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect

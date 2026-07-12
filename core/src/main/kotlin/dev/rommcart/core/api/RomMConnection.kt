@@ -1,6 +1,6 @@
-package dev.argosy.core.api
+package dev.rommcart.core.api
 
-import dev.argosy.core.prefs.SettingsStore
+import dev.rommcart.core.prefs.SettingsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,7 +37,7 @@ data class DeviceAuthChallenge(
  */
 class RomMConnection(private val settings: SettingsStore) {
 
-    private val log = LoggerFactory.getLogger("dev.argosy.core.api.RomMConnection")
+    private val log = LoggerFactory.getLogger("dev.rommcart.core.api.RomMConnection")
 
     private val _state = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     val state: StateFlow<ConnectionState> = _state.asStateFlow()
@@ -199,7 +199,7 @@ class RomMConnection(private val settings: SettingsStore) {
             allowExisting = true,
         )
         // Treat blank OR a client-identifier-shaped value as "unregistered". An empty string used to
-        // short-circuit registration forever; a leftover "argosy-desktop-<uuid>" is the RFC 8628
+        // short-circuit registration forever; a leftover "rommcart-<uuid>" is the RFC 8628
         // client id an older build wrongly stored here, not a real server device id.
         val existing = settings.current.deviceId
             ?.takeUnless { it.isBlank() || it.startsWith(CLIENT_ID_PREFIX) }
@@ -273,14 +273,14 @@ class RomMConnection(private val settings: SettingsStore) {
         if (path.startsWith("http")) path else base.removeSuffix("/") + "/" + path.removePrefix("/")
 
     companion object {
-        const val CLIENT_NAME = "argosy-desktop"
+        const val CLIENT_NAME = "rommcart"
         const val CLIENT_VERSION = "1.0.0"
 
         /** Prefix of our client-generated device-auth identifier; never a valid server device id. */
-        const val CLIENT_ID_PREFIX = "argosy-desktop-"
+        const val CLIENT_ID_PREFIX = "rommcart-"
 
         fun defaultDeviceName(): String =
-            (System.getenv("COMPUTERNAME") ?: System.getenv("HOSTNAME") ?: "Desktop") + " (Argosy)"
+            (System.getenv("COMPUTERNAME") ?: System.getenv("HOSTNAME") ?: "Desktop") + " (RomMCart)"
 
         fun platformName(): String = when {
             System.getProperty("os.name").lowercase().contains("win") -> "windows"

@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.screens
+package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
@@ -39,15 +39,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.model.Game
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.theme.rememberLocalPainter
-import dev.argosy.desktop.theme.rememberPlatformIconPainter
-import dev.argosy.desktop.ui.AlphabetIndexBar
-import dev.argosy.desktop.ui.BackdropSource
-import dev.argosy.desktop.ui.hoverBackdrop
+import dev.rommcart.core.model.Game
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.theme.rememberLocalPainter
+import dev.rommcart.desktop.theme.rememberPlatformIconPainter
+import dev.rommcart.desktop.ui.AlphabetIndexBar
+import dev.rommcart.desktop.ui.BackdropSource
+import dev.rommcart.desktop.ui.hoverBackdrop
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -76,7 +76,7 @@ fun LibraryListView(
     ascending: Boolean = true,
     onSort: (LibraryListColumn) -> Unit = {},
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     // The header lives inside the same weighted column as the list so their widths match exactly; the
     // header's trailing padding mirrors the list's 14dp scrollbar gutter, keeping columns aligned.
     Row(modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -127,7 +127,7 @@ private fun HeaderCell(
     ascending: Boolean,
     onSort: (LibraryListColumn) -> Unit,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val active = column == sortColumn
     Row(
         modifier.clickable { onSort(column) }.padding(end = 4.dp),
@@ -155,7 +155,7 @@ private fun HeaderCell(
 
 @Composable
 private fun LibraryListRow(app: AppState, game: Game, onOpen: (Game) -> Unit, onFavorite: (Game) -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val cover = rememberLocalPainter(game.coverPath)
     val platformIcon = rememberPlatformIconPainter(game.platformSlug)
     val platformName = remember(game.platformId) { app.platformById(game.platformId)?.displayName ?: game.platformSlug }
@@ -209,12 +209,12 @@ private fun LibraryListRow(app: AppState, game: Game, onOpen: (Game) -> Unit, on
 
 @Composable
 private fun Cell(text: String, width: Dp) {
-    Text(text, color = LocalArgosyColors.current.onMuted, fontSize = Tokens.FontSm, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(width).padding(end = 8.dp))
+    Text(text, color = LocalRomMCartColors.current.onMuted, fontSize = Tokens.FontSm, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(width).padding(end = 8.dp))
 }
 
 @Composable
 private fun ListPill(text: String) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Box(Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface).padding(horizontal = 8.dp, vertical = 2.dp)) {
         Text(text, color = colors.onMuted, fontSize = Tokens.FontXs, maxLines = 1)
     }

@@ -1,9 +1,9 @@
-package dev.argosy.desktop.app
+package dev.rommcart.desktop.app
 
-import dev.argosy.core.db.CollectionDao
-import dev.argosy.core.db.GameDao
-import dev.argosy.core.model.Collection
-import dev.argosy.core.prefs.SettingsStore
+import dev.rommcart.core.db.CollectionDao
+import dev.rommcart.core.db.GameDao
+import dev.rommcart.core.model.Collection
+import dev.rommcart.core.prefs.SettingsStore
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image

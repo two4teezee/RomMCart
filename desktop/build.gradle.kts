@@ -13,7 +13,7 @@ kotlin {
 
 // Bundle the platform icon assets (kept next to the UI code) as classpath resources so they load at
 // runtime — e.g. "/platforms/snes.svg".
-sourceSets["main"].resources.srcDir("src/main/kotlin/dev/argosy/desktop/ui/assets")
+sourceSets["main"].resources.srcDir("src/main/kotlin/dev/rommcart/desktop/ui/assets")
 
 dependencies {
     implementation(project(":core"))
@@ -31,24 +31,24 @@ dependencies {
 
 compose.desktop {
     application {
-        mainClass = "dev.argosy.desktop.MainKt"
+        mainClass = "dev.rommcart.desktop.MainKt"
 
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Dmg, TargetFormat.Deb)
-            packageName = "Argosy Desktop"
+            packageName = "RomMCart"
             packageVersion = "1.0.0"
             description = "A desktop client for RomM: sync, download, and launch your game library."
-            vendor = "Argosy"
+            vendor = "RomMCart"
             licenseFile.set(rootProject.file("LICENSE"))
 
             windows {
-                menuGroup = "Argosy"
+                menuGroup = "RomMCart"
                 dirChooser = true
                 shortcut = true
                 upgradeUuid = "9b2b3c58-6bfa-4a97-9d5e-1f2ce1a1c0de"
             }
             macOS {
-                bundleID = "dev.argosy.desktop"
+                bundleID = "dev.rommcart.desktop"
             }
             linux {
                 shortcut = true
@@ -64,33 +64,33 @@ compose.desktop {
 }
 
 /**
- * Deletes Argosy's user data so you can test from a clean slate.
+ * Deletes RomMCart's user data so you can test from a clean slate.
  * Usage:
  *   ./gradlew resetData            # DB + settings + image cache (keeps downloaded ROMs)
  *   ./gradlew resetData -Pall      # also delete downloaded ROMs/BIOS
  */
 tasks.register("resetData") {
-    group = "argosy"
-    description = "Delete Argosy user data (DB, settings, cache; add -Pall to also remove downloads)."
+    group = "rommcart"
+    description = "Delete RomMCart user data (DB, settings, cache; add -Pall to also remove downloads)."
     doLast {
         val home = System.getProperty("user.home")
         val os = System.getProperty("os.name").lowercase()
         val dirs = mutableListOf<File>()
         when {
             os.contains("win") -> {
-                System.getenv("APPDATA")?.let { dirs += File(it, "Argosy") }
-                System.getenv("LOCALAPPDATA")?.let { dirs += File(it, "Argosy") }
-                if (project.hasProperty("all")) dirs += File(home, "Argosy")
+                System.getenv("APPDATA")?.let { dirs += File(it, "RomMCart") }
+                System.getenv("LOCALAPPDATA")?.let { dirs += File(it, "RomMCart") }
+                if (project.hasProperty("all")) dirs += File(home, "RomMCart")
             }
             os.contains("mac") -> {
-                dirs += File(home, "Library/Application Support/Argosy")
-                dirs += File(home, "Library/Caches/Argosy")
-                if (project.hasProperty("all")) dirs += File(home, "Argosy")
+                dirs += File(home, "Library/Application Support/RomMCart")
+                dirs += File(home, "Library/Caches/RomMCart")
+                if (project.hasProperty("all")) dirs += File(home, "RomMCart")
             }
             else -> {
-                dirs += File(System.getenv("XDG_DATA_HOME") ?: "$home/.local/share", "argosy")
-                dirs += File(System.getenv("XDG_CACHE_HOME") ?: "$home/.cache", "argosy")
-                if (project.hasProperty("all")) dirs += File(home, "Argosy")
+                dirs += File(System.getenv("XDG_DATA_HOME") ?: "$home/.local/share", "rommcart")
+                dirs += File(System.getenv("XDG_CACHE_HOME") ?: "$home/.cache", "rommcart")
+                if (project.hasProperty("all")) dirs += File(home, "RomMCart")
             }
         }
         dirs.forEach { dir ->
@@ -101,6 +101,6 @@ tasks.register("resetData") {
                 logger.lifecycle("Not present ${dir.absolutePath}")
             }
         }
-        logger.lifecycle("Argosy data reset complete.")
+        logger.lifecycle("RomMCart data reset complete.")
     }
 }

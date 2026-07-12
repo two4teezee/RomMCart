@@ -1,24 +1,24 @@
-package dev.argosy.core.savesync
+package dev.rommcart.core.savesync
 
-import dev.argosy.core.activity.ActivityCategory
-import dev.argosy.core.activity.ActivityStatus
-import dev.argosy.core.api.RomMConnection
-import dev.argosy.core.api.RomMSave
-import dev.argosy.core.api.RomMState
-import dev.argosy.core.api.SyncNegotiateRequest
-import dev.argosy.core.api.SyncNegotiateSave
-import dev.argosy.core.db.EmulatorConfigDao
-import dev.argosy.core.db.EmulatorDao
-import dev.argosy.core.db.GameDao
-import dev.argosy.core.db.SaveSyncDao
-import dev.argosy.core.emulator.EmulatorRegistry
-import dev.argosy.core.model.Emulator
-import dev.argosy.core.model.EmulatorKind
-import dev.argosy.core.model.Game
-import dev.argosy.core.model.SaveKind
-import dev.argosy.core.model.SaveSyncRecord
-import dev.argosy.core.model.SaveSyncStatus
-import dev.argosy.core.prefs.SettingsStore
+import dev.rommcart.core.activity.ActivityCategory
+import dev.rommcart.core.activity.ActivityStatus
+import dev.rommcart.core.api.RomMConnection
+import dev.rommcart.core.api.RomMSave
+import dev.rommcart.core.api.RomMState
+import dev.rommcart.core.api.SyncNegotiateRequest
+import dev.rommcart.core.api.SyncNegotiateSave
+import dev.rommcart.core.db.EmulatorConfigDao
+import dev.rommcart.core.db.EmulatorDao
+import dev.rommcart.core.db.GameDao
+import dev.rommcart.core.db.SaveSyncDao
+import dev.rommcart.core.emulator.EmulatorRegistry
+import dev.rommcart.core.model.Emulator
+import dev.rommcart.core.model.EmulatorKind
+import dev.rommcart.core.model.Game
+import dev.rommcart.core.model.SaveKind
+import dev.rommcart.core.model.SaveSyncRecord
+import dev.rommcart.core.model.SaveSyncStatus
+import dev.rommcart.core.prefs.SettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -39,9 +39,9 @@ class SaveSyncEngine(
     private val emulatorDao: EmulatorDao,
     private val configDao: EmulatorConfigDao,
     private val saveSyncDao: SaveSyncDao,
-    private val activityLog: dev.argosy.core.activity.ActivityLog,
+    private val activityLog: dev.rommcart.core.activity.ActivityLog,
 ) {
-    private val log = LoggerFactory.getLogger("dev.argosy.core.savesync.SaveSyncEngine")
+    private val log = LoggerFactory.getLogger("dev.rommcart.core.savesync.SaveSyncEngine")
 
     private val handlers = listOf(RetroArchSaveHandler(), StandaloneSaveHandler())
 
@@ -68,7 +68,7 @@ class SaveSyncEngine(
      * Resolves the emulator whose savesDir/statesDir local saves/states should be read from and
      * written to for [game]. Prefers an explicit per-game or per-platform assignment; if there
      * isn't one, falls back to [EmulatorRegistry.autoSelect] — the exact same platform-aware guess
-     * [dev.argosy.core.emulator.GameLauncher] uses to pick which emulator actually launches the
+     * [dev.rommcart.core.emulator.GameLauncher] uses to pick which emulator actually launches the
      * game, so saves/states are never resolved against a different emulator than the one playing it.
      */
     private fun emulatorFor(game: Game): Emulator? {
@@ -82,7 +82,7 @@ class SaveSyncEngine(
         (configDao.getForGame(game.id) ?: configDao.getForPlatform(game.platformId)) != null
 
     /**
-     * Resolves the libretro core assigned to [game], the same chain [dev.argosy.core.emulator.GameLauncher]
+     * Resolves the libretro core assigned to [game], the same chain [dev.rommcart.core.emulator.GameLauncher]
      * uses to pick which core actually plays it — so RetroArch save/state subfolder lookups
      * ([RetroArchCoreFolders]) agree with what really wrote/will write those files.
      */

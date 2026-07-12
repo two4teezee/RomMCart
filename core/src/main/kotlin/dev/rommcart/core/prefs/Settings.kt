@@ -1,6 +1,6 @@
-package dev.argosy.core.prefs
+package dev.rommcart.core.prefs
 
-import dev.argosy.core.util.AppPaths
+import dev.rommcart.core.util.AppPaths
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

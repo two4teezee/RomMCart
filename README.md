@@ -1,4 +1,4 @@
-# Argosy Desktop
+# RomMCart
 
 A compiled, cross-platform (Windows-first) desktop client for [RomM](https://github.com/rommapp/romm),
 bringing the feature set of [Argosy Launcher](https://github.com/rommapp/argosy-launcher)
@@ -88,5 +88,5 @@ Android-hardware features (fan/LED/dual-screen) — see the project plan.
 
 ## License
 
-GPL-3.0. As a derivative of Argosy Launcher (GPL-3.0), Argosy Desktop is
+GPL-3.0. As a derivative of Argosy Launcher (GPL-3.0), RomMCart is
 licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).

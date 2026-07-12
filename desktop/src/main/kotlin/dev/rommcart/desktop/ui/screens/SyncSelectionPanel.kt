@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.screens
+package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.layout.Arrangement
@@ -22,11 +22,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.api.RomMCollection
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.theme.GlassPanel
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
+import dev.rommcart.core.api.RomMCollection
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.theme.GlassPanel
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
 
 /**
  * Reusable selective-sync picker: choose which platforms and collections to sync.
@@ -43,7 +43,7 @@ fun SyncSelectionPanel(
     modifier: Modifier = Modifier,
     showHeader: Boolean = true,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     val settings by app.settingsFlow.collectAsState()
     val followed = settings.followedCollectionRommIds.toSet()

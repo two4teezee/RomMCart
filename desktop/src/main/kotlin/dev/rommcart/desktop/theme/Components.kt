@@ -1,4 +1,4 @@
-package dev.argosy.desktop.theme
+package dev.rommcart.desktop.theme
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -38,7 +38,7 @@ fun GlassPanel(
     containerColor: Color? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(cornerRadius))
@@ -59,7 +59,7 @@ fun ArtBackdrop(
     blurRadius: Dp = 42.dp,
     zoom: Float = 1f,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     // clip so a >1 zoom (e.g. a platform icon blown up as texture) doesn't bleed past the backdrop.
     Box(modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).background(colors.base)) {
         Crossfade(targetState = painter, label = "backdrop") { p ->
@@ -95,7 +95,7 @@ fun BoxArtTile(
     hovered: Boolean = false,
     scaleOverride: Float? = null,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     // Mouse hover zooms the art like focus does (the highlight), but only focus draws the border.
     // Callers can supply [scaleOverride] to drive the zoom themselves (e.g. to keep overlaid badges
     // in step with the art) — otherwise it's animated locally.
@@ -160,7 +160,7 @@ fun PlayPill(text: String, modifier: Modifier = Modifier) {
 /** Uppercase eyebrow label (section headers). */
 @Composable
 fun Eyebrow(text: String, modifier: Modifier = Modifier) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Text(
         text.uppercase(),
         color = colors.onMuted,

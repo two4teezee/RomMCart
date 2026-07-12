@@ -1,11 +1,11 @@
-package dev.argosy.core
+package dev.rommcart.core
 
-import dev.argosy.core.db.Database
-import dev.argosy.core.db.GameDao
-import dev.argosy.core.db.PlatformDao
-import dev.argosy.core.model.Game
-import dev.argosy.core.model.Platform
-import dev.argosy.core.util.TextUtils
+import dev.rommcart.core.db.Database
+import dev.rommcart.core.db.GameDao
+import dev.rommcart.core.db.PlatformDao
+import dev.rommcart.core.model.Game
+import dev.rommcart.core.model.Platform
+import dev.rommcart.core.util.TextUtils
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull

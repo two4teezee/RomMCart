@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.widgets
+package dev.rommcart.desktop.ui.widgets
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,16 +20,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.ui.BackdropSource
-import dev.argosy.desktop.ui.focusItem
-import dev.argosy.desktop.ui.hoverBackdrop
-import dev.argosy.desktop.ui.hoverHighlight
-import dev.argosy.desktop.ui.isFocused
-import dev.argosy.desktop.ui.isHovered
-import dev.argosy.desktop.ui.rememberInteraction
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.BackdropSource
+import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.hoverBackdrop
+import dev.rommcart.desktop.ui.hoverHighlight
+import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.isHovered
+import dev.rommcart.desktop.ui.rememberInteraction
 
 /** Widget footprint. 1U = the width of one box-art cover; all widgets are one box-art tall. */
 enum class WidgetSize(val units: Int) { U1(1), U2(2), U3(3) }
@@ -67,7 +67,7 @@ val AllWidgets: List<HomeWidget> = listOf(RandomRecommenderWidget, LocalFilesWid
 /**
  * Standard widget frame: a translucent glass card that (optionally) is clickable + gamepad/keyboard
  * focusable and feeds the window backdrop on hover — the common case widgets build on. Mirrors
- * [dev.argosy.desktop.theme.GlassPanel] but layers the subtle hover veil inside the rounded corners.
+ * [dev.rommcart.desktop.theme.GlassPanel] but layers the subtle hover veil inside the rounded corners.
  */
 @Composable
 fun WidgetCard(
@@ -77,7 +77,7 @@ fun WidgetCard(
     containerColor: Color? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()

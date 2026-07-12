@@ -1,4 +1,4 @@
-package dev.argosy.desktop.util
+package dev.rommcart.desktop.util
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap

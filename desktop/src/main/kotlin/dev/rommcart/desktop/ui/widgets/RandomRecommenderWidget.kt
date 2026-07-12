@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.widgets
+package dev.rommcart.desktop.ui.widgets
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,15 +32,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.model.Game
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.theme.BoxArtTile
-import dev.argosy.desktop.theme.Eyebrow
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.theme.rememberLocalPainter
-import dev.argosy.desktop.ui.BackdropSource
-import dev.argosy.desktop.ui.hoverButton
+import dev.rommcart.core.model.Game
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.theme.BoxArtTile
+import dev.rommcart.desktop.theme.Eyebrow
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.theme.rememberLocalPainter
+import dev.rommcart.desktop.ui.BackdropSource
+import dev.rommcart.desktop.ui.hoverButton
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.random.Random
@@ -57,7 +57,7 @@ object RandomRecommenderWidget : HomeWidget {
 
     @Composable
     override fun Content(app: AppState, modifier: Modifier) {
-        val colors = LocalArgosyColors.current
+        val colors = LocalRomMCartColors.current
         val library by app.library.collectAsState()
         val pool = remember(library.allGames) { library.allGames.filter { !it.coverPath.isNullOrBlank() } }
         val daily = rememberDailyGame(library.allGames)
@@ -105,7 +105,7 @@ object RandomRecommenderWidget : HomeWidget {
             // Reroll to another random game — lower-right dice button.
             if (pool.size > 1) {
                 Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-                    dev.argosy.desktop.ui.Tooltip("Reroll") {
+                    dev.rommcart.desktop.ui.Tooltip("Reroll") {
                         Box(
                             Modifier.size(28.dp).clip(CircleShape)
                                 .background(colors.surface)

@@ -1,4 +1,4 @@
-package dev.argosy.desktop.input
+package dev.rommcart.desktop.input
 
 import com.studiohartman.jamepad.ControllerManager
 import com.studiohartman.jamepad.ControllerState

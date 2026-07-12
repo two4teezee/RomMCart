@@ -1,21 +1,21 @@
-package dev.argosy.core.sync
+package dev.rommcart.core.sync
 
-import dev.argosy.core.api.RomMCollection
-import dev.argosy.core.api.RomMConnection
-import dev.argosy.core.api.RomMPlatform
-import dev.argosy.core.api.RomMRom
-import dev.argosy.core.db.CollectionDao
-import dev.argosy.core.db.FirmwareDao
-import dev.argosy.core.db.GameDao
-import dev.argosy.core.db.GameFileDao
-import dev.argosy.core.db.PlatformDao
-import dev.argosy.core.model.Collection
-import dev.argosy.core.model.CollectionType
-import dev.argosy.core.model.Firmware
-import dev.argosy.core.model.Game
-import dev.argosy.core.model.GameFile
-import dev.argosy.core.prefs.SettingsStore
-import dev.argosy.core.util.TextUtils
+import dev.rommcart.core.api.RomMCollection
+import dev.rommcart.core.api.RomMConnection
+import dev.rommcart.core.api.RomMPlatform
+import dev.rommcart.core.api.RomMRom
+import dev.rommcart.core.db.CollectionDao
+import dev.rommcart.core.db.FirmwareDao
+import dev.rommcart.core.db.GameDao
+import dev.rommcart.core.db.GameFileDao
+import dev.rommcart.core.db.PlatformDao
+import dev.rommcart.core.model.Collection
+import dev.rommcart.core.model.CollectionType
+import dev.rommcart.core.model.Firmware
+import dev.rommcart.core.model.Game
+import dev.rommcart.core.model.GameFile
+import dev.rommcart.core.prefs.SettingsStore
+import dev.rommcart.core.util.TextUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -48,7 +48,7 @@ data class SyncProgress(
 
 /** Server catalog for the selective-sync picker (metadata only, no ROMs). */
 data class ServerCatalog(
-    val platforms: List<dev.argosy.core.model.Platform>,
+    val platforms: List<dev.rommcart.core.model.Platform>,
     val collections: List<RomMCollection>,
 )
 
@@ -186,7 +186,7 @@ class LibrarySync(
         count
     }
 
-    private suspend fun syncCollectionRoms(collectionRommId: Long, platformMap: Map<Long, dev.argosy.core.model.Platform>) {
+    private suspend fun syncCollectionRoms(collectionRommId: Long, platformMap: Map<Long, dev.rommcart.core.model.Platform>) {
         val api = connection.api ?: return
         var offset = 0
         var total = Int.MAX_VALUE
@@ -246,7 +246,7 @@ class LibrarySync(
         return localId to enabled
     }
 
-    private fun newPlatform(remote: RomMPlatform) = dev.argosy.core.model.Platform(
+    private fun newPlatform(remote: RomMPlatform) = dev.rommcart.core.model.Platform(
         id = 0,
         rommId = remote.id,
         slug = remote.slug,
@@ -294,7 +294,7 @@ class LibrarySync(
      * Unlike `path_cover_*`, RomM's `path_manual` is a bare filesystem-relative path (e.g.
      * "roms/243/5195/manual/5195.pdf") rather than a web-ready one — it's missing the
      * "assets/romm/resources/" prefix that cover paths already include. Add it back so
-     * [dev.argosy.core.api.RomMApi.downloadAsset] resolves to the real file instead of the SPA's
+     * [dev.rommcart.core.api.RomMApi.downloadAsset] resolves to the real file instead of the SPA's
      * catch-all route (which 200s with an HTML page for any unrecognized path).
      */
     private fun manualAssetPath(pathManual: String?): String? {

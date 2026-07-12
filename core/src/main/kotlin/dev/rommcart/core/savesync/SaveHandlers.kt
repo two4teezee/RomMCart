@@ -1,10 +1,10 @@
-package dev.argosy.core.savesync
+package dev.rommcart.core.savesync
 
-import dev.argosy.core.emulator.RetroArchCoreFolders
-import dev.argosy.core.model.Emulator
-import dev.argosy.core.model.EmulatorKind
-import dev.argosy.core.model.Game
-import dev.argosy.core.model.SaveKind
+import dev.rommcart.core.emulator.RetroArchCoreFolders
+import dev.rommcart.core.model.Emulator
+import dev.rommcart.core.model.EmulatorKind
+import dev.rommcart.core.model.Game
+import dev.rommcart.core.model.SaveKind
 import java.io.File
 
 /** A save or state file discovered on disk for a game. */

@@ -1,4 +1,4 @@
-package dev.argosy.core.api
+package dev.rommcart.core.api
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable

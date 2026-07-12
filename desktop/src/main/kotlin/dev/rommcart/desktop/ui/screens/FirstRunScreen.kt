@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.screens
+package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -33,18 +33,18 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.api.ConnectionState
-import dev.argosy.core.api.DeviceAuthChallenge
-import dev.argosy.core.storage.StorageDir
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.theme.GlassPanel
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.ui.focusItem
-import dev.argosy.desktop.ui.isFocused
-import dev.argosy.desktop.ui.rememberInteraction
-import dev.argosy.desktop.util.DirectoryPicker
-import dev.argosy.desktop.util.QrCodes
+import dev.rommcart.core.api.ConnectionState
+import dev.rommcart.core.api.DeviceAuthChallenge
+import dev.rommcart.core.storage.StorageDir
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.theme.GlassPanel
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.rememberInteraction
+import dev.rommcart.desktop.util.DirectoryPicker
+import dev.rommcart.desktop.util.QrCodes
 import kotlinx.coroutines.launch
 
 private enum class AuthMethod { PASSWORD, PAIRING, DEVICE }
@@ -52,7 +52,7 @@ private enum class WizardStep { STORAGE, CONNECT, SYNC }
 
 @Composable
 fun FirstRunScreen(app: AppState) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val conn by app.connectionState.collectAsState()
     var step by remember { mutableStateOf(WizardStep.STORAGE) }
 
@@ -78,7 +78,7 @@ fun FirstRunScreen(app: AppState) {
 
 @Composable
 private fun StepHeader(step: WizardStep) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val (index, title, subtitle) = when (step) {
         WizardStep.STORAGE -> Triple(1, "Storage locations", "Choose where downloaded games, BIOS files, and cached art are kept.")
         WizardStep.CONNECT -> Triple(2, "Connect to RomM", "Sign in to your RomM server, or continue in offline mode.")
@@ -94,7 +94,7 @@ private fun StepHeader(step: WizardStep) {
 
 @Composable
 private fun StepDots(active: Int) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         (1..3).forEach { i ->
             Box(
@@ -124,7 +124,7 @@ private fun StorageCard(app: AppState, onNext: () -> Unit) {
 
 @Composable
 private fun StorageRow(label: String, value: String, onPick: (String) -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, color = colors.onFaint, fontSize = Tokens.FontXs)
@@ -147,7 +147,7 @@ private fun StorageRow(label: String, value: String, onPick: (String) -> Unit) {
  */
 @Composable
 fun ConnectCard(app: AppState, onBack: () -> Unit, showOfflineOption: Boolean = true) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val conn by app.connectionState.collectAsState()
 
     var url by remember { mutableStateOf(app.settingsFlow.value.serverUrl ?: "") }
@@ -230,7 +230,7 @@ fun ConnectCard(app: AppState, onBack: () -> Unit, showOfflineOption: Boolean = 
 /** Standalone "Re-Enter Credentials" dialog — the wizard's connect step, without repeating storage/sync setup. */
 @Composable
 fun ReEnterCredentialsDialog(app: AppState, onDismiss: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Box(Modifier.fillMaxSize().background(colors.scrim), contentAlignment = Alignment.Center) {
         GlassPanel(Modifier.width(620.dp)) {
             Column(Modifier.padding(32.dp)) {
@@ -253,9 +253,9 @@ fun ReEnterCredentialsDialog(app: AppState, onDismiss: () -> Unit) {
 
 @Composable
 private fun SyncCard(app: AppState, onBack: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     var loading by remember { mutableStateOf(true) }
-    var collections by remember { mutableStateOf<List<dev.argosy.core.api.RomMCollection>>(emptyList()) }
+    var collections by remember { mutableStateOf<List<dev.rommcart.core.api.RomMCollection>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
@@ -289,7 +289,7 @@ private fun SyncCard(app: AppState, onBack: () -> Unit) {
 
 @Composable
 private fun DeviceAuthPanel(ch: DeviceAuthChallenge) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
         val qr = remember(ch.verificationUrlComplete ?: ch.verificationUrl) {
             QrCodes.generate(ch.verificationUrlComplete ?: ch.verificationUrl, 220)
@@ -309,8 +309,8 @@ private fun DeviceAuthPanel(ch: DeviceAuthChallenge) {
 
 @Composable
 private fun LabeledField(label: String, value: String, placeholder: String, isPassword: Boolean = false, onChange: (String) -> Unit) {
-    val colors = LocalArgosyColors.current
-    val focusActions = dev.argosy.desktop.input.LocalFocusActions.current
+    val colors = LocalRomMCartColors.current
+    val focusActions = dev.rommcart.desktop.input.LocalFocusActions.current
     Column {
         Text(label, color = colors.onMuted, fontSize = Tokens.FontXs, modifier = Modifier.padding(bottom = 4.dp))
         Box(
@@ -333,7 +333,7 @@ private fun LabeledField(label: String, value: String, placeholder: String, isPa
 
 @Composable
 private fun PrimaryButton(label: String, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     Box(
@@ -349,7 +349,7 @@ private fun PrimaryButton(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun GhostButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     Box(

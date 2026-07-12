@@ -1,6 +1,6 @@
-package dev.argosy.core.savesync
+package dev.rommcart.core.savesync
 
-import dev.argosy.core.util.AppPaths
+import dev.rommcart.core.util.AppPaths
 import java.io.File
 
 /**
@@ -8,7 +8,7 @@ import java.io.File
  * emulators. On macOS these emulators keep their data under ~/Library/Application Support/<App>/
  * (a .app bundle can't hold user data), NOT next to the executable — so the portable
  * "data-beside-exe" assumption only applies to Windows/Linux. These are fallback defaults:
- * [dev.argosy.core.model.Emulator.savesDir]/[dev.argosy.core.model.Emulator.statesDir] win when set.
+ * [dev.rommcart.core.model.Emulator.savesDir]/[dev.rommcart.core.model.Emulator.statesDir] win when set.
  */
 object StandaloneSaveConventions {
     private val home = File(System.getProperty("user.home"))

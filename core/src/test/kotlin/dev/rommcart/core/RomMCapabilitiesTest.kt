@@ -1,6 +1,6 @@
-package dev.argosy.core
+package dev.rommcart.core
 
-import dev.argosy.core.api.RomMCapabilities
+import dev.rommcart.core.api.RomMCapabilities
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue

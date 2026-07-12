@@ -1,4 +1,4 @@
-# Building & Testing Argosy Desktop
+# Building & Testing RomMCart
 
 This guide covers prerequisites, building, running, automated tests, manual
 testing (with and without a RomM server), and packaging.
@@ -35,7 +35,7 @@ The build must be able to find a JDK 21:
 
 ## 2. Common commands
 
-Run these from the `argosy-desktop/` directory.
+Run these from the repository root.
 
 | Task | Command |
 |------|---------|
@@ -86,10 +86,10 @@ socket on port 47599) prevents a second copy from launching.
 
 | Data | Windows | macOS | Linux |
 |------|---------|-------|-------|
-| DB + settings | `%APPDATA%\Argosy` | `~/Library/Application Support/Argosy` | `~/.local/share/argosy` |
-| Image cache | `%LOCALAPPDATA%\Argosy\cache` | `~/Library/Caches/Argosy` | `~/.cache/argosy` |
-| ROMs (default) | `%USERPROFILE%\Argosy\roms` | `~/Argosy/roms` | `~/Argosy/roms` |
-| BIOS (default) | `%USERPROFILE%\Argosy\bios` | `~/Argosy/bios` | `~/Argosy/bios` |
+| DB + settings | `%APPDATA%\RomMCart` | `~/Library/Application Support/RomMCart` | `~/.local/share/rommcart` |
+| Image cache | `%LOCALAPPDATA%\RomMCart\cache` | `~/Library/Caches/RomMCart` | `~/.cache/rommcart` |
+| ROMs (default) | `%USERPROFILE%\RomMCart\roms` | `~/RomMCart/roms` | `~/RomMCart/roms` |
+| BIOS (default) | `%USERPROFILE%\RomMCart\bios` | `~/RomMCart/bios` | `~/RomMCart/bios` |
 
 ### Starting from a clean slate
 
@@ -108,7 +108,7 @@ Quit the app first (check the system tray). You can also just delete the DB +
 settings directory manually. On Windows:
 
 ```powershell
-Remove-Item -Recurse -Force "$env:APPDATA\Argosy" -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force "$env:APPDATA\RomMCart" -ErrorAction SilentlyContinue
 ```
 
 ## 5. Manual testing
@@ -173,11 +173,11 @@ configured" dialog linking to Settings.
 ```bash
 # Self-contained app image (bundled JRE, no installer, no WiX needed)
 ./gradlew :desktop:createDistributable
-# -> desktop/build/compose/binaries/main/app/Argosy Desktop/
+# -> desktop/build/compose/binaries/main/app/RomMCart/
 
 # Windows installer (auto-downloads WiX on first run)
 ./gradlew :desktop:packageMsi
-# -> desktop/build/compose/binaries/main/msi/Argosy Desktop-<version>.msi
+# -> desktop/build/compose/binaries/main/msi/RomMCart-<version>.msi
 
 # macOS / Linux (run on the respective OS)
 ./gradlew :desktop:packageDmg

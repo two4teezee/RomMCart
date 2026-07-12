@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.overlay
+package dev.rommcart.desktop.ui.overlay
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,22 +22,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.app.Screen
-import dev.argosy.desktop.theme.GlassPanel
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.ui.focusItem
-import dev.argosy.desktop.ui.hoverHighlight
-import dev.argosy.desktop.ui.isFocused
-import dev.argosy.desktop.ui.isHovered
-import dev.argosy.desktop.ui.rememberInteraction
-import dev.argosy.desktop.ui.screens.FilterChip
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.app.Screen
+import dev.rommcart.desktop.theme.GlassPanel
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.hoverHighlight
+import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.isHovered
+import dev.rommcart.desktop.ui.rememberInteraction
+import dev.rommcart.desktop.ui.screens.FilterChip
 
 /** L3 Quick Menu: fast discovery (search, random, most played, favorites). */
 @Composable
 fun QuickMenu(app: AppState, onDismiss: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     Box(Modifier.fillMaxSize().background(colors.scrim).clickable(onClick = onDismiss)) {
         GlassPanel(Modifier.align(Alignment.Center).width(420.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -58,7 +58,7 @@ fun QuickMenu(app: AppState, onDismiss: () -> Unit) {
 
 @Composable
 private fun QuickItem(label: String, onClick: () -> Unit) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
@@ -76,10 +76,10 @@ private fun QuickItem(label: String, onClick: () -> Unit) {
 /** Dialogs for disc choice and "no emulator" launch results. */
 @Composable
 fun LaunchDialogs(app: AppState) {
-    val colors = LocalArgosyColors.current
+    val colors = LocalRomMCartColors.current
     val result by app.launchResult.collectAsState()
     when (val r = result) {
-        is dev.argosy.core.emulator.LaunchResult.NeedsDiscChoice -> {
+        is dev.rommcart.core.emulator.LaunchResult.NeedsDiscChoice -> {
             Box(Modifier.fillMaxSize().background(colors.scrim).clickable { app.dismissLaunchResult() }) {
                 GlassPanel(Modifier.align(Alignment.Center).width(420.dp)) {
                     Column(Modifier.padding(20.dp)) {
@@ -96,7 +96,7 @@ fun LaunchDialogs(app: AppState) {
                 }
             }
         }
-        is dev.argosy.core.emulator.LaunchResult.NeedsEmulator -> {
+        is dev.rommcart.core.emulator.LaunchResult.NeedsEmulator -> {
             Box(Modifier.fillMaxSize().background(colors.scrim).clickable { app.dismissLaunchResult() }) {
                 GlassPanel(Modifier.align(Alignment.Center).width(420.dp)) {
                     Column(Modifier.padding(24.dp)) {

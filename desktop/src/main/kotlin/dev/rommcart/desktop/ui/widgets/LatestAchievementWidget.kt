@@ -1,4 +1,4 @@
-package dev.argosy.desktop.ui.widgets
+package dev.rommcart.desktop.ui.widgets
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,15 +32,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.argosy.core.model.Achievement
-import dev.argosy.core.model.Game
-import dev.argosy.desktop.app.AppState
-import dev.argosy.desktop.theme.Eyebrow
-import dev.argosy.desktop.theme.LocalArgosyColors
-import dev.argosy.desktop.theme.Tokens
-import dev.argosy.desktop.theme.rememberLocalPainter
-import dev.argosy.desktop.ui.BackdropSource
-import dev.argosy.desktop.ui.hoverButton
+import dev.rommcart.core.model.Achievement
+import dev.rommcart.core.model.Game
+import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.theme.Eyebrow
+import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.theme.rememberLocalPainter
+import dev.rommcart.desktop.ui.BackdropSource
+import dev.rommcart.desktop.ui.hoverButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -56,7 +56,7 @@ object LatestAchievementWidget : HomeWidget {
 
     @Composable
     override fun Content(app: AppState, modifier: Modifier) {
-        val colors = LocalArgosyColors.current
+        val colors = LocalRomMCartColors.current
         val library by app.library.collectAsState()
 
         var achievement by remember { mutableStateOf<Achievement?>(null) }
@@ -123,7 +123,7 @@ object LatestAchievementWidget : HomeWidget {
             }
             // Re-read the latest achievement — lower-right refresh button.
             Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-                dev.argosy.desktop.ui.Tooltip("Refresh") {
+                dev.rommcart.desktop.ui.Tooltip("Refresh") {
                     Box(
                         Modifier.width(28.dp).aspectRatio(1f).clip(CircleShape)
                             .background(colors.surface)

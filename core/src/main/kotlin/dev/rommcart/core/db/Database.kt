@@ -1,6 +1,6 @@
-package dev.argosy.core.db
+package dev.rommcart.core.db
 
-import dev.argosy.core.util.AppPaths
+import dev.rommcart.core.util.AppPaths
 import java.io.File
 import java.sql.Connection
 import java.sql.DriverManager
