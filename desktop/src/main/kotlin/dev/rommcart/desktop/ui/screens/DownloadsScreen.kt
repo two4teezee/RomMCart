@@ -9,9 +9,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.rommcart.core.activity.ActivityCategory
+import dev.rommcart.core.activity.ActivityDirection
 import dev.rommcart.core.activity.ActivityEntry
 import dev.rommcart.core.activity.ActivityStatus
 import dev.rommcart.core.model.DownloadItem
@@ -37,23 +44,29 @@ import dev.rommcart.desktop.theme.ArtBackdrop
 import dev.rommcart.desktop.theme.GlassPanel
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.Tooltip
+import dev.rommcart.desktop.ui.hoverButton
 
 /** Filter categories spanning both the download queue and the sync activity log. */
-private enum class DlFilter(val label: String) { ALL("All"), GAMES("Games"), FIRMWARE("Firmware"), MEDIA("Media"), SAVES("Saves") }
+private enum class DlFilter(val label: String) { ALL("All"), GAMES("Games"), FIRMWARE("Firmware"), MEDIA("Media"), SAVES("Saves"), UPLOADS("Uploads") }
 
 /** A unified row source: a queued download or a logged sync/media activity. */
 private sealed interface DlRow {
     val ts: Long
     val category: DlFilter
+    val direction: ActivityDirection
 
     data class Download(val item: DownloadItem) : DlRow {
         override val ts get() = item.queuedAt
         override val category get() = if (item.kind == DownloadKind.FIRMWARE) DlFilter.FIRMWARE else DlFilter.GAMES
+        // Game/firmware transfers only ever pull down from the server.
+        override val direction get() = ActivityDirection.DOWNLOAD
     }
 
     data class Activity(val entry: ActivityEntry) : DlRow {
         override val ts get() = entry.updatedAt
         override val category get() = if (entry.category == ActivityCategory.MEDIA) DlFilter.MEDIA else DlFilter.SAVES
+        override val direction get() = entry.direction
     }
 }
 
@@ -68,7 +81,13 @@ fun DownloadsScreen(app: AppState) {
     val rows = remember(queue, activities) {
         (queue.map { DlRow.Download(it) } + activities.map { DlRow.Activity(it) }).sortedByDescending { it.ts }
     }
-    val filtered = rows.filter { filter == DlFilter.ALL || it.category == filter }
+    val filtered = rows.filter {
+        when (filter) {
+            DlFilter.ALL -> true
+            DlFilter.UPLOADS -> it.direction == ActivityDirection.UPLOAD
+            else -> it.category == filter
+        }
+    }
     val hasFailures = queue.any { it.status == DownloadStatus.FAILED } ||
         activities.any { it.status == ActivityStatus.FAILED && it.retry != null }
 
@@ -101,8 +120,8 @@ fun DownloadsScreen(app: AppState) {
             LazyColumn(Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(filtered, key = { rowKey(it) }) { row ->
                     when (row) {
-                        is DlRow.Download -> DownloadRow(row.item) { app.downloadManager.cancel(row.item.id) }
-                        is DlRow.Activity -> ActivityRow(row.entry)
+                        is DlRow.Download -> DownloadRow(app, row.item) { app.downloadManager.cancel(row.item.id) }
+                        is DlRow.Activity -> ActivityRow(app, row.entry)
                     }
                 }
             }
@@ -117,42 +136,46 @@ private fun rowKey(row: DlRow): String = when (row) {
 }
 
 @Composable
-private fun DownloadRow(item: DownloadItem, onCancel: () -> Unit) {
+private fun DownloadRow(app: AppState, item: DownloadItem, onCancel: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val cancellable = item.status == DownloadStatus.QUEUED || item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.EXTRACTING
     GlassPanel(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(item.title, color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(statusLabel(item), color = statusColor(item, colors), fontSize = Tokens.FontSm)
-                if (cancellable) {
-                    Box(Modifier.padding(start = 8.dp)) { FilterChip("Cancel", false, onClick = onCancel) }
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    DirectionBadge(ActivityDirection.DOWNLOAD)
+                    Text(item.title, color = colors.onBase, fontWeight = FontWeight.SemiBold)
                 }
+                val kindLabel = if (item.kind == DownloadKind.FIRMWARE) "Firmware" else "Game file"
+                Text("$kindLabel • ${item.platformSlug} • ${item.fileName}", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
+                if (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.EXTRACTING) {
+                    val progress = if (item.totalBytes > 0) (item.downloadedBytes.toFloat() / item.totalBytes).coerceIn(0f, 1f) else 0f
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth().height(4.dp).padding(top = 8.dp).clip(RoundedCornerShape(Tokens.RadiusPill)),
+                        color = colors.primary,
+                        trackColor = colors.surfaceStrong,
+                    )
+                    Text(
+                        "${formatBytes(item.downloadedBytes)} / ${formatBytes(item.totalBytes)}",
+                        color = colors.onFaint,
+                        fontSize = Tokens.FontXs,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                item.error?.let { Text(it, color = Tokens.Danger, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 4.dp)) }
             }
-            val kindLabel = if (item.kind == DownloadKind.FIRMWARE) "Firmware" else "Game file"
-            Text("$kindLabel • ${item.platformSlug} • ${item.fileName}", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
-            if (item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.EXTRACTING) {
-                val progress = if (item.totalBytes > 0) (item.downloadedBytes.toFloat() / item.totalBytes).coerceIn(0f, 1f) else 0f
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier.fillMaxWidth().height(4.dp).padding(top = 8.dp).clip(RoundedCornerShape(Tokens.RadiusPill)),
-                    color = colors.primary,
-                    trackColor = colors.surfaceStrong,
-                )
-                Text(
-                    "${formatBytes(item.downloadedBytes)} / ${formatBytes(item.totalBytes)}",
-                    color = colors.onFaint,
-                    fontSize = Tokens.FontXs,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+            Text(statusLabel(item), color = statusColor(item, colors), fontSize = Tokens.FontSm, modifier = Modifier.padding(start = 12.dp))
+            if (cancellable) {
+                Box(Modifier.padding(start = 8.dp)) { FilterChip("Cancel", false, onClick = onCancel) }
             }
-            item.error?.let { Text(it, color = Tokens.Danger, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 4.dp)) }
+            FolderRevealButton { app.revealDownload(item) }
         }
     }
 }
 
 @Composable
-private fun ActivityRow(entry: ActivityEntry) {
+private fun ActivityRow(app: AppState, entry: ActivityEntry) {
     val colors = LocalRomMCartColors.current
     val (label, color) = when (entry.status) {
         ActivityStatus.RUNNING -> "In progress" to colors.primary
@@ -161,13 +184,54 @@ private fun ActivityRow(entry: ActivityEntry) {
     }
     val typeLabel = if (entry.category == ActivityCategory.MEDIA) "Media" else "Save"
     GlassPanel(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(entry.title, color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Text(label, color = color, fontSize = Tokens.FontSm)
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    DirectionBadge(entry.direction)
+                    Text(entry.title, color = colors.onBase, fontWeight = FontWeight.SemiBold)
+                }
+                Text("$typeLabel • ${entry.subtitle}", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
+                entry.error?.let { Text(it, color = Tokens.Danger, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 4.dp)) }
             }
-            Text("$typeLabel • ${entry.subtitle}", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
-            entry.error?.let { Text(it, color = Tokens.Danger, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 4.dp)) }
+            Text(label, color = color, fontSize = Tokens.FontSm, modifier = Modifier.padding(start = 12.dp))
+            FolderRevealButton { app.revealActivity(entry) }
+        }
+    }
+}
+
+/** A small ↑ Upload / ↓ Download pill shown at the start of each row so transfer direction reads at a glance. */
+@Composable
+private fun DirectionBadge(direction: ActivityDirection) {
+    val colors = LocalRomMCartColors.current
+    val upload = direction == ActivityDirection.UPLOAD
+    val tint = if (upload) colors.accent else colors.onMuted
+    Row(
+        Modifier.padding(end = 10.dp)
+            .clip(RoundedCornerShape(Tokens.RadiusPill))
+            .background(tint.copy(alpha = 0.14f))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            if (upload) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,
+            contentDescription = if (upload) "Upload" else "Download",
+            tint = tint,
+            modifier = Modifier.size(12.dp),
+        )
+        Text(if (upload) "Upload" else "Download", color = tint, fontSize = Tokens.FontXs, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 3.dp))
+    }
+}
+
+/** Small folder button on the right of each row that opens the file's location in the system browser. */
+@Composable
+private fun FolderRevealButton(onClick: () -> Unit) {
+    val colors = LocalRomMCartColors.current
+    Tooltip("Open file location") {
+        Box(
+            Modifier.padding(start = 10.dp).size(26.dp).clip(RoundedCornerShape(6.dp)).hoverButton(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Icons.Filled.FolderOpen, contentDescription = "Open file location", tint = colors.onMuted, modifier = Modifier.size(17.dp))
         }
     }
 }

@@ -209,7 +209,7 @@ class AppState(
         scope.launch {
             connection.reconnectFromStored()
             if (connection.isConnected) {
-                backgroundScheduler.start()
+                if (settings.current.backgroundSaveSyncEnabled) backgroundScheduler.start()
                 imageCache.refreshMissing()
             }
         }
@@ -388,6 +388,11 @@ class AppState(
         if (platformId != null) gameDao.getHiddenByPlatform(platformId) else gameDao.getAllHidden()
 
     fun gameById(id: Long): Game? = gameDao.getById(id)
+
+    /** Batched lookup — one IN-query per chunk instead of a query per id. Chunked under SQLite's bind limit. */
+    fun gamesByIds(ids: List<Long>): List<Game> =
+        if (ids.isEmpty()) emptyList() else ids.chunked(900).flatMap { gameDao.getByIds(it) }
+
     fun collectionById(id: Long): Collection? = collectionDao.getById(id)
     fun searchGames(term: String): List<Game> = if (term.isBlank()) emptyList() else gameDao.search(term)
 
@@ -471,6 +476,12 @@ class AppState(
                 _saveSyncProgress.value = SaveSyncProgress(running = false)
             }
         }
+    }
+
+    /** Enables/disables the periodic background save-sync job, starting or stopping it immediately. */
+    fun setBackgroundSaveSyncEnabled(enabled: Boolean) {
+        settings.update { it.copy(backgroundSaveSyncEnabled = enabled) }
+        if (enabled && connection.isConnected) backgroundScheduler.start() else backgroundScheduler.stop()
     }
 
     /**
@@ -587,6 +598,29 @@ class AppState(
             }.onFailure { showToast("Couldn't open folder: ${it.message}") }
         }
     }
+
+    /** The folder a queued/finished download's file lands in — for the Downloads screen's reveal button. */
+    fun downloadFolder(item: dev.rommcart.core.model.DownloadItem): String? {
+        if (item.kind == dev.rommcart.core.model.DownloadKind.FIRMWARE) return settings.current.effectiveBiosDir
+        val game = item.gameId?.let { gameDao.getById(it) } ?: return settings.current.effectiveRomsDir
+        return downloadManager.gameDownloadDir(game).path
+    }
+
+    /** The folder a logged save/media activity's files live in — resolved by game title. */
+    fun activityFolder(entry: dev.rommcart.core.activity.ActivityEntry): String? {
+        val game = _library.value.allGames.firstOrNull { it.title == entry.title } ?: return null
+        return when (entry.category) {
+            dev.rommcart.core.activity.ActivityCategory.MEDIA -> mediaStore.libraryDirFor(game.platformSlug, game.title).path
+            dev.rommcart.core.activity.ActivityCategory.SAVE -> saveSyncEngine.saveFolderFor(game)
+        }
+    }
+
+    /** Resolves a Downloads-screen row's folder and opens it, toasting if the location can't be determined. */
+    fun revealDownload(item: dev.rommcart.core.model.DownloadItem) =
+        downloadFolder(item)?.let { openFolder(it) } ?: showToast("Couldn't locate that download")
+
+    fun revealActivity(entry: dev.rommcart.core.activity.ActivityEntry) =
+        activityFolder(entry)?.let { openFolder(it) } ?: showToast("Couldn't locate those files")
 
     /** True when this media file is already saved to the library for the game. */
     fun mediaSaved(game: Game, fileName: String): Boolean = mediaStore.isSaved(game.platformSlug, game.title, fileName)

@@ -49,6 +49,8 @@ class BackgroundScheduler(
     }
 
     companion object {
-        private const val HEARTBEAT_INTERVAL_MS = 5 * 60 * 1000L
+        // Save reconcile is periodic and opt-in; a long interval keeps it a background safety net
+        // rather than a chatty per-few-minutes job (Argosy Launcher's reference worker runs every 6h).
+        private const val HEARTBEAT_INTERVAL_MS = 30 * 60 * 1000L
     }
 }

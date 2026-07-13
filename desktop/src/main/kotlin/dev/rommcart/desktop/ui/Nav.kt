@@ -84,7 +84,16 @@ fun NavRail(app: AppState) {
         ) {
             // Banner
             if (appIcon != null) {
-                Image(appIcon, contentDescription = "RomMCart", modifier = Modifier.size(40.dp), contentScale = ContentScale.Fit)
+                // Hue-rotate the badge toward the user's accent (purple accent = unchanged).
+                Image(
+                    appIcon,
+                    contentDescription = "RomMCart",
+                    modifier = Modifier.size(40.dp),
+                    contentScale = ContentScale.Fit,
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                        dev.rommcart.desktop.theme.hueRotationToward(colors.primary),
+                    ),
+                )
             }
         }
         items.forEach { item ->

@@ -791,6 +791,7 @@ private fun AppSyncSection(app: AppState) {
                     ToggleRow("Save sync enabled", settings.saveSyncEnabled) { app.settings.update { it.copy(saveSyncEnabled = !it.saveSyncEnabled) } }
                     ToggleRow("Automatically sync save on game start", settings.autoSyncOnGameStart) { app.settings.update { it.copy(autoSyncOnGameStart = !it.autoSyncOnGameStart) } }
                     ToggleRow("Automatically sync save on game close", settings.saveWatcherEnabled) { app.settings.update { it.copy(saveWatcherEnabled = !it.saveWatcherEnabled) } }
+                    ToggleRow("Periodic background save sync", settings.backgroundSaveSyncEnabled) { app.setBackgroundSaveSyncEnabled(!settings.backgroundSaveSyncEnabled) }
                     ToggleRow("Delete orphaned games on sync", settings.deleteOrphansOnSync) { app.settings.update { it.copy(deleteOrphansOnSync = !it.deleteOrphansOnSync) } }
                     ToggleRow("Download all Media for Downloaded Games", settings.autoDownloadMediaOnDownload) {
                         app.settings.update { it.copy(autoDownloadMediaOnDownload = !it.autoDownloadMediaOnDownload) }

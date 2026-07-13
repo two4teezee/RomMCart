@@ -12,6 +12,9 @@ enum class ActivityCategory { MEDIA, SAVE }
 
 enum class ActivityStatus { RUNNING, SUCCESS, FAILED }
 
+/** Whether a logged operation sent data up to the server or pulled it down. */
+enum class ActivityDirection { UPLOAD, DOWNLOAD }
+
 data class ActivityEntry(
     val id: Long,
     val category: ActivityCategory,
@@ -22,6 +25,8 @@ data class ActivityEntry(
     val updatedAt: Long = System.currentTimeMillis(),
     /** Re-run action for a failed entry (used by the Downloads screen's Retry). */
     val retry: (suspend () -> Unit)? = null,
+    /** Upload vs download — surfaced as a direction badge and the "Uploads" filter on the Downloads screen. */
+    val direction: ActivityDirection = ActivityDirection.DOWNLOAD,
 )
 
 /**
@@ -56,10 +61,11 @@ class ActivityLog(private val scope: CoroutineScope) {
         title: String,
         subtitle: String,
         retry: (suspend () -> Unit)? = null,
+        direction: ActivityDirection = ActivityDirection.DOWNLOAD,
         block: suspend () -> T,
     ): T {
         val id = nextId()
-        add(ActivityEntry(id, category, title, subtitle, ActivityStatus.RUNNING, retry = retry))
+        add(ActivityEntry(id, category, title, subtitle, ActivityStatus.RUNNING, retry = retry, direction = direction))
         return try {
             block().also { succeed(id) }
         } catch (t: Throwable) {
@@ -77,8 +83,9 @@ class ActivityLog(private val scope: CoroutineScope) {
         status: ActivityStatus,
         error: String? = null,
         retry: (suspend () -> Unit)? = null,
+        direction: ActivityDirection = ActivityDirection.DOWNLOAD,
     ) {
-        add(ActivityEntry(nextId(), category, title, subtitle, status, error, retry = retry))
+        add(ActivityEntry(nextId(), category, title, subtitle, status, error, retry = retry, direction = direction))
     }
 
     /** Drops finished (success/failed) entries, keeping anything still running. */

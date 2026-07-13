@@ -1,6 +1,7 @@
 package dev.rommcart.core.savesync
 
 import dev.rommcart.core.activity.ActivityCategory
+import dev.rommcart.core.activity.ActivityDirection
 import dev.rommcart.core.activity.ActivityStatus
 import dev.rommcart.core.api.RomMConnection
 import dev.rommcart.core.api.RomMSave
@@ -198,6 +199,7 @@ class SaveSyncEngine(
             activityLog.track(ActivityCategory.SAVE, game.title, "Save download", retry = { downloadServerSave(game, saveId) }) {
                 downloadSave(game, emulator, handler, saveId, server)
             }
+            Unit
         }
     }
 
@@ -233,9 +235,10 @@ class SaveSyncEngine(
     suspend fun uploadLocalSave(game: Game, record: SaveSyncRecord): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val emulator = emulatorFor(game) ?: error("No emulator assigned for ${game.platformSlug}")
-            activityLog.track(ActivityCategory.SAVE, game.title, "Save upload · ${record.fileName}", retry = { uploadLocalSave(game, record) }) {
+            activityLog.track(ActivityCategory.SAVE, game.title, "Save upload · ${record.fileName}", retry = { uploadLocalSave(game, record) }, direction = ActivityDirection.UPLOAD) {
                 uploadSave(game, emulator, record)
             }
+            Unit
         }
     }
 
@@ -255,7 +258,7 @@ class SaveSyncEngine(
     suspend fun uploadLocalState(game: Game, record: SaveSyncRecord): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val emulator = emulatorFor(game) ?: error("No emulator assigned for ${game.platformSlug}")
-            activityLog.track(ActivityCategory.SAVE, game.title, "State upload · ${record.fileName}", retry = { uploadLocalState(game, record) }) {
+            activityLog.track(ActivityCategory.SAVE, game.title, "State upload · ${record.fileName}", retry = { uploadLocalState(game, record) }, direction = ActivityDirection.UPLOAD) {
                 uploadState(game, emulator, record)
             }
         }
@@ -282,12 +285,19 @@ class SaveSyncEngine(
             if (changed) runCatching { uploadState(game, emulator, record) }.onSuccess { uploaded++ }
         }
         if (uploaded > 0) {
-            activityLog.log(ActivityCategory.SAVE, game.title, "State upload · $uploaded state${if (uploaded == 1) "" else "s"}", ActivityStatus.SUCCESS)
+            activityLog.log(ActivityCategory.SAVE, game.title, "State upload · $uploaded state${if (uploaded == 1) "" else "s"}", ActivityStatus.SUCCESS, direction = ActivityDirection.UPLOAD)
         }
         uploaded
     }
 
     private fun handlerFor(emulator: Emulator): SaveHandler? = handlers.firstOrNull { it.handles(emulator) }
+
+    /** The emulator's local save directory for a game (for "reveal in file browser"), or null if unassigned. */
+    fun saveFolderFor(game: Game): String? {
+        val emulator = emulatorFor(game) ?: return null
+        val handler = handlerFor(emulator) ?: return null
+        return handler.targetDir(game, emulator, SaveKind.SAVE, coreIdFor(game))?.absolutePath
+    }
 
     /** The save + state directories to watch during a play session ("watch saves during play"). */
     fun watchDirsFor(game: Game): List<java.nio.file.Path> {
@@ -406,7 +416,14 @@ class SaveSyncEngine(
         result.onSuccess { o ->
             when {
                 o.failed > 0 -> activityLog.log(ActivityCategory.SAVE, game.title, "Save sync", ActivityStatus.FAILED, o.summary(), retry = { syncGame(game) })
-                o.uploaded + o.downloaded + o.conflicts > 0 -> activityLog.log(ActivityCategory.SAVE, game.title, "Save sync", ActivityStatus.SUCCESS)
+                o.uploaded + o.downloaded + o.conflicts > 0 -> activityLog.log(
+                    ActivityCategory.SAVE,
+                    game.title,
+                    "Save sync" + buildString { if (o.uploaded > 0) append(" · ↑${o.uploaded}"); if (o.downloaded > 0) append(" · ↓${o.downloaded}") },
+                    ActivityStatus.SUCCESS,
+                    // A reconcile that pushed local changes surfaces under the Uploads filter.
+                    direction = if (o.uploaded > 0) ActivityDirection.UPLOAD else ActivityDirection.DOWNLOAD,
+                )
             }
         }.onFailure {
             activityLog.log(ActivityCategory.SAVE, game.title, "Save sync", ActivityStatus.FAILED, it.message, retry = { syncGame(game) })
@@ -428,45 +445,58 @@ class SaveSyncEngine(
             log.info("Skipping negotiate: no registered device")
             return SyncOutcome(skipped = "This device isn't registered yet — reconnect to the server to enable sync")
         }
+        // RomM's negotiate is DEVICE-scoped: it must see the device's *entire* save inventory, or it
+        // reports every save we didn't send as "missing on this device" and returns spurious downloads
+        // (a per-game call previously produced one phantom download op per save across ALL games). Send
+        // the full inventory so the server's view is accurate, then apply only THIS game's operations.
+        val inventory = saveSyncDao.getAll().filter { it.kind == SaveKind.SAVE }
         val payload = SyncNegotiateRequest(
             deviceId = deviceId,
-            saves = localRecords.map {
+            saves = inventory.map { rec ->
                 SyncNegotiateSave(
-                    romId = game.rommId!!,
-                    fileName = it.serverFileName ?: it.fileName,
-                    slot = it.slot ?: DEFAULT_SLOT,
-                    emulator = serverEmulatorFor(game, emulator),
-                    contentHash = it.localHash,
-                    // RomM's negotiate protocol is "most recent wins" — it needs this to tell whether
-                    // a hash mismatch means the server has a newer save. Previously hardcoded to null,
-                    // which meant the server could never detect "server save is newer than local" and
-                    // two-way sync silently degraded to upload-only.
-                    updatedAt = if (it.localModified > 0) java.time.Instant.ofEpochMilli(it.localModified).toString() else null,
-                    fileSizeBytes = it.localPath?.let { p -> File(p).length() },
+                    romId = rec.rommId,
+                    fileName = rec.serverFileName ?: rec.fileName,
+                    slot = rec.slot ?: DEFAULT_SLOT,
+                    emulator = rec.emulator,
+                    contentHash = rec.localHash,
+                    // "most recent wins" — the server needs updatedAt to detect a newer server save.
+                    updatedAt = if (rec.localModified > 0) java.time.Instant.ofEpochMilli(rec.localModified).toString() else null,
+                    fileSizeBytes = rec.localPath?.let { p -> File(p).length() },
                 )
             },
         )
         val plan = api.syncNegotiate(payload)
-        log.info(
-            "Negotiate rom {}: {} upload, {} download, {} conflict, {} no-op",
-            game.rommId, plan.totalUpload, plan.totalDownload, plan.totalConflict, plan.totalNoOp,
-        )
+        // Only this game's actionable operations; no_op entries are ignored (nothing to apply).
+        val ops = plan.operations.filter { it.romId == game.rommId && it.action.lowercase() != "no_op" }
+        if (ops.isNotEmpty()) {
+            log.info("Negotiate rom {} '{}': applying {} change(s) for this game", game.rommId, game.title, ops.size)
+        }
         var completed = 0
         var failed = 0
         var uploaded = 0
         var downloaded = 0
         var conflicts = 0
-        plan.operations.forEach { op ->
-            // Pair by (slot) — the server's pairing key — not fileName, which diverges once RomM
-            // rewrites slotted uploads with a datetime tag.
-            val record = localRecords.firstOrNull { (it.slot ?: DEFAULT_SLOT) == (op.slot ?: DEFAULT_SLOT) }
+        ops.forEach { op ->
+            // Pair by (slot) — the server's pairing key — not fileName, which diverges once RomM rewrites
+            // slotted uploads with a datetime tag.
+            val slot = op.slot ?: DEFAULT_SLOT
+            val record = localRecords.firstOrNull { (it.slot ?: DEFAULT_SLOT) == slot }
+            // Convergence guards over the server's most-recent-wins decision. Because scanLocal restamps
+            // the file mtime to ~now every sync and client/server content hashes differ, the server keeps
+            // flip-flopping upload/download. So:
+            //  - only UPLOAD when the local content genuinely changed since our last sync, and
+            //  - only DOWNLOAD the *newest* server save for the slot, and only if we don't already hold it.
+            val localChanged = record?.localHash != null && record.localHash != record.lastUploadedHash
+            val newestForSlot = serverSaves.filter { (it.slot ?: DEFAULT_SLOT) == slot }
+                .maxByOrNull { parseIsoMillis(it.updatedAt ?: "") ?: 0L }
+            val needsDownload = newestForSlot != null && record?.serverSaveId != newestForSlot.id
             runCatching {
                 when (op.action.lowercase()) {
-                    "upload" -> { uploadSave(game, emulator, record); uploaded++ }
-                    "download" -> { downloadSave(game, emulator, handler, op.saveId, serverSaves); downloaded++ }
+                    "upload" -> if (localChanged && uploadSave(game, emulator, record)) uploaded++
+                    "download" -> if (needsDownload && downloadSave(game, emulator, handler, newestForSlot!!.id, serverSaves)) downloaded++
                     "conflict" -> when (autoResolveConflict(record, op.serverContentHash)) {
-                        Resolution.KEEP_LOCAL -> { uploadSave(game, emulator, record); uploaded++ }
-                        Resolution.KEEP_SERVER -> { downloadSave(game, emulator, handler, op.saveId, serverSaves); downloaded++ }
+                        Resolution.KEEP_LOCAL -> if (localChanged && uploadSave(game, emulator, record)) uploaded++
+                        Resolution.KEEP_SERVER -> if (needsDownload && downloadSave(game, emulator, handler, newestForSlot!!.id, serverSaves)) downloaded++
                         Resolution.CONFLICT -> { record?.let { saveSyncDao.updateStatus(it.id, SaveSyncStatus.CONFLICT) }; conflicts++ }
                     }
                     else -> {}
@@ -475,7 +505,9 @@ class SaveSyncEngine(
             }.onFailure { failed++; log.warn("Negotiate op {} failed: {}", op.action, it.message) }
         }
         plan.sessionId?.let { runCatching { api.completeSyncSession(it, completed, failed) } }
-        return SyncOutcome(uploaded = uploaded, downloaded = downloaded, conflicts = conflicts, noOp = plan.totalNoOp, failed = failed)
+        // Per-game no-op = this game's local saves we didn't have to touch.
+        val noOp = (localRecords.size - (uploaded + downloaded + conflicts)).coerceAtLeast(0)
+        return SyncOutcome(uploaded = uploaded, downloaded = downloaded, conflicts = conflicts, noOp = noOp, failed = failed)
     }
 
     private enum class Resolution { KEEP_LOCAL, KEEP_SERVER, CONFLICT }
@@ -558,11 +590,12 @@ class SaveSyncEngine(
     private fun parseIsoMillis(iso: String): Long? =
         runCatching { java.time.OffsetDateTime.parse(iso).toInstant().toEpochMilli() }.getOrNull()
 
-    private suspend fun uploadSave(game: Game, emulator: Emulator, record: SaveSyncRecord?) {
-        val api = connection.api ?: return
-        val path = record?.localPath ?: return
+    /** Returns true if a file was actually uploaded (so callers count only real transfers). */
+    private suspend fun uploadSave(game: Game, emulator: Emulator, record: SaveSyncRecord?): Boolean {
+        val api = connection.api ?: return false
+        val path = record?.localPath ?: return false
         val file = File(path)
-        if (!file.exists()) return
+        if (!file.exists()) return false
         val slot = record.slot ?: DEFAULT_SLOT
         val isDefaultSlot = slot == DEFAULT_SLOT
         log.info("Uploading save {} (rom {}, slot {})", record.fileName, game.rommId, slot)
@@ -594,18 +627,20 @@ class SaveSyncEngine(
                 status = SaveSyncStatus.SYNCED,
             ),
         )
+        return true
     }
 
+    /** Returns true if a file was actually downloaded (so callers count only real transfers). */
     private suspend fun downloadSave(
         game: Game,
         emulator: Emulator,
         handler: SaveHandler,
         saveId: Long?,
         serverSaves: List<RomMSave>,
-    ) {
-        val api = connection.api ?: return
-        val server = serverSaves.firstOrNull { it.id == saveId } ?: return
-        val targetDir = handler.targetDir(game, emulator, SaveKind.SAVE, coreIdFor(game)) ?: return
+    ): Boolean {
+        val api = connection.api ?: return false
+        val server = serverSaves.firstOrNull { it.id == saveId } ?: return false
+        val targetDir = handler.targetDir(game, emulator, SaveKind.SAVE, coreIdFor(game)) ?: return false
         // Land the file under the local (untagged) name the emulator expects, reusing an existing
         // record's local name when we have one, else stripping the server's datetime tag.
         val existing = saveSyncDao.getByGame(game.id, SaveKind.SAVE)
@@ -641,6 +676,7 @@ class SaveSyncEngine(
         )
         // Tell the server this device now holds the save so is_current is accurate for future syncs.
         deviceId()?.let { dev -> runCatching { api.confirmSaveDownloaded(server.id, dev) } }
+        return true
     }
 
     private suspend fun uploadState(game: Game, emulator: Emulator, record: SaveSyncRecord?) {

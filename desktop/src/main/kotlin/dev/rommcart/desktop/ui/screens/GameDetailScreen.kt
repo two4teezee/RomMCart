@@ -1161,6 +1161,10 @@ private fun SavesTab(app: AppState, game: Game) {
 
         val localRecords = if (kind == dev.rommcart.core.model.SaveKind.SAVE) snap.local else snap.localStates
         val label = if (kind == dev.rommcart.core.model.SaveKind.SAVE) "saves" else "states"
+        // Newest first — the server returns these in arbitrary order; updatedAt is ISO-8601 so a
+        // descending string sort is chronological, putting the latest save/state at the top.
+        val sortedSaves = remember(snap.server) { snap.server.sortedByDescending { it.updatedAt ?: "" } }
+        val sortedStates = remember(snap.serverStates) { snap.serverStates.sortedByDescending { it.updatedAt ?: "" } }
 
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             // Server column
@@ -1179,13 +1183,15 @@ private fun SavesTab(app: AppState, game: Game) {
                                 item { Text("Couldn't load server $label. Tap Refresh to retry.\n$serverError", color = Tokens.Warning, fontSize = Tokens.FontSm) }
                             !snap.connected ->
                                 item { Text("Offline — connect to view and download server $label.", color = colors.onFaint, fontSize = Tokens.FontSm) }
-                            kind == dev.rommcart.core.model.SaveKind.SAVE && snap.server.isEmpty() ->
+                            kind == dev.rommcart.core.model.SaveKind.SAVE && sortedSaves.isEmpty() ->
                                 item { Text("No saves on the server for this game.", color = colors.onFaint, fontSize = Tokens.FontSm) }
-                            kind == dev.rommcart.core.model.SaveKind.STATE && snap.serverStates.isEmpty() ->
+                            kind == dev.rommcart.core.model.SaveKind.STATE && sortedStates.isEmpty() ->
                                 item { Text("No states on the server for this game.", color = colors.onFaint, fontSize = Tokens.FontSm) }
                             kind == dev.rommcart.core.model.SaveKind.SAVE ->
-                                items(snap.server, key = { "s-${it.id}" }) { save ->
-                                    val local = localRecords.firstOrNull { it.serverSaveId == save.id || it.serverFileName == save.fileName || it.fileName == save.fileName }
+                                items(sortedSaves, key = { "s-${it.id}" }) { save ->
+                                    // Match by the server's own identifiers (id, then the datetime-tagged server
+                                    // filename); the local untagged name is too loose to pair versions reliably.
+                                    val local = localRecords.firstOrNull { it.serverSaveId == save.id || it.serverFileName == save.fileName }
                                     ServerAssetRow(
                                         fileName = save.fileName,
                                         emulator = save.emulator,
@@ -1205,8 +1211,11 @@ private fun SavesTab(app: AppState, game: Game) {
                                     }
                                 }
                             else ->
-                                items(snap.serverStates, key = { "st-${it.id}" }) { state ->
-                                    val local = localRecords.firstOrNull { it.serverSaveId == state.id || it.fileName == state.fileName }
+                                items(sortedStates, key = { "st-${it.id}" }) { state ->
+                                    // States share one filename across versions and accumulate on the server, so
+                                    // match strictly by server id — a filename fallback would falsely badge every
+                                    // superseded state as synced with the current local copy.
+                                    val local = localRecords.firstOrNull { it.serverSaveId == state.id }
                                     ServerAssetRow(
                                         fileName = state.fileName,
                                         emulator = state.emulator,
@@ -1215,7 +1224,7 @@ private fun SavesTab(app: AppState, game: Game) {
                                         updatedAt = state.updatedAt,
                                         // States carry no server content_hash, so this leans on the local
                                         // baseline: local hash != last-synced hash => you saved over it locally.
-                                        badge = syncBadgeFor(local, state.contentHash),
+                                        badge = syncBadgeFor(local, state.contentHash, isState = true),
                                         enabled = snap.hasEmulator && !busy,
                                     ) {
                                         busy = true
@@ -1791,7 +1800,7 @@ private enum class SyncBadge(val label: String) {
     SERVER_NEWER("Server newer"),
 }
 
-private fun syncBadgeFor(local: dev.rommcart.core.model.SaveSyncRecord?, serverHash: String?): SyncBadge {
+private fun syncBadgeFor(local: dev.rommcart.core.model.SaveSyncRecord?, serverHash: String?, isState: Boolean = false): SyncBadge {
     if (local?.localPath == null) return SyncBadge.NONE
     val localHash = local.localHash
     val baseline = local.lastUploadedHash
@@ -1801,7 +1810,9 @@ private fun syncBadgeFor(local: dev.rommcart.core.model.SaveSyncRecord?, serverH
         serverHash != null && baseline != null && localHash == baseline && serverHash != baseline -> SyncBadge.SERVER_NEWER
         // Local content differs from what we last uploaded/downloaded -> you've saved over it locally.
         localHash != null && baseline != null && localHash != baseline -> SyncBadge.LOCAL_NEWER
-        localHash != null && baseline != null && localHash == baseline -> SyncBadge.IN_SYNC
+        // States have no server content hash, so we can't claim a verified two-way "In sync" — only that
+        // this exact server copy is the one held locally, unchanged since. Saves keep the real "In sync".
+        localHash != null && baseline != null && localHash == baseline -> if (isState) SyncBadge.ON_DEVICE else SyncBadge.IN_SYNC
         else -> SyncBadge.ON_DEVICE
     }
 }

@@ -45,6 +45,9 @@ data class AppSettings(
     val saveSyncEnabled: Boolean = true,
     // Before launching a game, pull the latest save + state from the server.
     val autoSyncOnGameStart: Boolean = true,
+    // Periodically reconcile saves for all downloaded games in the background. Off by default —
+    // per-game sync on launch/exit covers the common case without a recurring all-games job.
+    val backgroundSaveSyncEnabled: Boolean = false,
     val saveWatcherEnabled: Boolean = true,
     val ambientAudioEnabled: Boolean = false,
     val ambientAudioPath: String? = null,

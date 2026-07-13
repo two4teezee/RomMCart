@@ -92,9 +92,11 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
     }
     val listCollections = remember(filtered, listSort) { filtered.sortedForList(listSort) }
 
-    // A random blurred box-art backdrop drawn from the games across the displayed collections.
-    val backdropGames = remember(filtered) {
-        filtered.flatMap { it.gameIds }.distinct().mapNotNull { app.gameById(it) }
+    // A random blurred box-art backdrop drawn from the games across the displayed collections. Filter
+    // the already-loaded library in memory — never fetch per game id on the composition thread.
+    val backdropGames = remember(filtered, library.allGames) {
+        val ids = filtered.flatMapTo(HashSet()) { it.gameIds }
+        library.allGames.filter { it.id in ids }
     }
     Box(Modifier.fillMaxSize()) {
         dev.rommcart.desktop.ui.RegisterBackdrop(rememberRandomBoxArt(backdropGames))
@@ -157,7 +159,8 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
     val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     // Re-read the collection's games so state updates (download/hide) reflect without navigating away.
-    val allGames = remember(library, col.id, col.gameIds) { col.gameIds.mapNotNull { app.gameById(it) } }
+    // One batched query (incl. hidden games) rather than a DB round-trip per id.
+    val allGames = remember(library, col.id, col.gameIds) { app.gamesByIds(col.gameIds) }
     val visibleGames = remember(allGames) { allGames.filter { !it.isHidden } }
 
     Box(Modifier.fillMaxSize()) {
