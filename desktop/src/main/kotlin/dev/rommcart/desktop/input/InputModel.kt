@@ -14,6 +14,7 @@ enum class InputEvent {
     CONFIRM, BACK,
     CONTEXT_MENU, SECONDARY,
     PAGE_LEFT, PAGE_RIGHT,
+    TRIGGER_LEFT, TRIGGER_RIGHT,
     QUICK_MENU,
     START,
 }
@@ -43,36 +44,55 @@ interface InputHandler {
 }
 
 /**
- * Priority-stacked input dispatcher: modal > drawer > screen. The top-most
- * handler that consumes an event wins.
+ * Priority-stacked input dispatcher: modal > drawer > screen. The highest-priority
+ * handler that consumes an event wins; within a priority tier the newest handler
+ * gets first refusal (so the topmost modal shadows an older one).
  */
 class InputDispatcher {
-    private val stack = ArrayDeque<Pair<Int, InputHandler>>()
+    private data class Entry(val id: Int, val priority: Int, val handler: InputHandler)
+
+    private val log = org.slf4j.LoggerFactory.getLogger(InputDispatcher::class.java)
+    private val stack = mutableListOf<Entry>()
     private var counter = 0
 
     /** Registers a handler at [priority] (higher = first). Returns a removal token. */
+    @Synchronized
     fun push(priority: Int, handler: InputHandler): Int {
         val id = counter++
-        stack.addLast(id to handler)
-        stack.sortByDescending { it.first }
+        stack.add(Entry(id, priority, handler))
         return id
     }
 
+    @Synchronized
     fun remove(id: Int) {
-        // id is not the priority; we stored insertion id separately via identity.
-        val it = stack.indexOfFirst { it.second.hashCode() == id }
-        if (it >= 0) stack.removeAt(it)
+        stack.removeAll { it.id == id }
     }
 
+    @Synchronized
     fun removeHandler(handler: InputHandler) {
-        stack.removeAll { it.second === handler }
+        stack.removeAll { it.handler === handler }
     }
 
     fun dispatch(event: InputEvent): Boolean {
-        // Iterate a snapshot sorted by priority desc.
-        for ((_, handler) in stack.sortedByDescending { it.first }) {
-            if (handler.onEvent(event)) return true
+        val snapshot = synchronized(this) {
+            stack.sortedWith(compareByDescending<Entry> { it.priority }.thenByDescending { it.id })
         }
+        // TEMP troubleshooting: trace each event + which handler consumes it, and guard against a
+        // throwing handler taking the app down (log + skip instead of crashing).
+        log.info("input {} -> {} handler(s)", event, snapshot.size)
+        for (entry in snapshot) {
+            val consumed = try {
+                entry.handler.onEvent(event)
+            } catch (t: Throwable) {
+                log.error("input handler (priority={}) threw on {}: {}", entry.priority, event, t.toString(), t)
+                false
+            }
+            if (consumed) {
+                log.info("input {} consumed by handler priority={}", event, entry.priority)
+                return true
+            }
+        }
+        log.info("input {} unconsumed", event)
         return false
     }
 
@@ -85,3 +105,27 @@ class InputDispatcher {
 }
 
 val LocalInputDispatcher = staticCompositionLocalOf { InputDispatcher() }
+
+/** Whether a gamepad is currently connected (from [GamepadService.connected]); drives the hint bar. */
+val LocalGamepadConnected = staticCompositionLocalOf<StateFlow<Boolean>> { MutableStateFlow(false) }
+
+/**
+ * Registers an [InputHandler] on the dispatcher for this composable's lifetime — screens use it to
+ * override or extend the global handler (e.g. GameDetail claiming PAGE_LEFT/RIGHT), and modals use
+ * it at [InputDispatcher.PRIORITY_MODAL] to trap BACK while open.
+ */
+@androidx.compose.runtime.Composable
+fun ScreenInputHandler(
+    priority: Int = InputDispatcher.PRIORITY_SCREEN + 10,
+    handle: (InputEvent) -> Boolean,
+) {
+    val dispatcher = LocalInputDispatcher.current
+    val latest = androidx.compose.runtime.rememberUpdatedState(handle)
+    androidx.compose.runtime.DisposableEffect(dispatcher, priority) {
+        val handler = object : InputHandler {
+            override fun onEvent(event: InputEvent): Boolean = latest.value(event)
+        }
+        dispatcher.push(priority, handler)
+        onDispose { dispatcher.removeHandler(handler) }
+    }
+}

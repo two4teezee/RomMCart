@@ -38,6 +38,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import dev.rommcart.core.api.ConnectionState
@@ -49,9 +50,15 @@ import dev.rommcart.desktop.input.InputEvent
 import dev.rommcart.desktop.input.InputHandler
 import dev.rommcart.desktop.input.InputModality
 import dev.rommcart.desktop.input.LocalFocusActions
+import dev.rommcart.desktop.input.LocalGamepadConnected
 import dev.rommcart.desktop.input.LocalInputDispatcher
 import dev.rommcart.desktop.input.LocalModality
+import dev.rommcart.core.prefs.GamepadHintBarMode
 import dev.rommcart.desktop.theme.LocalRomMCartColors
+import dev.rommcart.desktop.theme.toColorOrNull
+import dev.rommcart.desktop.ui.hints.FooterHostController
+import dev.rommcart.desktop.ui.hints.GamepadHintBar
+import dev.rommcart.desktop.ui.hints.LocalFooterHost
 import androidx.compose.runtime.CompositionLocalProvider
 import dev.rommcart.desktop.ui.overlay.QuickMenu
 import dev.rommcart.desktop.ui.overlay.LaunchDialogs
@@ -92,14 +99,15 @@ fun RootShell(app: AppState) {
                     InputEvent.LEFT -> focusManager.moveFocus(FocusDirection.Left)
                     InputEvent.RIGHT -> focusManager.moveFocus(FocusDirection.Right)
                     InputEvent.CONFIRM -> if (!focusActions.invokeConfirm()) focusManager.moveFocus(FocusDirection.Enter)
-                    InputEvent.CONTEXT_MENU -> focusActions.invokeContext()
+                    InputEvent.CONTEXT_MENU -> if (!focusActions.invokeContext()) return false
+                    InputEvent.SECONDARY -> if (!focusActions.invokeSecondary()) return false
                     InputEvent.BACK -> {
                         when {
                             quickMenuOpen -> quickMenuOpen = false
                             else -> app.back()
                         }
                     }
-                    InputEvent.QUICK_MENU -> quickMenuOpen = !quickMenuOpen
+                    InputEvent.QUICK_MENU, InputEvent.START -> quickMenuOpen = !quickMenuOpen
                     InputEvent.PAGE_LEFT -> cycleSection(app, -1)
                     InputEvent.PAGE_RIGHT -> cycleSection(app, 1)
                     else -> return false
@@ -111,11 +119,76 @@ fun RootShell(app: AppState) {
         onDispose { dispatcher.removeHandler(handler) }
     }
 
-    CompositionLocalProvider(LocalFocusActions provides focusActions, LocalBackdrop provides backdrop) {
+    // Gamepad hint bar: registration host + visibility policy (Smart = controller connected). A short
+    // fall-time keeps a flaky controller from flapping the bar.
+    val footerHost = remember { FooterHostController() }
+    val settings by app.settingsFlow.collectAsState()
+    val gamepadConnected by LocalGamepadConnected.current.collectAsState()
+    val barMode = settings.gamepadHintBar
+    val wantBar = when (barMode) {
+        GamepadHintBarMode.ALWAYS -> true
+        GamepadHintBarMode.NEVER -> false
+        GamepadHintBarMode.SMART -> gamepadConnected
+    }
+    var hintBarShown by remember { mutableStateOf(wantBar) }
+    LaunchedEffect(wantBar) {
+        if (wantBar) hintBarShown = true
+        else { kotlinx.coroutines.delay(1000); hintBarShown = false }
+    }
+    val hintBarVisible = hintBarShown && footerHost.top != null
+
+    val borderConfig = HighlightBorderConfig(
+        enabled = settings.borderHighlightEnabled,
+        onHover = settings.borderHighlightOnHover,
+        onGamepad = settings.borderHighlightOnGamepad,
+        color = settings.borderHighlightColor?.toColorOrNull(),
+        width = settings.borderHighlightThickness.widthDp.dp,
+    )
+    val glowConfig = FocusGlowConfig(
+        enabled = settings.focusGlowEnabled,
+        onHover = settings.focusGlowOnHover,
+        onGamepad = settings.focusGlowOnGamepad,
+        intensity = settings.focusGlowIntensity,
+        color = settings.focusGlowColor?.toColorOrNull(),
+    )
+
+    CompositionLocalProvider(
+        LocalFocusActions provides focusActions,
+        LocalBackdrop provides backdrop,
+        LocalFooterHost provides footerHost,
+        LocalHighlightBorder provides borderConfig,
+        LocalFocusGlow provides glowConfig,
+    ) {
+        Column(Modifier.fillMaxSize().background(colors.base)) {
         Box(
             Modifier
-                .fillMaxSize()
-                .background(colors.base)
+                .weight(1f)
+                .fillMaxWidth()
+                // Genuine mouse activity (a real cursor move, press, or wheel scroll) switches modality
+                // back to MOUSE, so hover chrome returns and controller focus chrome hides. Crucially we
+                // only count a Move whose position actually changed: controller navigation scrolls the
+                // grid under a resting cursor, which emits synthetic same-position Move events — those
+                // must NOT flip us back to MOUSE, or the highlight snaps to the card under the cursor.
+                // Initial pass + no consume, so children still receive the events.
+                .pointerInput(Unit) {
+                    var last: androidx.compose.ui.geometry.Offset? = null
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                            when (e.type) {
+                                androidx.compose.ui.input.pointer.PointerEventType.Press,
+                                androidx.compose.ui.input.pointer.PointerEventType.Scroll ->
+                                    modality.report(InputModality.MOUSE)
+                                androidx.compose.ui.input.pointer.PointerEventType.Move -> {
+                                    val pos = e.changes.firstOrNull()?.position
+                                    if (pos != null && pos != last) modality.report(InputModality.MOUSE)
+                                    last = pos
+                                }
+                                else -> {}
+                            }
+                        }
+                    }
+                }
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     // Let a focused text field handle its own keys (typing, backspace, arrow-key
@@ -154,12 +227,14 @@ fun RootShell(app: AppState) {
                 }
             }
 
-            // Section back/forward arrows (top-right of Library/Collections). A full-screen overlay
-            // (media lightbox) hides them entirely; a docked right panel (filters/collection picker)
-            // leaves them in place, on top of the panel.
+            // Section back/forward arrows (top-right of Library/Collections). Hidden by a full-screen
+            // overlay (media lightbox) and by an open right-side panel (filters / collection picker) —
+            // otherwise the arrows sit over the panel and, being focusable, catch controller focus that
+            // should stay inside the panel.
             val arrows by app.navArrows.collectAsState()
             val overlayOpen by app.overlayOpen.collectAsState()
-            if (arrows.visible && !overlayOpen) {
+            val rightPanelOpen by app.rightPanelOpen.collectAsState()
+            if (arrows.visible && !overlayOpen && !rightPanelOpen) {
                 SectionNavArrows(
                     arrows,
                     onBack = { app.sectionBack() },
@@ -204,6 +279,17 @@ fun RootShell(app: AppState) {
             if (quickMenuOpen) QuickMenu(app) { quickMenuOpen = false }
 
             LaunchDialogs(app)
+        }
+
+        // The gamepad hint bar sits below the content (a real layout sibling), so content — and the
+        // floating progress dock inside the weighted Box above — shift up when it appears.
+        androidx.compose.animation.AnimatedVisibility(
+            visible = hintBarVisible,
+            enter = androidx.compose.animation.expandVertically(),
+            exit = androidx.compose.animation.shrinkVertically(),
+        ) {
+            GamepadHintBar(footerHost)
+        }
         }
     }
 }

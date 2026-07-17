@@ -26,6 +26,11 @@ import dev.rommcart.desktop.theme.Tokens
 
 @Composable
 fun SaveSyncScreen(app: AppState) {
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.B to "Back",
+        dev.rommcart.desktop.input.InputButton.A to "Select",
+    )
     val colors = LocalRomMCartColors.current
     val conflicts by app.saveConflicts.collectAsState()
     val conn by app.connectionState.collectAsState()

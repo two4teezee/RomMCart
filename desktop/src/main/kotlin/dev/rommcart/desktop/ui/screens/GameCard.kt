@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
@@ -37,9 +38,11 @@ import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.rememberLocalPainter
 import dev.rommcart.desktop.ui.BackdropSource
+import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
 import dev.rommcart.desktop.ui.hoverBackdrop
 import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.isHovered
 import dev.rommcart.desktop.ui.rememberInteraction
 
@@ -49,11 +52,15 @@ fun GameCard(
     modifier: Modifier = Modifier,
     onOpen: () -> Unit,
     onContext: (() -> Unit)? = null,
+    onSecondary: (() -> Unit)? = null,
 ) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
+    // The border only lights up under controller/keyboard attention (or hover, if opted in); the zoom
+    // still follows plain focus/hover so mouse users keep the pop.
+    val highlighted = interaction.isHighlighted()
     val painter = rememberLocalPainter(game.coverPath)
 
     // One animated scale drives both the art zoom and the badge nudge, so they stay in lock-step.
@@ -74,12 +81,20 @@ fun GameCard(
     Column(
         modifier
             .width(150.dp)
+            .padding(6.dp)
             .hoverBackdrop(backdropSource)
-            .focusItem(interaction, onConfirm = onOpen, onContext = onContext)
-            .padding(6.dp),
+            .focusItem(interaction, onConfirm = onOpen, onContext = onContext, onSecondary = onSecondary),
     ) {
+        // Glow traces only the box art (not the title below it). It lives on its own layer scaled in
+        // lockstep with the art (via the same `scale`), otherwise the focus zoom would grow the art
+        // right over the glow's bloom and hide it.
         Box(Modifier.onSizeChanged { artSize = it }) {
-            BoxArtTile(painter = painter, title = game.title, focused = focused, hovered = hovered, scaleOverride = scale, modifier = Modifier.fillMaxWidth())
+            Box(
+                Modifier.matchParentSize()
+                    .scale(scale)
+                    .focusGlow(interaction, androidx.compose.foundation.shape.RoundedCornerShape(Tokens.RadiusArt)),
+            )
+            BoxArtTile(painter = painter, title = game.title, focused = highlighted, hovered = hovered, scaleOverride = scale, highlightColor = dev.rommcart.desktop.ui.highlightBorderColor(), highlightWidth = dev.rommcart.desktop.ui.highlightBorderWidth(), modifier = Modifier.fillMaxWidth())
             if (game.isFavorite) {
                 Box(
                     Modifier.align(Alignment.TopEnd).badgeShift(sx = 1, sy = -1).padding(6.dp)
@@ -127,6 +142,7 @@ fun CardRow(
     title: String,
     games: List<Game>,
     onOpen: (Game) -> Unit,
+    onSecondary: ((Game) -> Unit)? = null,
 ) {
     if (games.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -138,7 +154,7 @@ fun CardRow(
         )
         LazyRow(contentPadding = PaddingValues(horizontal = Tokens.RowPad - 6.dp)) {
             items(games, key = { it.id }) { game ->
-                GameCard(game, onOpen = { onOpen(game) })
+                GameCard(game, onOpen = { onOpen(game) }, onSecondary = onSecondary?.let { { it(game) } })
             }
         }
     }

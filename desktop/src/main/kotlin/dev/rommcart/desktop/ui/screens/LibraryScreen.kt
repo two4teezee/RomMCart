@@ -49,14 +49,25 @@ import dev.rommcart.desktop.app.Screen
 import dev.rommcart.desktop.theme.ArtBackdrop
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
 import dev.rommcart.desktop.ui.hoverHighlight
-import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.highlightBorder
+import dev.rommcart.desktop.ui.highlightBorderColor
+import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.isHovered
 import dev.rommcart.desktop.ui.rememberInteraction
 
 @Composable
 fun LibraryScreen(app: AppState, platformId: Long?) {
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.LB_RB to "Section",
+        dev.rommcart.desktop.input.InputButton.Y to "Favorite",
+        dev.rommcart.desktop.input.InputButton.X to "Filters",
+        dev.rommcart.desktop.input.InputButton.B to "Back",
+        dev.rommcart.desktop.input.InputButton.A to "Open",
+    )
     val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     val title = platformId?.let { app.platformById(it)?.displayName } ?: "Library"
@@ -98,6 +109,10 @@ fun LibraryBrowser(
     // filter/sort/scroll state across navigation, so returning from a game restores this exact view.
     var filters by rememberSaveable(stateSaver = LibraryFilterStateSaver) { mutableStateOf(LibraryFilterState()) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
+    // X (context) opens/closes the Filters panel — cards no longer claim context (favorite moved to Y).
+    dev.rommcart.desktop.input.ScreenInputHandler {
+        if (it == dev.rommcart.desktop.input.InputEvent.CONTEXT_MENU) { showFilters = !showFilters; true } else false
+    }
     var listView by rememberSaveable { mutableStateOf(false) }
     var listSort by rememberSaveable(stateSaver = ListSortStateSaver) { mutableStateOf(ListSortState()) }
     val gridState = rememberLazyGridState()
@@ -193,9 +208,10 @@ fun LibraryBrowser(
                         GameCard(
                             game,
                             onOpen = { app.openGame(game.id, games.map { it.id }) },
-                            // For a hidden game (shown via the Status=Hidden filter) the useful quick
-                            // action is unhiding it; otherwise favorite/unfavorite.
-                            onContext = { if (game.isHidden) app.toggleHidden(game) else app.toggleFavorite(game) },
+                            // Y (secondary): for a hidden game (shown via the Status=Hidden filter) the useful
+                            // quick action is unhiding it; otherwise favorite/unfavorite. X (context) is left
+                            // free so it opens the Filters panel at the screen level.
+                            onSecondary = { if (game.isHidden) app.toggleHidden(game) else app.toggleFavorite(game) },
                         )
                     }
                 }
@@ -320,17 +336,25 @@ private fun ViewModeButton(icon: androidx.compose.ui.graphics.vector.ImageVector
 }
 
 @Composable
-fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, outlined: Boolean = false, onClick: () -> Unit) {
+fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, outlined: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
-    val focused = enabled && interaction.isFocused()
+    // Highlight on controller/keyboard focus, or on mouse hover when the user opted into hover
+    // highlighting — same treatment as the Prev/Next game buttons.
+    val focused = enabled && interaction.isHighlighted()
     val hovered = enabled && interaction.isHovered()
     Box(
-        Modifier.padding(end = 8.dp)
+        modifier.padding(end = 8.dp)
+            .focusGlow(interaction, RoundedCornerShape(Tokens.RadiusPill))
             .clip(RoundedCornerShape(Tokens.RadiusPill))
             .background(if (active && enabled) colors.primary else if (focused) colors.surfaceStrong else colors.surface)
             .hoverHighlight(hovered && !(active && enabled) && !focused)
-            .then(if (outlined) Modifier.border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill)) else Modifier)
+            .highlightBorder(
+                focused,
+                RoundedCornerShape(Tokens.RadiusPill),
+                idleColor = if (outlined) colors.onMuted.copy(alpha = 0.4f) else Color.Transparent,
+                idleWidth = if (outlined) 1.dp else 0.dp,
+            )
             .focusItem(interaction, onConfirm = { if (enabled) onClick() })
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {

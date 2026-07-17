@@ -94,6 +94,11 @@ fun BoxArtTile(
     modifier: Modifier = Modifier,
     hovered: Boolean = false,
     scaleOverride: Float? = null,
+    // The highlight border colour when [focused]; null follows the accent. Callers pass the configured
+    // border-highlight colour so the box-art highlight matches the rest of the app.
+    highlightColor: Color? = null,
+    // Highlight border thickness when [focused]; callers pass the configured thickness (0.dp = none).
+    highlightWidth: androidx.compose.ui.unit.Dp = 2.5.dp,
 ) {
     val colors = LocalRomMCartColors.current
     // Mouse hover zooms the art like focus does (the highlight), but only focus draws the border.
@@ -106,7 +111,7 @@ fun BoxArtTile(
     )
     val scale = scaleOverride ?: animated
     val borderColor by animateColorAsState(
-        targetValue = if (focused) colors.primary else Color.Transparent,
+        targetValue = if (focused) (highlightColor ?: colors.primary) else Color.Transparent,
         label = "focusBorder",
     )
     Box(
@@ -115,7 +120,7 @@ fun BoxArtTile(
             .aspectRatio(Tokens.BoxArtRatio)
             .clip(RoundedCornerShape(Tokens.RadiusArt))
             .background(colors.surfaceStrong)
-            .border(if (focused) 2.5.dp else 0.dp, borderColor, RoundedCornerShape(Tokens.RadiusArt)),
+            .border(if (focused) highlightWidth else 0.dp, borderColor, RoundedCornerShape(Tokens.RadiusArt)),
     ) {
         if (painter != null) {
             androidx.compose.foundation.Image(

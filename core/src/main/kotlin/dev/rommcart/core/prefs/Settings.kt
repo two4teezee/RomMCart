@@ -14,6 +14,14 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 @Serializable
 enum class BoxArtStyle { COVER, BOX_3D }
 
+/** When to show the gamepad hint bar. SMART = only while a controller is connected. */
+@Serializable
+enum class GamepadHintBarMode { SMART, ALWAYS, NEVER }
+
+/** Highlight border thickness (in dp) for the focused/hovered accent border. NONE draws no border. */
+@Serializable
+enum class BorderThickness(val widthDp: Float) { NONE(0f), THIN(1.5f), MEDIUM(2f), LARGE(3f), XL(4.5f) }
+
 /** All persisted user preferences, serialized as JSON to settings.json. */
 @Serializable
 data class AppSettings(
@@ -40,6 +48,24 @@ data class AppSettings(
     val backgroundBlur: Float = 1f,
     val backgroundOpacity: Float = 0.5f,
     val gridColumns: Int = 6,
+    // Gamepad hint bar visibility.
+    val gamepadHintBar: GamepadHintBarMode = GamepadHintBarMode.SMART,
+    // Solid accent border highlight (independent of the glow). Shown on mouse hover and/or gamepad/
+    // keyboard focus per the toggles below.
+    val borderHighlightEnabled: Boolean = true,
+    val borderHighlightOnHover: Boolean = true,
+    val borderHighlightOnGamepad: Boolean = true,
+    val borderHighlightThickness: BorderThickness = BorderThickness.MEDIUM,
+    /** Border highlight color as "#RRGGBB"; null = follow the accent/highlight color. */
+    val borderHighlightColor: String? = null,
+    // Focus glow (soft bloom emanating from the border).
+    val focusGlowEnabled: Boolean = false,
+    val focusGlowOnHover: Boolean = true,
+    val focusGlowOnGamepad: Boolean = true,
+    /** Glow strength multiplier; UI offers presets (Subtle 0.6 / Normal 1.0 / Bold 1.4). */
+    val focusGlowIntensity: Float = 1f,
+    /** Glow color as "#RRGGBB"; null = follow the accent/highlight color. */
+    val focusGlowColor: String? = null,
     // Behavior
     val firstRunComplete: Boolean = false,
     val saveSyncEnabled: Boolean = true,

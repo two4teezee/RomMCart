@@ -72,6 +72,11 @@ private sealed interface DlRow {
 
 @Composable
 fun DownloadsScreen(app: AppState) {
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.B to "Back",
+        dev.rommcart.desktop.input.InputButton.A to "Select",
+    )
     val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     val queue by app.downloadQueue.collectAsState()

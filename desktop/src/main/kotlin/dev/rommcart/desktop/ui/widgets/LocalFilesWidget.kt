@@ -41,7 +41,10 @@ import dev.rommcart.desktop.theme.Eyebrow
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.ui.Tooltip
-import dev.rommcart.desktop.ui.hoverButton
+import dev.rommcart.desktop.ui.focusGlow
+import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.isHighlighted
+import dev.rommcart.desktop.ui.rememberInteraction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -116,18 +119,8 @@ private fun StatLine(label: String, bytes: Long?) {
 
 @Composable
 private fun BarButton(icon: ImageVector, tooltip: String, onClick: () -> Unit) {
-    val colors = LocalRomMCartColors.current
-    Tooltip(tooltip) {
-        Box(
-            Modifier.size(26.dp).clip(CircleShape)
-                .background(colors.surface)
-                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), CircleShape)
-                .hoverButton(onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = tooltip, tint = colors.onMuted, modifier = Modifier.size(15.dp))
-        }
-    }
+    // Shared inset-button treatment (focus border + glow + subtle mouse-hover veil).
+    WidgetIconButton(icon, tooltip = tooltip, size = 26.dp, iconSize = 15.dp, onClick = onClick)
 }
 
 /** Total size of all files under [path] (recursive), or 0 if the folder is missing. */

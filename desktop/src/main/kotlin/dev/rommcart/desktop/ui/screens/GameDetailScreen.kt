@@ -3,6 +3,7 @@ package dev.rommcart.desktop.ui.screens
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Arrangement
@@ -72,7 +73,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.onPointerEvent
@@ -106,7 +110,12 @@ import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.rememberLocalPainter
 import dev.rommcart.desktop.theme.rememberRemoteImage
+import androidx.compose.ui.focus.focusRequester
+import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.highlightBorder
+import dev.rommcart.desktop.ui.highlightBorderColor
+import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.hoverButton
 import dev.rommcart.desktop.ui.hoverHighlight
 import dev.rommcart.desktop.ui.isFocused
@@ -115,16 +124,61 @@ import dev.rommcart.desktop.ui.rememberInteraction
 
 private enum class DetailTab { OVERVIEW, FILES, MEDIA, ACHIEVEMENTS, SAVES, PERSONAL }
 
+// Visual left-to-right order of the tab bar (matches DetailTabBar's specs, which differs from the
+// enum declaration order); trigger cycling walks this and clamps at the ends.
+private val DetailTabOrder = listOf(
+    DetailTab.OVERVIEW, DetailTab.FILES, DetailTab.MEDIA,
+    DetailTab.PERSONAL, DetailTab.ACHIEVEMENTS, DetailTab.SAVES,
+)
+
+private fun DetailTab.step(delta: Int): DetailTab {
+    val i = DetailTabOrder.indexOf(this)
+    return DetailTabOrder[(i + delta).coerceIn(0, DetailTabOrder.lastIndex)]
+}
+
 @Composable
 fun GameDetailScreen(app: AppState, gameId: Long) {
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.LT_RT to "Tabs",
+        dev.rommcart.desktop.input.InputButton.LB_RB to "Prev/Next Game",
+        dev.rommcart.desktop.input.InputButton.X to "Play",
+        dev.rommcart.desktop.input.InputButton.Y to "Favorite",
+        dev.rommcart.desktop.input.InputButton.B to "Back",
+        dev.rommcart.desktop.input.InputButton.A to "Select",
+    )
     val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     // Re-read the game so state updates (favorite/download) reflect.
     val game = remember(library, gameId) { app.gameById(gameId) } ?: run {
         Text("Game not found", color = colors.onMuted, modifier = Modifier.padding(Tokens.RowPad)); return
     }
-
     var tab by remember { mutableStateOf(DetailTab.OVERVIEW) }
+    // After a trigger changes the tab, move focus onto that tab's title (so DOWN drops into content).
+    val tabFocus = remember(gameId) { androidx.compose.ui.focus.FocusRequester() }
+    var pendingTabFocus by remember { mutableStateOf(false) }
+    // Bumpers step through sibling games (claims PAGE_* so it doesn't also cycle the nav sections);
+    // triggers move between detail tabs (left/right in visual order); X launches; Y toggles favorite
+    // regardless of what's focused.
+    dev.rommcart.desktop.input.ScreenInputHandler {
+        when (it) {
+            dev.rommcart.desktop.input.InputEvent.PAGE_LEFT -> { app.browsePrevious(game.id); true }
+            dev.rommcart.desktop.input.InputEvent.PAGE_RIGHT -> { app.browseNext(game.id); true }
+            dev.rommcart.desktop.input.InputEvent.TRIGGER_LEFT -> { tab = tab.step(-1); pendingTabFocus = true; true }
+            dev.rommcart.desktop.input.InputEvent.TRIGGER_RIGHT -> { tab = tab.step(1); pendingTabFocus = true; true }
+            dev.rommcart.desktop.input.InputEvent.CONTEXT_MENU -> { if (game.isDownloaded) app.launch(game); true }
+            dev.rommcart.desktop.input.InputEvent.SECONDARY -> { app.toggleFavorite(game); true }
+            else -> false
+        }
+    }
+    // Request focus on the newly-selected tab title once it has (re)composed with the requester.
+    LaunchedEffect(tab, pendingTabFocus) {
+        if (pendingTabFocus) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { tabFocus.requestFocus() }
+            pendingTabFocus = false
+        }
+    }
     var achievements by remember { mutableStateOf<List<Achievement>>(emptyList()) }
     var showCollections by remember { mutableStateOf(false) }
     // Hoisted so the full-screen media lightbox overlays the whole detail view.
@@ -151,6 +205,14 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
         shots + (if (hasVideo) 1 else 0) + (if (hasManual) 1 else 0)
     }
 
+    // On open, land controller focus on the primary action — Play if the game is downloaded, else
+    // Download — rather than defaulting to the nav rail. One frame's delay lets the action row lay out.
+    val primaryActionFocus = remember(gameId) { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(gameId, game.isDownloaded) {
+        androidx.compose.runtime.withFrameNanos { }
+        runCatching { primaryActionFocus.requestFocus() }
+    }
+
     Box(Modifier.fillMaxSize()) {
         dev.rommcart.desktop.ui.RegisterBackdrop(rememberLocalPainter(game.backgroundPath ?: game.coverPath))
 
@@ -166,9 +228,9 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
                 Text(game.title, color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
                 GameInfoRow(app, game)
                 Spacer(Modifier.height(16.dp))
-                ActionRow(app, game, onAddToCollection = { showCollections = true }, onShowFiles = { tab = DetailTab.FILES })
+                ActionRow(app, game, primaryFocus = primaryActionFocus, onAddToCollection = { showCollections = true }, onShowFiles = { tab = DetailTab.FILES })
                 Spacer(Modifier.height(20.dp))
-                DetailTabBar(app, game, tab, mediaCount) { tab = it }
+                DetailTabBar(app, game, tab, mediaCount, tabFocus) { tab = it }
                 Spacer(Modifier.height(16.dp))
                 when (tab) {
                     DetailTab.OVERVIEW -> OverviewTab(app, game)
@@ -212,6 +274,42 @@ private fun CollectionPickerPanel(app: AppState, game: Game, onDismiss: () -> Un
         app.setRightPanelOpen(true)
         onDispose { app.setRightPanelOpen(false) }
     }
+    // Controller: land focus in the panel, wrap d-pad up/down within it, and trap BACK to close —
+    // rather than letting focus escape to the (now hidden) section arrows or nav rail behind the modal.
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.A to "Toggle",
+        dev.rommcart.desktop.input.InputButton.B to "Close",
+    )
+    // Ordered focus targets: one per collection row, then Add and Cancel. Up/Down cycles with wrap;
+    // Left/Right swap between Add and Cancel. All navigation is handled here so focus stays contained.
+    val addIdx = collections.size
+    val cancelIdx = collections.size + 1
+    val targetCount = collections.size + 2
+    val requesters = remember(targetCount) { List(targetCount) { FocusRequester() } }
+    var focusedIdx by remember { mutableStateOf(0) }
+    fun focusTarget(i: Int) {
+        val t = ((i % targetCount) + targetCount) % targetCount
+        focusedIdx = t
+        runCatching { requesters[t].requestFocus() }
+    }
+    dev.rommcart.desktop.input.ScreenInputHandler(dev.rommcart.desktop.input.InputDispatcher.PRIORITY_MODAL) { e ->
+        when (e) {
+            dev.rommcart.desktop.input.InputEvent.UP -> { focusTarget(focusedIdx - 1); true }
+            dev.rommcart.desktop.input.InputEvent.DOWN -> { focusTarget(focusedIdx + 1); true }
+            dev.rommcart.desktop.input.InputEvent.LEFT -> { if (focusedIdx == cancelIdx) focusTarget(addIdx); true }
+            dev.rommcart.desktop.input.InputEvent.RIGHT -> { if (focusedIdx == addIdx) focusTarget(cancelIdx); true }
+            dev.rommcart.desktop.input.InputEvent.BACK -> { onDismiss(); true }
+            dev.rommcart.desktop.input.InputEvent.QUICK_MENU, dev.rommcart.desktop.input.InputEvent.START,
+            dev.rommcart.desktop.input.InputEvent.PAGE_LEFT, dev.rommcart.desktop.input.InputEvent.PAGE_RIGHT,
+            dev.rommcart.desktop.input.InputEvent.TRIGGER_LEFT, dev.rommcart.desktop.input.InputEvent.TRIGGER_RIGHT -> true
+            else -> false
+        }
+    }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        runCatching { requesters.firstOrNull()?.requestFocus() }
+    }
 
     Box(Modifier.fillMaxSize().background(colors.scrim).clickable(onClick = onDismiss)) {
         GlassPanel(
@@ -226,14 +324,26 @@ private fun CollectionPickerPanel(app: AppState, game: Game, onDismiss: () -> Un
                 if (collections.isEmpty()) {
                     Text("No collections yet. Create one in the Collections tab first.", color = colors.onFaint, fontSize = Tokens.FontSm, modifier = Modifier.weight(1f))
                 } else {
-                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        items(collections, key = { it.id }) { col ->
+                    // Plain scrollable Column (not LazyColumn) so every row is composed and can hold its
+                    // focus requester — the wrap navigation above addresses them all by index.
+                    Column(
+                        Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        collections.forEachIndexed { index, col ->
                             val isChecked = col.id in checked
+                            val rowInteraction = rememberInteraction()
+                            val rowFocused = rowInteraction.isHighlighted()
                             Row(
-                                Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard))
-                                    .clickable {
-                                        checked = if (isChecked) checked - col.id else checked + col.id
-                                    }
+                                Modifier.fillMaxWidth()
+                                    .focusRequester(requesters[index])
+                                    .onFocusChanged { if (it.isFocused) focusedIdx = index }
+                                    .focusGlow(rowInteraction, RoundedCornerShape(Tokens.RadiusCard))
+                                    .clip(RoundedCornerShape(Tokens.RadiusCard))
+                                    .background(if (rowFocused) colors.surfaceStrong else Color.Transparent)
+                                    .focusItem(rowInteraction, onConfirm = {
+                                        checked = if (col.id in checked) checked - col.id else checked + col.id
+                                    })
                                     .padding(vertical = 8.dp, horizontal = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -246,7 +356,10 @@ private fun CollectionPickerPanel(app: AppState, game: Game, onDismiss: () -> Un
                 }
                 Spacer(Modifier.height(12.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    FilterChip("Add", active = dirty, enabled = dirty) {
+                    FilterChip(
+                        "Add", active = dirty, enabled = dirty,
+                        modifier = Modifier.focusRequester(requesters[addIdx]).onFocusChanged { if (it.isFocused) focusedIdx = addIdx },
+                    ) {
                         val byId = collections.associateBy { it.id }
                         val toAdd = (checked - initial).mapNotNull { byId[it] }
                         val toRemove = (initial - checked).mapNotNull { byId[it] }
@@ -254,7 +367,11 @@ private fun CollectionPickerPanel(app: AppState, game: Game, onDismiss: () -> Un
                         onDismiss()
                     }
                     Spacer(Modifier.weight(1f))
-                    FilterChip("Cancel", false, onClick = onDismiss)
+                    FilterChip(
+                        "Cancel", false,
+                        modifier = Modifier.focusRequester(requesters[cancelIdx]).onFocusChanged { if (it.isFocused) focusedIdx = cancelIdx },
+                        onClick = onDismiss,
+                    )
                 }
             }
         }
@@ -313,11 +430,19 @@ private fun BrowseNav(app: AppState, game: Game) {
 @Composable
 private fun BrowseButton(icon: ImageVector, label: String, enabled: Boolean, trailing: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
+    val interaction = rememberInteraction()
+    val focused = enabled && interaction.isHighlighted()
+    val hovered = enabled && interaction.isHovered()
     val fg = if (enabled) colors.onBase else colors.onFaint
+    val pill = RoundedCornerShape(Tokens.RadiusPill)
     Row(
-        modifier.height(40.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
-            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-            .hoverButton(enabled = enabled, onClick = onClick)
+        modifier.height(40.dp)
+            .then(if (enabled) Modifier.focusGlow(interaction, pill) else Modifier)
+            .clip(pill).background(colors.surface)
+            // Subtle mouse-hover veil so there's still feedback when the prominent hover highlight is off.
+            .hoverHighlight(hovered && !focused)
+            .highlightBorder(focused, pill, colors.onMuted.copy(alpha = 0.4f))
+            .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -341,21 +466,29 @@ private fun PillBadge(text: String) {
 
 /** Play + Download(picker) + secondary circle actions, with rating/difficulty pickers pushed right. */
 @Composable
-private fun ActionRow(app: AppState, game: Game, onAddToCollection: () -> Unit, onShowFiles: () -> Unit) {
+private fun ActionRow(
+    app: AppState,
+    game: Game,
+    primaryFocus: androidx.compose.ui.focus.FocusRequester,
+    onAddToCollection: () -> Unit,
+    onShowFiles: () -> Unit,
+) {
     val downloadQueue by app.downloadQueue.collectAsState()
     // Playable files already on disk — when there's more than one, the Play pill gains a file picker.
     val localFiles = remember(game.id, game.localPath, downloadQueue) {
         app.gameFiles(game).filter { it.isPlayable && it.isDownloaded }
     }
+    val downloaded = game.isDownloaded
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PlayPill(
-            enabled = game.isDownloaded,
+            enabled = downloaded,
             files = localFiles,
             activePath = game.localPath,
             onPlay = { app.launch(game) },
             onPick = { app.launchFile(game, it) },
+            focusRequester = if (downloaded) primaryFocus else null,
         )
-        DownloadControl(app, game, onShowFiles)
+        DownloadControl(app, game, onShowFiles, focusRequester = if (!downloaded) primaryFocus else null)
         CircleAction(Icons.Filled.Share, "Share", enabled = false) {}
         CircleAction(
             if (game.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
@@ -377,10 +510,11 @@ private fun PlayPill(
     activePath: String?,
     onPlay: () -> Unit,
     onPick: (dev.rommcart.core.model.GameFile) -> Unit,
+    focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
-    val focused = interaction.isFocused()
+    val focused = interaction.isHighlighted()
     val playHovered = interaction.isHovered()
     // The caret gets its own hover state so each half of a split button highlights independently.
     val caretInteraction = rememberInteraction()
@@ -398,16 +532,22 @@ private fun PlayPill(
     // invisible over primary). Applied per-half so hovering one side doesn't tint the whole pill.
     val hoverTint = colors.primaryHover
     val fg = if (!enabled) colors.onFaint else if (focused) Tokens.OverlayEmphasisText else Color.White
-    Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
+    Box(
+        Modifier.onSizeChanged { anchorHeight = it.height }
+            // Glow emanates from the whole pill when its Play half holds focus.
+            .then(if (enabled) Modifier.focusGlow(interaction, RoundedCornerShape(Tokens.RadiusPill)) else Modifier),
+    ) {
         Row(
             Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
                 .background(bg)
-                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill)),
+                .highlightBorder(focused, RoundedCornerShape(Tokens.RadiusPill), colors.onMuted.copy(alpha = 0.4f)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Left: Play the current file.
             Row(
-                Modifier.then(if (enabled) Modifier.focusItem(interaction, onConfirm = onPlay) else Modifier)
+                Modifier
+                    .then(if (enabled && focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                    .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onPlay) else Modifier)
                     .background(if (enabled && playHovered) hoverTint else Color.Transparent)
                     .padding(start = 24.dp, end = if (multi) 14.dp else 24.dp, top = 12.dp, bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -470,17 +610,20 @@ private fun PlayPill(
 }
 
 @Composable
-private fun CircleAction(icon: ImageVector, desc: String, enabled: Boolean = true, active: Boolean = false, tooltip: String? = null, onClick: () -> Unit) {
+private fun CircleAction(icon: ImageVector, desc: String, enabled: Boolean = true, active: Boolean = false, tooltip: String? = null, focusRequester: androidx.compose.ui.focus.FocusRequester? = null, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
-    val focused = interaction.isFocused()
+    val focused = interaction.isHighlighted()
     val hovered = interaction.isHovered()
     dev.rommcart.desktop.ui.Tooltip(tooltip) {
         Box(
-            Modifier.size(44.dp).clip(CircleShape)
+            Modifier.size(44.dp)
+                .then(if (enabled && focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .then(if (enabled) Modifier.focusGlow(interaction, CircleShape) else Modifier)
+                .clip(CircleShape)
                 .background(if (focused) colors.surfaceStrong else colors.surface)
                 .hoverHighlight(enabled && hovered && !focused)
-                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), CircleShape)
+                .highlightBorder(focused, CircleShape, colors.onMuted.copy(alpha = 0.4f))
                 .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
@@ -509,6 +652,40 @@ private val STATUS_OPTIONS = listOf(
 )
 
 /**
+ * Controller handling for an open anchored [Popup]: registers a modal input handler (so BACK closes it,
+ * and paging/quick-menu/triggers are swallowed) and drives d-pad nav within the popup's OWN focus scope
+ * — call this INSIDE the popup content, where LocalFocusManager resolves to the popup. [onLeft]/[onRight]
+ * let a component (e.g. a slider) claim horizontal input before it falls back to focus movement. Also
+ * moves focus to [initialFocus] once when the popup appears.
+ */
+@Composable
+private fun PopupControllerNav(
+    onClose: () -> Unit,
+    initialFocus: FocusRequester? = null,
+    onLeft: (() -> Boolean)? = null,
+    onRight: (() -> Boolean)? = null,
+) {
+    val fm = LocalFocusManager.current
+    dev.rommcart.desktop.input.ScreenInputHandler(dev.rommcart.desktop.input.InputDispatcher.PRIORITY_MODAL) { e ->
+        when (e) {
+            dev.rommcart.desktop.input.InputEvent.UP -> { fm.moveFocus(FocusDirection.Up); true }
+            dev.rommcart.desktop.input.InputEvent.DOWN -> { fm.moveFocus(FocusDirection.Down); true }
+            dev.rommcart.desktop.input.InputEvent.LEFT -> { if (onLeft?.invoke() == true) true else { fm.moveFocus(FocusDirection.Left); true } }
+            dev.rommcart.desktop.input.InputEvent.RIGHT -> { if (onRight?.invoke() == true) true else { fm.moveFocus(FocusDirection.Right); true } }
+            dev.rommcart.desktop.input.InputEvent.BACK -> { onClose(); true }
+            dev.rommcart.desktop.input.InputEvent.QUICK_MENU, dev.rommcart.desktop.input.InputEvent.START,
+            dev.rommcart.desktop.input.InputEvent.PAGE_LEFT, dev.rommcart.desktop.input.InputEvent.PAGE_RIGHT,
+            dev.rommcart.desktop.input.InputEvent.TRIGGER_LEFT, dev.rommcart.desktop.input.InputEvent.TRIGGER_RIGHT -> true
+            else -> false // CONFIRM/SECONDARY/CONTEXT fall through to the focused item's registered actions
+        }
+    }
+    if (initialFocus != null) LaunchedEffect(Unit) {
+        androidx.compose.runtime.withFrameNanos { }
+        runCatching { initialFocus.requestFocus() }
+    }
+}
+
+/**
  * Status circle button: shows the current status's icon (or a neutral one) and opens a menu to set the
  * play status (single-select enum), toggle Now Playing / Backlogged, and toggle Hidden. All synced.
  */
@@ -520,7 +697,7 @@ private fun StatusPicker(app: AppState, game: Game) {
     val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
     val current = STATUS_OPTIONS.firstOrNull { it.value == game.status }
     val interaction = rememberInteraction()
-    val focused = interaction.isFocused()
+    val focused = interaction.isHighlighted()
     val hovered = interaction.isHovered()
     // Icons for every active state (status enum in the accent colour; the toggles muted). A pill grows
     // to fit them; with nothing set it's a single neutral icon (circle-like).
@@ -533,10 +710,12 @@ private fun StatusPicker(app: AppState, game: Game) {
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
         dev.rommcart.desktop.ui.Tooltip("Status: ${activeIcons.size} Active") {
             Row(
-                Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
+                Modifier.height(44.dp)
+                    .focusGlow(interaction, RoundedCornerShape(Tokens.RadiusPill))
+                    .clip(RoundedCornerShape(Tokens.RadiusPill))
                     .background(if (focused) colors.surfaceStrong else colors.surface)
                     .hoverHighlight(hovered && !focused)
-                    .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+                    .highlightBorder(focused, RoundedCornerShape(Tokens.RadiusPill), colors.onMuted.copy(alpha = 0.4f))
                     .focusItem(interaction, onConfirm = { open = true })
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -558,6 +737,8 @@ private fun StatusPicker(app: AppState, game: Game) {
                 onDismissRequest = { open = false },
                 properties = PopupProperties(focusable = true),
             ) {
+                val firstFocus = remember { FocusRequester() }
+                PopupControllerNav(onClose = { open = false }, initialFocus = firstFocus)
                 Column(
                     Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)
                         .clip(RoundedCornerShape(10.dp))
@@ -565,8 +746,8 @@ private fun StatusPicker(app: AppState, game: Game) {
                         .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                         .padding(vertical = 8.dp),
                 ) {
-                    STATUS_OPTIONS.forEach { opt ->
-                        StatusRow(opt.icon, opt.label, active = game.status == opt.value) {
+                    STATUS_OPTIONS.forEachIndexed { i, opt ->
+                        StatusRow(opt.icon, opt.label, active = game.status == opt.value, focusRequester = if (i == 0) firstFocus else null) {
                             // Re-selecting the current status clears it.
                             app.setUserStatus(game, if (game.status == opt.value) null else opt.value)
                             open = false
@@ -580,15 +761,20 @@ private fun StatusPicker(app: AppState, game: Game) {
                     StatusDivider()
                     // Clear every status, flag and hidden state in one go.
                     val anySet = game.status != null || game.nowPlaying || game.backlogged || game.isHidden
+                    val clearInteraction = rememberInteraction()
+                    val clearFocused = clearInteraction.isHighlighted()
                     Row(
                         Modifier.fillMaxWidth()
-                            .clickable(enabled = anySet) {
-                                if (game.status != null) app.setUserStatus(game, null)
-                                if (game.nowPlaying) app.setNowPlaying(game, false)
-                                if (game.backlogged) app.setBacklogged(game, false)
-                                if (game.isHidden) app.setHidden(game, false)
-                                open = false
-                            }
+                            .background(if (clearFocused) colors.surfaceStrong else Color.Transparent)
+                            .then(
+                                if (anySet) Modifier.focusItem(clearInteraction, onConfirm = {
+                                    if (game.status != null) app.setUserStatus(game, null)
+                                    if (game.nowPlaying) app.setNowPlaying(game, false)
+                                    if (game.backlogged) app.setBacklogged(game, false)
+                                    if (game.isHidden) app.setHidden(game, false)
+                                    open = false
+                                }) else Modifier,
+                            )
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -604,10 +790,16 @@ private fun StatusPicker(app: AppState, game: Game) {
 }
 
 @Composable
-private fun StatusRow(icon: ImageVector, label: String, active: Boolean, check: Boolean = false, onClick: () -> Unit) {
+private fun StatusRow(icon: ImageVector, label: String, active: Boolean, check: Boolean = false, focusRequester: FocusRequester? = null, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
+    val interaction = rememberInteraction()
+    val focused = interaction.isHighlighted()
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth()
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .background(if (focused) colors.surfaceStrong else Color.Transparent)
+            .focusItem(interaction, onConfirm = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -628,11 +820,16 @@ private fun StatusDivider() {
 
 /** Download action: a circle button that downloads directly, or opens a file picker for multi-file games. */
 @Composable
-private fun DownloadControl(app: AppState, game: Game, onShowFiles: () -> Unit) {
+private fun DownloadControl(
+    app: AppState,
+    game: Game,
+    onShowFiles: () -> Unit,
+    focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
+) {
     // Single-file games download straight from the button; multi-file games send the user to the
     // Files tab to pick which file(s) to download.
     val fileCount = remember(game.id) { app.gameFiles(game).size }
-    CircleAction(Icons.Filled.Download, "Download", tooltip = "Download") {
+    CircleAction(Icons.Filled.Download, "Download", tooltip = "Download", focusRequester = focusRequester) {
         if (fileCount > 1) onShowFiles() else app.download(game)
     }
 }
@@ -644,16 +841,17 @@ private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val hovered = interaction.isHovered()
+    val focused = interaction.isHighlighted()
     var open by remember { mutableStateOf(false) }
     var anchorHeight by remember { mutableStateOf(0) }
     val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+    val pill = RoundedCornerShape(Tokens.RadiusPill)
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
         Row(
-            Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
-                .hoverHighlight(hovered)
-                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-                .hoverable(interaction)
-                .clickable(interactionSource = interaction, indication = null) { open = true }.padding(horizontal = 14.dp),
+            Modifier.height(44.dp).focusGlow(interaction, pill).clip(pill).background(colors.surface)
+                .hoverHighlight(hovered && !focused)
+                .highlightBorder(focused, pill, colors.onMuted.copy(alpha = 0.4f))
+                .focusItem(interaction, onConfirm = { open = true }).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -668,6 +866,17 @@ private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
                 onDismissRequest = { open = false },
                 properties = PopupProperties(focusable = true),
             ) {
+                // Controller: focus the slider (steps 5% with LEFT/RIGHT, committing each step); DOWN drops
+                // to Clear; BACK closes.
+                val sliderFocus = remember { FocusRequester() }
+                var sliderFocused by remember { mutableStateOf(false) }
+                fun step(delta: Int): Boolean {
+                    if (!sliderFocused) return false
+                    slider = (slider + delta).coerceIn(0f, 100f)
+                    onSet(slider.roundToInt())
+                    return true
+                }
+                PopupControllerNav(onClose = { open = false }, initialFocus = sliderFocus, onLeft = { step(-5) }, onRight = { step(5) })
                 Column(
                     Modifier.width(260.dp)
                         .clip(RoundedCornerShape(10.dp))
@@ -681,26 +890,38 @@ private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
                         Text("Completion", color = colors.onBase, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text("${slider.roundToInt()}%", color = colors.onMuted, fontSize = Tokens.FontMd)
                     }
-                    Slider(
-                        value = slider,
-                        onValueChange = { slider = it },
-                        onValueChangeFinished = { onSet(slider.roundToInt()) },
-                        valueRange = 0f..100f,
-                        steps = 19,
-                        thumb = { Box(Modifier.size(18.dp).clip(CircleShape).background(colors.primary)) },
-                        // Continuous custom track: no tick dots, and no gap around the thumb (so there's
-                        // no panel-colored fill showing behind the marker).
-                        track = {
-                            val fraction = (slider / 100f).coerceIn(0f, 1f)
-                            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.onFaint.copy(alpha = 0.35f))) {
-                                Box(Modifier.fillMaxWidth(fraction).height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.primary))
-                            }
-                        },
-                    )
+                    Box(
+                        Modifier.fillMaxWidth()
+                            .focusRequester(sliderFocus)
+                            .onFocusChanged { sliderFocused = it.isFocused }
+                            .focusable()
+                            .highlightBorder(sliderFocused, RoundedCornerShape(6.dp), Color.Transparent, 0.dp)
+                            .padding(horizontal = 4.dp),
+                    ) {
+                        Slider(
+                            value = slider,
+                            onValueChange = { slider = it },
+                            onValueChangeFinished = { onSet(slider.roundToInt()) },
+                            valueRange = 0f..100f,
+                            steps = 19,
+                            thumb = { Box(Modifier.size(18.dp).clip(CircleShape).background(colors.primary)) },
+                            // Continuous custom track: no tick dots, and no gap around the thumb (so there's
+                            // no panel-colored fill showing behind the marker).
+                            track = {
+                                val fraction = (slider / 100f).coerceIn(0f, 1f)
+                                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.onFaint.copy(alpha = 0.35f))) {
+                                    Box(Modifier.fillMaxWidth(fraction).height(4.dp).clip(RoundedCornerShape(2.dp)).background(colors.primary))
+                                }
+                            },
+                        )
+                    }
                     Spacer(Modifier.height(6.dp))
+                    val clearInteraction = rememberInteraction()
+                    val clearFocused = clearInteraction.isHighlighted()
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
-                            .clickable(enabled = value > 0) { open = false; onSet(0) }
+                            .background(if (clearFocused) colors.surfaceStrong else Color.Transparent)
+                            .then(if (value > 0) Modifier.focusItem(clearInteraction, onConfirm = { open = false; onSet(0) }) else Modifier)
                             .padding(vertical = 6.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
@@ -722,16 +943,17 @@ private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: Ima
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val hovered = interaction.isHovered()
+    val focused = interaction.isHighlighted()
     var open by remember { mutableStateOf(false) }
     var anchorHeight by remember { mutableStateOf(0) }
     val gap = with(LocalDensity.current) { 4.dp.roundToPx() }
+    val pill = RoundedCornerShape(Tokens.RadiusPill)
     Box(Modifier.onSizeChanged { anchorHeight = it.height }) {
         Row(
-            Modifier.height(44.dp).clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
-                .hoverHighlight(hovered)
-                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
-                .hoverable(interaction)
-                .clickable(interactionSource = interaction, indication = null) { open = true }.padding(horizontal = 14.dp),
+            Modifier.height(44.dp).focusGlow(interaction, pill).clip(pill).background(colors.surface)
+                .hoverHighlight(hovered && !focused)
+                .highlightBorder(focused, pill, colors.onMuted.copy(alpha = 0.4f))
+                .focusItem(interaction, onConfirm = { open = true }).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -748,6 +970,8 @@ private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: Ima
                 onDismissRequest = { open = false },
                 properties = PopupProperties(focusable = true),
             ) {
+                val valueFocus = remember { FocusRequester() }
+                PopupControllerNav(onClose = { open = false }, initialFocus = valueFocus)
                 Column(
                     // Size to content (the star row) so the popup fits its contents instead of the
                     // whole window; the fillMaxWidth children below then fill this, not the screen.
@@ -763,24 +987,35 @@ private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: Ima
                         Text(label, color = colors.onBase, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text(if (value > 0) "$value" else "—", color = colors.onMuted, fontSize = Tokens.FontMd)
                     }
+                    // Focus lands on the current value (or 1); the fill preview follows focus, and each
+                    // number is confirm-to-set.
+                    val initialN = value.coerceIn(1, 10)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         (1..10).forEach { n ->
                             val lit = n <= threshold
+                            val itemInteraction = rememberInteraction()
                             Icon(
                                 if (lit) filledIcon else outlineIcon,
                                 "$n",
                                 tint = if (lit) tint else colors.onFaint,
                                 modifier = Modifier.size(26.dp)
+                                    .focusGlow(itemInteraction, CircleShape)
+                                    .then(if (n == initialN) Modifier.focusRequester(valueFocus) else Modifier)
                                     .onPointerEvent(PointerEventType.Enter) { hovered = n }
                                     .onPointerEvent(PointerEventType.Exit) { if (hovered == n) hovered = -1 }
-                                    .clickable { open = false; onSet(n) },
+                                    .onFocusChanged { if (it.isFocused) hovered = n }
+                                    .focusItem(itemInteraction, onConfirm = { open = false; onSet(n) }),
                             )
                         }
                     }
                     Spacer(Modifier.height(12.dp))
+                    val clearInteraction = rememberInteraction()
+                    val clearFocused = clearInteraction.isHighlighted()
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
-                            .clickable(enabled = value > 0) { open = false; onSet(0) }
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (clearFocused) colors.surfaceStrong else Color.Transparent)
+                            .then(if (value > 0) Modifier.focusItem(clearInteraction, onConfirm = { open = false; onSet(0) }) else Modifier)
                             .padding(vertical = 6.dp),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
@@ -804,7 +1039,7 @@ private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: Ima
 fun PrimaryAction(label: String, icon: ImageVector, color: Color? = null, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
-    val focused = interaction.isFocused()
+    val focused = interaction.isHighlighted()
     val hovered = interaction.isHovered()
     // Filled button: hover shifts to the subtler primaryHover shade (matching the Play button), since
     // the 5% white veil used on surface buttons is invisible over a filled colour.
@@ -828,7 +1063,7 @@ fun PrimaryAction(label: String, icon: ImageVector, color: Color? = null, onClic
 fun androidx.compose.foundation.layout.RowScope.SecondaryAction(label: String, icon: ImageVector, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
-    val focused = interaction.isFocused()
+    val focused = interaction.isHighlighted()
     val hovered = interaction.isHovered()
     Row(
         Modifier.weight(1f)
@@ -854,7 +1089,14 @@ private data class TabSpec(val label: String, val tab: DetailTab?, val badge: St
  * text, over a hairline that runs the full width of the view.
  */
 @Composable
-private fun DetailTabBar(app: AppState, game: Game, selected: DetailTab, mediaCount: Int, onSelect: (DetailTab) -> Unit) {
+private fun DetailTabBar(
+    app: AppState,
+    game: Game,
+    selected: DetailTab,
+    mediaCount: Int,
+    selectedFocus: androidx.compose.ui.focus.FocusRequester,
+    onSelect: (DetailTab) -> Unit,
+) {
     val colors = LocalRomMCartColors.current
     val fileCount = remember(game.id) { app.gameFiles(game).size }
     val saveCount = remember(game.id, game.localPath) { app.saveDataCount(game) }
@@ -876,11 +1118,14 @@ private fun DetailTabBar(app: AppState, game: Game, selected: DetailTab, mediaCo
         Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp).background(colors.onFaint.copy(alpha = 0.25f)))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
             specs.forEach { spec ->
+                val isSelected = spec.tab != null && spec.tab == selected
                 TabItem(
                     spec,
-                    selected = spec.tab != null && spec.tab == selected,
+                    selected = isSelected,
                     enabled = spec.tab != null,
                     barCoords = barCoords,
+                    // Only the selected tab carries the requester, so trigger-switching lands focus on it.
+                    focusRequester = if (isSelected) selectedFocus else null,
                     onBounds = { left, width -> spec.tab?.let { tabBounds[it] = left to width } },
                 ) { spec.tab?.let(onSelect) }
             }
@@ -913,6 +1158,7 @@ private fun TabItem(
     selected: Boolean,
     enabled: Boolean,
     barCoords: androidx.compose.ui.layout.LayoutCoordinates?,
+    focusRequester: androidx.compose.ui.focus.FocusRequester? = null,
     onBounds: (Dp, Dp) -> Unit,
     onClick: () -> Unit,
 ) {
@@ -920,16 +1166,21 @@ private fun TabItem(
     val density = LocalDensity.current
     val interaction = rememberInteraction()
     val hovered = enabled && interaction.isHovered()
-    // Hovering previews the active look (stark white title) without the underline, which only the
-    // actually-selected tab gets.
-    val active = selected || hovered
+    val focused = enabled && interaction.isHighlighted()
+    // Hovering/focusing previews the active look (stark white title) without the underline, which only
+    // the actually-selected tab gets.
+    val active = selected || hovered || focused
     val textColor = when {
         active -> Color.White
         enabled -> colors.onMuted
         else -> colors.onFaint
     }
     Column(
-        (if (enabled) Modifier.hoverable(interaction).clickable(interactionSource = interaction, indication = null) { onClick() } else Modifier)
+        (if (enabled)
+            Modifier
+                .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+                .focusItem(interaction, onConfirm = onClick)
+        else Modifier)
             // Size to the title so the reported width spans just this tab, not the whole row.
             .width(androidx.compose.foundation.layout.IntrinsicSize.Max)
             .onGloballyPositioned { coords ->

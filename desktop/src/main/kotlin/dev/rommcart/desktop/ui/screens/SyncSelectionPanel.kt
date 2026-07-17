@@ -1,6 +1,7 @@
 package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,9 +9,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.material3.Switch
@@ -56,7 +57,7 @@ fun SyncSelectionPanel(
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(end = 14.dp),
             state = listState,
-            verticalArrangement = Arrangement.spacedBy(Tokens.SpaceSm),
+            verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd),
         ) {
             if (showHeader) {
                 item {
@@ -72,16 +73,16 @@ fun SyncSelectionPanel(
 
             if (platforms.isEmpty()) {
                 item { Text("No platforms with games found on the server.", color = colors.onMuted) }
-            }
-
-            items(platforms, key = { "p-${it.id}" }) { platform ->
-                GlassPanel(Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(platform.displayName, color = colors.onBase)
-                            Text("${platform.romCount} games", color = colors.onFaint, fontSize = Tokens.FontXs)
+            } else {
+                // All platforms in one panel, separated by dividers.
+                item {
+                    GlassPanel(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            platforms.forEachIndexed { i, platform ->
+                                if (i > 0) SyncDivider()
+                                SyncRow(platform.displayName, "${platform.romCount} games", platform.syncEnabled) { app.setPlatformSyncEnabled(platform.id, it) }
+                            }
                         }
-                        Switch(checked = platform.syncEnabled, onCheckedChange = { app.setPlatformSyncEnabled(platform.id, it) })
                     }
                 }
             }
@@ -92,18 +93,17 @@ fun SyncSelectionPanel(
                         "Collections",
                         color = colors.onBase,
                         fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
                     )
                 }
-                items(selectableCollections, key = { "c-${it.id}" }) { collection ->
-                    val id = collection.id!!
+                item {
                     GlassPanel(Modifier.fillMaxWidth()) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(collection.name, color = colors.onBase)
-                                Text("${collection.romCount} games", color = colors.onFaint, fontSize = Tokens.FontXs)
+                        Column(Modifier.fillMaxWidth()) {
+                            selectableCollections.forEachIndexed { i, collection ->
+                                val id = collection.id!!
+                                if (i > 0) SyncDivider()
+                                SyncRow(collection.name, "${collection.romCount} games", id in followed) { app.toggleFollowedCollection(id) }
                             }
-                            Switch(checked = id in followed, onCheckedChange = { app.toggleFollowedCollection(id) })
                         }
                     }
                 }
@@ -115,4 +115,26 @@ fun SyncSelectionPanel(
             modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
         )
     }
+}
+
+/** One platform/collection row: name + game count on the left, a sync toggle on the right. */
+@Composable
+private fun SyncRow(title: String, subtitle: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
+    val colors = LocalRomMCartColors.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Text(title, color = colors.onBase, fontSize = Tokens.FontMd)
+            Text(subtitle, color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 3.dp))
+        }
+        Switch(checked = checked, onCheckedChange = onToggle)
+    }
+}
+
+/** Hairline between two rows within a sync panel. */
+@Composable
+private fun SyncDivider() {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(LocalRomMCartColors.current.onFaint.copy(alpha = 0.15f)))
 }

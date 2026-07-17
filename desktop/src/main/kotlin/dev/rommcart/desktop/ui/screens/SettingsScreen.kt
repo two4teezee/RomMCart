@@ -1,13 +1,16 @@
 package dev.rommcart.desktop.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,50 +22,68 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.rommcart.core.api.ConnectionState
 import dev.rommcart.core.emulator.EmulatorRegistry
+import dev.rommcart.core.prefs.BorderThickness
 import dev.rommcart.core.prefs.BoxArtStyle
 import dev.rommcart.core.prefs.ThemeMode
 import dev.rommcart.desktop.app.AppState
 import dev.rommcart.desktop.app.Screen
 import dev.rommcart.desktop.input.LocalFocusActions
+import dev.rommcart.desktop.theme.BoxArtTile
 import dev.rommcart.desktop.theme.GlassPanel
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.toColorOrNull
 import dev.rommcart.desktop.theme.toHexString
+import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.highlightBorder
+import dev.rommcart.desktop.ui.highlightBorderColor
+import dev.rommcart.desktop.ui.highlightBorderWidth
 import dev.rommcart.desktop.ui.hoverButton
+import dev.rommcart.desktop.ui.hoverHighlight
 import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.isHovered
 import dev.rommcart.desktop.ui.rememberInteraction
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private enum class SettingsSection(val label: String) {
@@ -71,6 +92,11 @@ private enum class SettingsSection(val label: String) {
 
 @Composable
 fun SettingsScreen(app: AppState) {
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.B to "Back",
+        dev.rommcart.desktop.input.InputButton.A to "Change",
+    )
     val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     var section by remember { mutableStateOf(SettingsSection.SERVER) }
@@ -103,9 +129,14 @@ private fun SidebarItem(label: String, active: Boolean, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard))
+        Modifier.fillMaxWidth()
+            .focusGlow(interaction, RoundedCornerShape(Tokens.RadiusCard))
+            .clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (active || focused) colors.surfaceStrong else Color.Transparent)
+            // Subtle mouse-hover veil (mouse modality only), matching the nav rail items.
+            .hoverHighlight(hovered && !active && !focused)
             .focusItem(interaction, onConfirm = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
@@ -119,8 +150,8 @@ private fun ServerSection(app: AppState) {
     val conn by app.connectionState.collectAsState()
     var showReEnterCredentials by remember { mutableStateOf(false) }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
-        item { SectionTitle("RomM Server") }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
+        item { SectionTitle("Server") }
         if (conn is ConnectionState.SessionExpired) {
             item {
                 GlassPanel(Modifier.fillMaxWidth()) {
@@ -137,13 +168,20 @@ private fun ServerSection(app: AppState) {
             }
         }
         item {
-            GlassPanel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp)) {
-                    InfoField("Server URL", settings.serverUrl ?: "Not configured")
-                    InfoField("User", settings.username ?: "-")
-                    InfoField("Status", connectionLabel(conn))
-                    InfoField("Device ID", settings.deviceId?.take(24) ?: "-")
-                    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsGroup("RomM Server") {
+                SettingRow("Server URL", settings.serverUrl ?: "Not configured")
+                SettingsDivider()
+                SettingRow("Signed in as", settings.username ?: "—")
+                SettingsDivider()
+                SettingRow("Status", connectionLabel(conn))
+                SettingsDivider()
+                SettingRow("Device ID", settings.deviceId?.take(24) ?: "—")
+            }
+        }
+        item {
+            SettingsGroup {
+                SettingRow("Manage connection", "Sync your library, re-authenticate, or point at a different server") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip("Sync Library", false) { app.syncLibrary() }
                         FilterChip("Re-Enter Credentials", false) { showReEnterCredentials = true }
                         FilterChip("Reconfigure", false) { app.navigate(Screen.FirstRun) }
@@ -162,7 +200,6 @@ private data class PendingDirChange(val kind: StorageDir, val newPath: String)
 
 @Composable
 private fun StorageSection(app: AppState) {
-    val colors = LocalRomMCartColors.current
     val settings by app.settingsFlow.collectAsState()
     var pending by remember { mutableStateOf<PendingDirChange?>(null) }
 
@@ -176,24 +213,20 @@ private fun StorageSection(app: AppState) {
         }
     }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
         item { SectionTitle("Storage") }
         item {
-            GlassPanel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    DirectoryRow("ROMs directory", settings.effectiveRomsDir) { choose(StorageDir.ROMS, settings.effectiveRomsDir) }
-                    DirectoryRow("BIOS directory", settings.effectiveBiosDir) { choose(StorageDir.BIOS, settings.effectiveBiosDir) }
-                    DirectoryRow("Image cache", settings.effectiveImageCacheDir) { choose(StorageDir.IMAGES, settings.effectiveImageCacheDir) }
-                }
+            SettingsGroup("Folders") {
+                SettingRow("ROMs directory", settings.effectiveRomsDir) { FilterChip("Change", false) { choose(StorageDir.ROMS, settings.effectiveRomsDir) } }
+                SettingsDivider()
+                SettingRow("BIOS directory", settings.effectiveBiosDir) { FilterChip("Change", false) { choose(StorageDir.BIOS, settings.effectiveBiosDir) } }
+                SettingsDivider()
+                SettingRow("Image cache", settings.effectiveImageCacheDir) { FilterChip("Change", false) { choose(StorageDir.IMAGES, settings.effectiveImageCacheDir) } }
             }
         }
         item {
-            GlassPanel(Modifier.fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Concurrent downloads", color = colors.onBase)
-                        Text("Applies to newly started downloads", color = colors.onFaint, fontSize = Tokens.FontXs)
-                    }
+            SettingsGroup("Downloads") {
+                SettingRow("Concurrent downloads", "Applies to newly started downloads") {
                     Stepper(settings.maxConcurrentDownloads, 1, 8) { app.setConcurrentDownloads(it) }
                 }
             }
@@ -206,18 +239,6 @@ private fun StorageSection(app: AppState) {
             onKeep = { app.changeStorageDirectory(change.kind, change.newPath, moveContents = false); pending = null },
             onCancel = { pending = null },
         )
-    }
-}
-
-@Composable
-private fun DirectoryRow(label: String, value: String, onChange: () -> Unit) {
-    val colors = LocalRomMCartColors.current
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, color = colors.onFaint, fontSize = Tokens.FontXs)
-            Text(value, color = colors.onBase, fontSize = Tokens.FontMd)
-        }
-        FilterChip("Change", false, onClick = onChange)
     }
 }
 
@@ -259,52 +280,312 @@ private fun MoveContentsDialog(onMove: () -> Unit, onKeep: () -> Unit, onCancel:
 @Composable
 private fun DisplaySection(app: AppState) {
     val settings by app.settingsFlow.collectAsState()
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
-        item { SectionTitle("Display") }
-        item {
-            GlassPanel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Theme", color = LocalRomMCartColors.current.onMuted, fontSize = Tokens.FontSm)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ThemeMode.entries.forEach { mode ->
-                            FilterChip(mode.name.lowercase().replaceFirstChar { it.uppercase() }, settings.theme == mode) {
-                                app.settings.update { it.copy(theme = mode) }
-                            }
-                        }
+    val themeOptions = remember { ThemeMode.entries.map { it to it.name.lowercase().replaceFirstChar { c -> c.uppercase() } } }
+    val hintBarOptions = remember { dev.rommcart.core.prefs.GamepadHintBarMode.entries.map { it to it.name.lowercase().replaceFirstChar { c -> c.uppercase() } } }
+    val strengthSel = listOf(0.6f, 1.0f, 1.4f).minByOrNull { kotlin.math.abs(it - settings.focusGlowIntensity) } ?: 1.0f
+    // "Display" heading spans the top; below it, scrollable settings on the left and a live preview on
+    // the right. The preview's caption + panel mirror a left group, so their panels line up.
+    Column(Modifier.fillMaxSize()) {
+        SectionTitle("Display")
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
+        LazyColumn(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
+            item {
+                SettingsGroup("Appearance") {
+                    SettingRow("Box art style", "How game covers are rendered in the library") {
+                        SettingsDropdown(settings.boxArtStyle, listOf(BoxArtStyle.COVER to "Cover", BoxArtStyle.BOX_3D to "3D Box")) { app.settings.update { s -> s.copy(boxArtStyle = it) } }
                     }
-                    Text("Box art style", color = LocalRomMCartColors.current.onMuted, fontSize = Tokens.FontSm)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip("Cover", settings.boxArtStyle == BoxArtStyle.COVER) { app.settings.update { it.copy(boxArtStyle = BoxArtStyle.COVER) } }
-                        FilterChip("3D Box", settings.boxArtStyle == BoxArtStyle.BOX_3D) { app.settings.update { it.copy(boxArtStyle = BoxArtStyle.BOX_3D) } }
+                    SettingsDivider()
+                    SettingRow("Theme", "Overall light or dark appearance") {
+                        SettingsDropdown(settings.theme, themeOptions) { app.settings.update { s -> s.copy(theme = it) } }
                     }
+                    SettingsDivider()
                     HighlightColorRow(app, settings.highlightColor)
+                    SettingsDivider()
+                    SettingRow("Gamepad hint bar", "Smart shows the button bar only while a controller is connected") {
+                        SettingsDropdown(settings.gamepadHintBar, hintBarOptions) { app.settings.update { s -> s.copy(gamepadHintBar = it) } }
+                    }
+                }
+            }
+            item {
+                SettingsGroup("Border highlight") {
+                    SettingToggle("Border highlight", "A solid accent border on the focused / hovered element", settings.borderHighlightEnabled) { app.settings.update { it.copy(borderHighlightEnabled = !it.borderHighlightEnabled) } }
+                    if (settings.borderHighlightEnabled) {
+                        SettingsDivider()
+                        SettingToggle("Show on mouse over", "Highlight the element under the cursor", settings.borderHighlightOnHover) { app.settings.update { it.copy(borderHighlightOnHover = !it.borderHighlightOnHover) } }
+                        SettingsDivider()
+                        SettingToggle("Show on gamepad attention", "Highlight the element the controller is on", settings.borderHighlightOnGamepad) { app.settings.update { it.copy(borderHighlightOnGamepad = !it.borderHighlightOnGamepad) } }
+                        SettingsDivider()
+                        SettingRow("Border thickness", "How thick the highlight border is drawn") {
+                            SettingsDropdown(
+                                settings.borderHighlightThickness,
+                                listOf(
+                                    BorderThickness.NONE to "None",
+                                    BorderThickness.THIN to "Thin",
+                                    BorderThickness.MEDIUM to "Medium",
+                                    BorderThickness.LARGE to "Large",
+                                    BorderThickness.XL to "XL",
+                                ),
+                            ) { app.settings.update { s -> s.copy(borderHighlightThickness = it) } }
+                        }
+                        SettingsDivider()
+                        AccentColorRow("Border color", settings.borderHighlightColor) { hex -> app.settings.update { it.copy(borderHighlightColor = hex) } }
+                    }
+                }
+            }
+            item {
+                SettingsGroup("Focus glow") {
+                    SettingToggle("Focus glow", "A soft glow that blooms outward from the border", settings.focusGlowEnabled) { app.settings.update { it.copy(focusGlowEnabled = !it.focusGlowEnabled) } }
+                    if (settings.focusGlowEnabled) {
+                        SettingsDivider()
+                        SettingToggle("Show on mouse over", "Glow the element under the cursor", settings.focusGlowOnHover) { app.settings.update { it.copy(focusGlowOnHover = !it.focusGlowOnHover) } }
+                        SettingsDivider()
+                        SettingToggle("Show on gamepad attention", "Glow the element the controller is on", settings.focusGlowOnGamepad) { app.settings.update { it.copy(focusGlowOnGamepad = !it.focusGlowOnGamepad) } }
+                        SettingsDivider()
+                        SettingRow("Glow strength", "How intense the glow appears") {
+                            SettingsDropdown(strengthSel, listOf(0.6f to "Subtle", 1.0f to "Normal", 1.4f to "Bold")) { app.settings.update { s -> s.copy(focusGlowIntensity = it) } }
+                        }
+                        SettingsDivider()
+                        AccentColorRow("Glow color", settings.focusGlowColor) { hex -> app.settings.update { it.copy(focusGlowColor = hex) } }
+                    }
                 }
             }
         }
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            GroupCaption("Preview")
+            HighlightPreview(Modifier.weight(1f).fillMaxWidth())
+        }
+        }
+    }
+}
+
+/**
+ * Live preview for the highlight/glow settings: a sample box art and a few buttons the user can hover or
+ * focus to see the current border + glow. They use the same [isHighlighted]/[focusGlow]/[highlightBorder]
+ * plumbing as the real UI, so they reflect the settings the moment they change.
+ */
+@Composable
+private fun HighlightPreview(modifier: Modifier = Modifier) {
+    val colors = LocalRomMCartColors.current
+    GlassPanel(modifier.fillMaxWidth()) {
+        // Contents vertically centred within the panel.
+        Column(
+            Modifier.fillMaxSize().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "Hover or focus these to preview your highlight and glow.",
+                color = colors.onFaint,
+                fontSize = Tokens.FontXs,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+            PreviewBoxArt()
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                PreviewPill("Play")
+                PreviewCircle(Icons.Filled.Download)
+                PreviewCircle(Icons.Filled.Favorite)
+                PreviewCircle(Icons.Filled.Star)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip("Files", active = false, outlined = true) {}
+                FilterChip("Media", active = true, outlined = true) {}
+            }
+        }
+    }
+}
+
+/** A focusable sample box art that zooms + highlights like a real GameCard cover. */
+@Composable
+private fun PreviewBoxArt() {
+    val interaction = rememberInteraction()
+    val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
+    val highlighted = interaction.isHighlighted()
+    val scale by animateFloatAsState(
+        targetValue = if (focused || hovered) Tokens.FocusScale else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+        label = "previewScale",
+    )
+    Box(Modifier.width(130.dp).focusItem(interaction, onConfirm = {})) {
+        // Glow on its own layer scaled in lockstep with the art (matches GameCard).
+        Box(Modifier.matchParentSize().scale(scale).focusGlow(interaction, RoundedCornerShape(Tokens.RadiusArt)))
+        BoxArtTile(
+            painter = null,
+            title = "Sample Game",
+            focused = highlighted,
+            hovered = hovered,
+            scaleOverride = scale,
+            highlightColor = highlightBorderColor(),
+            highlightWidth = highlightBorderWidth(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** A surface pill sample button. */
+@Composable
+private fun PreviewPill(label: String) {
+    val colors = LocalRomMCartColors.current
+    val interaction = rememberInteraction()
+    val focused = interaction.isHighlighted()
+    val hovered = interaction.isHovered()
+    val pill = RoundedCornerShape(Tokens.RadiusPill)
+    Row(
+        Modifier.height(40.dp)
+            .focusGlow(interaction, pill)
+            .clip(pill)
+            .background(if (focused) colors.surfaceStrong else colors.surface)
+            .hoverHighlight(hovered && !focused)
+            .highlightBorder(focused, pill, colors.onMuted.copy(alpha = 0.4f))
+            .focusItem(interaction, onConfirm = {})
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.PlayArrow, null, tint = if (focused) colors.primary else colors.onMuted, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = if (focused) colors.onBase else colors.onMuted, fontWeight = FontWeight.SemiBold, fontSize = Tokens.FontSm)
+    }
+}
+
+/** A circular sample button. */
+@Composable
+private fun PreviewCircle(icon: ImageVector) {
+    val colors = LocalRomMCartColors.current
+    val interaction = rememberInteraction()
+    val focused = interaction.isHighlighted()
+    val hovered = interaction.isHovered()
+    Box(
+        Modifier.size(40.dp)
+            .focusGlow(interaction, CircleShape)
+            .clip(CircleShape)
+            .background(if (focused) colors.surfaceStrong else colors.surface)
+            .hoverHighlight(hovered && !focused)
+            .highlightBorder(focused, CircleShape, colors.onMuted.copy(alpha = 0.4f))
+            .focusItem(interaction, onConfirm = {}),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, tint = if (focused) colors.primary else colors.onMuted, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** Accent-color picker (border/glow): a hue slider, with "Follow accent" to reset to null. */
+@Composable
+private fun AccentColorRow(label: String, colorHex: String?, onSet: (String?) -> Unit) {
+    ColorSlider(label, colorHex, resetLabel = "Follow accent", onSet = onSet)
+}
+
+// Hue-slider colours use a fixed saturation/lightness; picking snaps to [ColorSliderSteps] discrete hues.
+private const val ColorSliderSat = 0.7f
+private const val ColorSliderLight = 0.55f
+private const val ColorSliderSteps = 24
+
+private fun hueColor(hueDeg: Float): Color = Color.hsl(hueDeg.coerceIn(0f, 359.999f), ColorSliderSat, ColorSliderLight)
+
+private fun snapHue(hueDeg: Float): Float {
+    val inc = 360f / ColorSliderSteps
+    return ((hueDeg / inc).roundToInt().mod(ColorSliderSteps)) * inc
+}
+
+/** Hue angle (0–360) of a colour, for placing the slider thumb. */
+private fun Color.hueDegrees(): Float {
+    val hsb = FloatArray(3)
+    java.awt.Color.RGBtoHSB((red * 255).roundToInt(), (green * 255).roundToInt(), (blue * 255).roundToInt(), hsb)
+    return hsb[0] * 360f
+}
+
+/**
+ * Argosy-style colour picker: a horizontal hue-gradient bar that snaps to [ColorSliderSteps] discrete
+ * hues. Drag/click to pick; a controller steps hues with Left/Right while the bar is focused. [onSet]
+ * receives the "#RRGGBB" hex, or null via the reset chip.
+ */
+@Composable
+private fun ColorSlider(label: String, colorHex: String?, resetLabel: String, onSet: (String?) -> Unit) {
+    val colors = LocalRomMCartColors.current
+    val current = colorHex?.toColorOrNull()
+    val currentHue = current?.hueDegrees()
+    val gradient = remember { (0..36).map { hueColor(it * 360f / 36) } }
+    val shape = RoundedCornerShape(Tokens.RadiusSm)
+    val interaction = rememberInteraction()
+    val focused = interaction.isFocused()
+    var barWidth by remember { mutableStateOf(0) }
+    // Read latest values inside the (Unit-keyed) pointer loop without capturing stale ones.
+    val latestHex by rememberUpdatedState(colorHex)
+    val latestOnSet by rememberUpdatedState(onSet)
+
+    fun apply(hueDeg: Float) {
+        val hex = hueColor(snapHue(hueDeg)).toHexString()
+        if (hex != latestHex) latestOnSet(hex)
+    }
+    fun step(dir: Int) {
+        val base = currentHue ?: colors.primary.hueDegrees()
+        onSet(hueColor(snapHue(base) + dir * (360f / ColorSliderSteps)).toHexString())
+    }
+    // Controller: Left/Right step the hue while the bar is focused (consumed so focus doesn't move).
+    dev.rommcart.desktop.input.ScreenInputHandler(dev.rommcart.desktop.input.InputDispatcher.PRIORITY_SCREEN + 20) { e ->
+        if (!focused) return@ScreenInputHandler false
+        when (e) {
+            dev.rommcart.desktop.input.InputEvent.LEFT -> { step(-1); true }
+            dev.rommcart.desktop.input.InputEvent.RIGHT -> { step(1); true }
+            else -> false
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = colors.onBase, fontSize = Tokens.FontMd)
+            if (current != null) {
+                Box(Modifier.size(20.dp).clip(CircleShape).background(current).border(1.dp, colors.onMuted.copy(alpha = 0.4f), CircleShape))
+            } else {
+                Text(resetLabel, color = colors.onFaint, fontSize = Tokens.FontSm)
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().height(28.dp)
+                .focusGlow(interaction, shape)
+                .clip(shape)
+                .background(Brush.horizontalGradient(gradient))
+                .then(if (focused) Modifier.border(2.dp, Color.White, shape) else Modifier)
+                .onSizeChanged { barWidth = it.width }
+                .focusable(interactionSource = interaction)
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull()
+                            if (ch != null && ch.pressed && barWidth > 0) apply((ch.position.x / barWidth).coerceIn(0f, 1f) * 360f)
+                        }
+                    }
+                },
+        ) {
+            if (currentHue != null && barWidth > 0) {
+                val pos = (snapHue(currentHue) / 360f).coerceIn(0f, 1f)
+                Box(Modifier.fillMaxWidth(pos)) {
+                    Box(
+                        Modifier.align(Alignment.CenterEnd).size(14.dp, 28.dp)
+                            .background(Color.White, RoundedCornerShape(3.dp))
+                            .border(2.dp, Color.Black.copy(alpha = 0.35f), RoundedCornerShape(3.dp)),
+                    )
+                }
+            }
+        }
+        FilterChip(resetLabel, false) { onSet(null) }
     }
 }
 
 @Composable
 private fun WidgetsSection(app: AppState) {
-    val colors = LocalRomMCartColors.current
     val settings by app.settingsFlow.collectAsState()
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
         item { SectionTitle("Widgets") }
         item {
-            GlassPanel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("Choose which widgets appear on the Home screen.", color = colors.onMuted, fontSize = Tokens.FontSm)
-                    dev.rommcart.desktop.ui.widgets.AllWidgets.forEach { w ->
-                        val enabled = w.id in settings.enabledWidgetIds
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            ToggleRow(w.title, enabled) {
-                                app.settings.update {
-                                    val ids = it.enabledWidgetIds.toMutableList()
-                                    if (w.id in ids) ids.remove(w.id) else ids.add(w.id)
-                                    it.copy(enabledWidgetIds = ids)
-                                }
-                            }
-                            Text(w.description, color = colors.onFaint, fontSize = Tokens.FontXs)
+            SettingsGroup("Home screen widgets") {
+                dev.rommcart.desktop.ui.widgets.AllWidgets.forEachIndexed { i, w ->
+                    if (i > 0) SettingsDivider()
+                    SettingToggle(w.title, w.description, w.id in settings.enabledWidgetIds) {
+                        app.settings.update {
+                            val ids = it.enabledWidgetIds.toMutableList()
+                            if (w.id in ids) ids.remove(w.id) else ids.add(w.id)
+                            it.copy(enabledWidgetIds = ids)
                         }
                     }
                 }
@@ -313,59 +594,11 @@ private fun WidgetsSection(app: AppState) {
     }
 }
 
-/** Curated preset swatches; first entry mirrors the theme's default purple. */
-private val HighlightPresets = listOf(
-    Tokens.Primary,
-    Color(0xFF5B8DEF), // blue
-    Color(0xFF3EC6C0), // teal
-    Color(0xFF5BD98A), // green
-    Color(0xFFE0954F), // orange
-    Color(0xFFE85B7A), // rose
-    Color(0xFFD65BC4), // magenta
-    Color(0xFFE8C24B), // amber
-)
-
 @Composable
 private fun HighlightColorRow(app: AppState, highlightColor: String?) {
-    val colors = LocalRomMCartColors.current
-    val selectedHex = (highlightColor?.toColorOrNull() ?: colors.primary).toHexString()
-    var hexInput by remember(highlightColor) { mutableStateOf(highlightColor ?: colors.primary.toHexString()) }
-    var hexError by remember(highlightColor) { mutableStateOf(false) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Highlight color", color = colors.onMuted, fontSize = Tokens.FontSm)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            HighlightPresets.forEach { preset ->
-                ColorSwatch(preset, selected = preset.toHexString() == selectedHex) {
-                    app.settings.update { it.copy(highlightColor = preset.toHexString()) }
-                }
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(120.dp)) {
-                SmallTextField(hexInput, "#RRGGBB") { hexInput = it; hexError = false }
-            }
-            FilterChip("Apply", false) {
-                val parsed = hexInput.toColorOrNull()
-                if (parsed != null) app.settings.update { it.copy(highlightColor = parsed.toHexString()) } else hexError = true
-            }
-            FilterChip("Reset to default", false) { app.settings.update { it.copy(highlightColor = null) } }
-        }
-        if (hexError) Text("Enter a valid hex color, e.g. #8B74E8", color = Tokens.Danger, fontSize = Tokens.FontXs)
+    ColorSlider("Theme Color", highlightColor, resetLabel = "Reset to default") { hex ->
+        app.settings.update { it.copy(highlightColor = hex) }
     }
-}
-
-@Composable
-private fun ColorSwatch(color: Color, selected: Boolean, onClick: () -> Unit) {
-    val interaction = rememberInteraction()
-    val focused = interaction.isFocused()
-    Box(
-        Modifier.size(28.dp)
-            .clip(CircleShape)
-            .background(color)
-            .border(if (selected || focused) 2.dp else 0.dp, Color.White.copy(alpha = if (selected) 0.9f else 0.5f), CircleShape)
-            .focusItem(interaction, onConfirm = onClick),
-    )
 }
 
 @Composable
@@ -383,40 +616,44 @@ private fun EmulatorsSection(app: AppState) {
 
     Column(Modifier.fillMaxSize()) {
         SectionTitle("Emulators")
-        Spacer(Modifier.height(Tokens.SpaceSm))
-        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
-            // Left column: emulator list + actions.
-            Column(Modifier.weight(1f).fillMaxHeight()) {
-                if (emulators.isEmpty()) {
-                    Text("No emulators yet. Rescan to auto-detect, or add one manually.", color = colors.onMuted, modifier = Modifier.padding(vertical = 8.dp))
-                } else {
-                    Text("Drag to reorder", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(bottom = 6.dp))
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
+            // Left: the emulators list (one panel, divider-separated) + actions beneath.
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GroupCaption("Emulators")
+                GlassPanel(Modifier.weight(1f).fillMaxWidth()) {
+                    if (emulators.isEmpty()) {
+                        Box(Modifier.fillMaxSize().padding(16.dp)) {
+                            Text("No emulators yet. Rescan to auto-detect, or add one manually.", color = colors.onMuted, fontSize = Tokens.FontSm)
+                        }
+                    } else {
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            itemsIndexed(emulators, key = { _, e -> e.id }) { i, emu ->
+                                if (i > 0) SettingsDivider()
+                                EmulatorRow(emu, selected?.id == emu.id, onClick = { selectedId = emu.id }, onEdit = { editing = emu })
+                            }
+                        }
+                    }
                 }
-                ReorderableEmulatorColumn(
-                    modifier = Modifier.weight(1f),
-                    emulators = emulators,
-                    selectedId = selected?.id,
-                    onSelect = { selectedId = it },
-                    onReordered = { app.reorderEmulators(it) },
-                    onEdit = { editing = it },
-                )
-                Spacer(Modifier.height(Tokens.SpaceSm))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip("Add Emulator", false) { showAdd = true }
                     FilterChip("Rescan", false) { app.detectEmulators() }
                     if (selected != null) FilterChip("Remove", false) { confirmRemove = true }
                 }
             }
-            // Right column: platform assignments for the selected emulator.
-            Column(Modifier.weight(1.3f).fillMaxHeight()) {
-                if (selected == null) {
-                    Text("Select an emulator to assign platforms.", color = colors.onMuted)
-                } else {
-                    Text("Platforms for ${selected.name}", color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 8.dp))
-                    Text("Assign platforms to this emulator. RetroArch lets you pick a core per platform.", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(bottom = 8.dp))
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceSm)) {
-                        items(library.browsablePlatforms, key = { it.id }) { platform ->
-                            PlatformAssignmentRow(app, platform, selected, library.platformConfigs[platform.id])
+            // Right: platform assignments for the selected emulator (one panel, divider-separated).
+            Column(Modifier.weight(1.3f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GroupCaption(if (selected == null) "Platform assignments" else "Platforms for ${selected.name}")
+                GlassPanel(Modifier.weight(1f).fillMaxWidth()) {
+                    if (selected == null) {
+                        Box(Modifier.fillMaxSize().padding(16.dp)) {
+                            Text("Select an emulator to assign platforms.", color = colors.onMuted, fontSize = Tokens.FontSm)
+                        }
+                    } else {
+                        LazyColumn(Modifier.fillMaxSize()) {
+                            itemsIndexed(library.browsablePlatforms, key = { _, p -> p.id }) { i, platform ->
+                                if (i > 0) SettingsDivider()
+                                PlatformAssignmentRow(app, platform, selected, library.platformConfigs[platform.id])
+                            }
                         }
                     }
                 }
@@ -435,67 +672,6 @@ private fun EmulatorsSection(app: AppState) {
             onConfirm = { app.removeEmulator(selected.id); confirmRemove = false },
             onCancel = { confirmRemove = false },
         )
-    }
-}
-
-@Composable
-private fun ReorderableEmulatorColumn(
-    modifier: Modifier,
-    emulators: List<dev.rommcart.core.model.Emulator>,
-    selectedId: String?,
-    onSelect: (String) -> Unit,
-    onReordered: (List<String>) -> Unit,
-    onEdit: (dev.rommcart.core.model.Emulator) -> Unit,
-) {
-    val items = remember { mutableStateListOf<dev.rommcart.core.model.Emulator>() }
-    var draggedId by remember { mutableStateOf<String?>(null) }
-    var draggedIndex by remember { mutableStateOf(-1) }
-    var offsetY by remember { mutableStateOf(0f) }
-    val itemHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { 74.dp.toPx() }
-
-    LaunchedEffect(emulators) {
-        if (draggedId == null) { items.clear(); items.addAll(emulators) }
-    }
-
-    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(Tokens.SpaceSm)) {
-        itemsIndexed(items, key = { _, e -> e.id }) { _, emu ->
-            val isDragged = emu.id == draggedId
-            Box(
-                Modifier
-                    .zIndex(if (isDragged) 1f else 0f)
-                    .graphicsLayer { translationY = if (isDragged) offsetY else 0f }
-                    .pointerInput(emu.id) {
-                        detectDragGestures(
-                            onDragStart = {
-                                draggedId = emu.id
-                                draggedIndex = items.indexOfFirst { it.id == emu.id }
-                                offsetY = 0f
-                            },
-                            onDragEnd = {
-                                onReordered(items.map { it.id })
-                                draggedId = null; draggedIndex = -1; offsetY = 0f
-                            },
-                            onDragCancel = { draggedId = null; draggedIndex = -1; offsetY = 0f },
-                            onDrag = { change, amount ->
-                                change.consume()
-                                offsetY += amount.y
-                                while (draggedIndex > 0 && offsetY < -itemHeightPx / 2) {
-                                    val moved = items.removeAt(draggedIndex)
-                                    items.add(draggedIndex - 1, moved)
-                                    draggedIndex -= 1; offsetY += itemHeightPx
-                                }
-                                while (draggedIndex < items.size - 1 && offsetY > itemHeightPx / 2) {
-                                    val moved = items.removeAt(draggedIndex)
-                                    items.add(draggedIndex + 1, moved)
-                                    draggedIndex += 1; offsetY -= itemHeightPx
-                                }
-                            },
-                        )
-                    },
-            ) {
-                EmulatorListItem(emu, selectedId == emu.id, onClick = { onSelect(emu.id) }, onEdit = { onEdit(emu) })
-            }
-        }
     }
 }
 
@@ -523,36 +699,33 @@ private fun ConfirmDialog(
 }
 
 @Composable
-private fun EmulatorListItem(emu: dev.rommcart.core.model.Emulator, selected: Boolean, onClick: () -> Unit, onEdit: () -> Unit) {
+private fun EmulatorRow(emu: dev.rommcart.core.model.Emulator, selected: Boolean, onClick: () -> Unit, onEdit: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
-    val focused = interaction.isFocused()
+    val focused = interaction.isHighlighted()
     val hovered = interaction.isHovered()
-    Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard))
-            .background(if (selected) colors.surfaceStrong else if (focused) colors.surface else colors.panel)
+    Row(
+        Modifier.fillMaxWidth()
+            .background(if (selected) colors.surfaceStrong else Color.Transparent)
+            .hoverHighlight(hovered && !selected && !focused)
             .focusItem(interaction, onConfirm = onClick, onContext = onEdit)
-            .padding(14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(emu.name, color = if (selected) colors.primary else colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                if (emu.manuallyAdded) Text("manual", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(end = 8.dp))
+                Text(emu.name, color = if (selected) colors.primary else colors.onBase, fontSize = Tokens.FontMd, fontWeight = FontWeight.SemiBold)
+                if (emu.manuallyAdded) Text("  ·  manual", color = colors.onFaint, fontSize = Tokens.FontXs)
             }
-            Text(emu.executablePath, color = colors.onFaint, fontSize = Tokens.FontXs, maxLines = 1)
+            Text(emu.executablePath, color = colors.onFaint, fontSize = Tokens.FontXs, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
             Text(emu.kind.name, color = colors.accent, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
         }
-        if (hovered || focused) {
-            Icon(
-                Icons.Filled.Edit,
-                contentDescription = "Edit ${emu.name}",
-                tint = colors.onMuted,
-                modifier = Modifier.align(Alignment.TopEnd)
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .hoverButton(onClick = onEdit),
-            )
-        }
+        Icon(
+            Icons.Filled.Edit,
+            contentDescription = "Edit ${emu.name}",
+            tint = if (hovered || focused) colors.onMuted else colors.onFaint.copy(alpha = 0.5f),
+            modifier = Modifier.size(28.dp).clip(CircleShape).hoverButton(onClick = onEdit).padding(5.dp),
+        )
     }
 }
 
@@ -568,24 +741,25 @@ private fun PlatformAssignmentRow(
     val assignedElsewhere = config != null && config.emulatorId != emulator.id
     val elsewhereName = if (assignedElsewhere) app.library.value.emulators.firstOrNull { it.id == config!!.emulatorId }?.name else null
 
-    GlassPanel(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(platform.displayName, color = colors.onBase)
-                when {
-                    assignedHere && emulator.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH ->
-                        CoreSelector(app, platform, emulator, config?.coreId)
-                    assignedElsewhere ->
-                        Text("Assigned to ${elsewhereName ?: "another emulator"}", color = colors.onFaint, fontSize = Tokens.FontXs)
-                }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(platform.displayName, color = colors.onBase, fontSize = Tokens.FontMd)
+            when {
+                assignedHere && emulator.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH ->
+                    CoreSelector(app, platform, emulator, config?.coreId)
+                assignedElsewhere ->
+                    Text("Assigned to ${elsewhereName ?: "another emulator"}", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 3.dp))
             }
-            if (assignedHere) {
-                FilterChip("Assigned", true) { app.clearPlatformEmulator(platform.id) }
-            } else {
-                FilterChip("Assign", false) {
-                    val core = if (emulator.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH) EmulatorRegistry.defaultCore(platform.slug) else null
-                    app.setPlatformEmulator(platform.id, emulator.id, core)
-                }
+        }
+        if (assignedHere) {
+            FilterChip("Assigned", true) { app.clearPlatformEmulator(platform.id) }
+        } else {
+            FilterChip("Assign", false) {
+                val core = if (emulator.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH) EmulatorRegistry.defaultCore(platform.slug) else null
+                app.setPlatformEmulator(platform.id, emulator.id, core)
             }
         }
     }
@@ -783,24 +957,31 @@ private fun AppSyncSection(app: AppState) {
     val settings by app.settingsFlow.collectAsState()
     var showSyncMediaWarning by remember { mutableStateOf(false) }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
         item { SectionTitle("App Sync Options") }
         item {
-            GlassPanel(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ToggleRow("Save sync enabled", settings.saveSyncEnabled) { app.settings.update { it.copy(saveSyncEnabled = !it.saveSyncEnabled) } }
-                    ToggleRow("Automatically sync save on game start", settings.autoSyncOnGameStart) { app.settings.update { it.copy(autoSyncOnGameStart = !it.autoSyncOnGameStart) } }
-                    ToggleRow("Automatically sync save on game close", settings.saveWatcherEnabled) { app.settings.update { it.copy(saveWatcherEnabled = !it.saveWatcherEnabled) } }
-                    ToggleRow("Periodic background save sync", settings.backgroundSaveSyncEnabled) { app.setBackgroundSaveSyncEnabled(!settings.backgroundSaveSyncEnabled) }
-                    ToggleRow("Delete orphaned games on sync", settings.deleteOrphansOnSync) { app.settings.update { it.copy(deleteOrphansOnSync = !it.deleteOrphansOnSync) } }
-                    ToggleRow("Download all Media for Downloaded Games", settings.autoDownloadMediaOnDownload) {
-                        app.settings.update { it.copy(autoDownloadMediaOnDownload = !it.autoDownloadMediaOnDownload) }
-                    }
-                    ToggleRow("Download all Media for Sync'd Games", settings.autoDownloadMediaOnSync) {
-                        // Turning ON has a real storage cost, so confirm first; turning OFF is immediate.
-                        if (!settings.autoDownloadMediaOnSync) showSyncMediaWarning = true
-                        else app.settings.update { it.copy(autoDownloadMediaOnSync = false) }
-                    }
+            SettingsGroup("Save sync") {
+                SettingToggle("Save sync enabled", "Sync save files and save states with the server", settings.saveSyncEnabled) { app.settings.update { it.copy(saveSyncEnabled = !it.saveSyncEnabled) } }
+                SettingsDivider()
+                SettingToggle("Sync save on game start", "Pull the latest save from the server before launching", settings.autoSyncOnGameStart) { app.settings.update { it.copy(autoSyncOnGameStart = !it.autoSyncOnGameStart) } }
+                SettingsDivider()
+                SettingToggle("Sync save on game close", "Push your save to the server after you finish playing", settings.saveWatcherEnabled) { app.settings.update { it.copy(saveWatcherEnabled = !it.saveWatcherEnabled) } }
+                SettingsDivider()
+                SettingToggle("Periodic background save sync", "Reconcile saves on a timer while the app is running", settings.backgroundSaveSyncEnabled) { app.setBackgroundSaveSyncEnabled(!settings.backgroundSaveSyncEnabled) }
+            }
+        }
+        item {
+            SettingsGroup("Library sync") {
+                SettingToggle("Delete orphaned games on sync", "Remove local entries that no longer exist on the server", settings.deleteOrphansOnSync) { app.settings.update { it.copy(deleteOrphansOnSync = !it.deleteOrphansOnSync) } }
+                SettingsDivider()
+                SettingToggle("Download media for downloaded games", "Fetch covers, screenshots, logos and manuals when you download a game", settings.autoDownloadMediaOnDownload) {
+                    app.settings.update { it.copy(autoDownloadMediaOnDownload = !it.autoDownloadMediaOnDownload) }
+                }
+                SettingsDivider()
+                SettingToggle("Download media for synced games", "Fetch media for your entire synced library — storage cost can be large", settings.autoDownloadMediaOnSync) {
+                    // Turning ON has a real storage cost, so confirm first; turning OFF is immediate.
+                    if (!settings.autoDownloadMediaOnSync) showSyncMediaWarning = true
+                    else app.settings.update { it.copy(autoDownloadMediaOnSync = false) }
                 }
             }
         }
@@ -867,23 +1048,111 @@ private fun SectionTitle(text: String) {
     Text(text, color = LocalRomMCartColors.current.onBase, fontSize = Tokens.Font2xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
 }
 
+// ————————————————————————————————————————————————————————————————————————————————————————————————
+// Shared settings layout: a titled panel of rows (title + description on the left, control on the
+// right), separated by hairlines. Keeps our existing panel colours; only the arrangement is new.
+// ————————————————————————————————————————————————————————————————————————————————————————————————
+
+/** The small caption shown above a settings panel. */
 @Composable
-private fun InfoField(label: String, value: String) {
-    val colors = LocalRomMCartColors.current
-    Column(Modifier.padding(vertical = 4.dp)) {
-        Text(label, color = colors.onFaint, fontSize = Tokens.FontXs)
-        Text(value, color = colors.onBase, fontSize = Tokens.FontMd)
+private fun GroupCaption(text: String) {
+    Text(text, color = LocalRomMCartColors.current.onMuted, fontSize = Tokens.FontSm, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+}
+
+/** A titled group: a small caption above a panel that holds a column of [SettingRow]s / [SettingsDivider]s. */
+@Composable
+private fun SettingsGroup(title: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (title != null) GroupCaption(title)
+        GlassPanel(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth(), content = content)
+        }
     }
 }
 
+/** One setting: a bold title with an optional description beneath, and its control pinned to the right. */
 @Composable
-private fun ToggleRow(label: String, checked: Boolean, onToggle: () -> Unit) {
+private fun SettingRow(title: String, description: String? = null, control: @Composable RowScope.() -> Unit = {}) {
     val colors = LocalRomMCartColors.current
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = colors.onBase, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = { onToggle() })
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 16.dp)) {
+            Text(title, color = colors.onBase, fontSize = Tokens.FontMd)
+            if (description != null) {
+                Text(description, color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 3.dp))
+            }
+        }
+        control()
     }
 }
+
+/** Hairline between two rows within a [SettingsGroup]. */
+@Composable
+private fun SettingsDivider() {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(LocalRomMCartColors.current.onFaint.copy(alpha = 0.15f)))
+}
+
+/** A [SettingRow] whose control is a toggle switch. */
+@Composable
+private fun SettingToggle(title: String, description: String? = null, checked: Boolean, onToggle: () -> Unit) {
+    SettingRow(title, description) { Switch(checked = checked, onCheckedChange = { onToggle() }) }
+}
+
+/**
+ * A dropdown control showing the active value (with a chevron). Click / A opens the menu; a controller
+ * can also step values with Left/Right while the control is focused.
+ */
+@Composable
+private fun <T> SettingsDropdown(selected: T, options: List<Pair<T, String>>, onSelect: (T) -> Unit) {
+    val colors = LocalRomMCartColors.current
+    var expanded by remember { mutableStateOf(false) }
+    val label = options.firstOrNull { it.first == selected }?.second ?: selected.toString()
+    val shape = RoundedCornerShape(Tokens.RadiusSm)
+    val interaction = rememberInteraction()
+    val focused = interaction.isHighlighted()
+    val hovered = interaction.isHovered()
+    val hasFocus = interaction.isFocused()
+    fun step(dir: Int) {
+        val i = options.indexOfFirst { it.first == selected }.takeIf { it >= 0 } ?: 0
+        onSelect(options[(i + dir).mod(options.size)].first)
+    }
+    // Controller: Left/Right cycle the value while focused (consumed so focus stays put).
+    dev.rommcart.desktop.input.ScreenInputHandler(dev.rommcart.desktop.input.InputDispatcher.PRIORITY_SCREEN + 20) { e ->
+        if (!hasFocus) return@ScreenInputHandler false
+        when (e) {
+            dev.rommcart.desktop.input.InputEvent.LEFT -> { step(-1); true }
+            dev.rommcart.desktop.input.InputEvent.RIGHT -> { step(1); true }
+            else -> false
+        }
+    }
+    Box {
+        Row(
+            // Bounded width so the weighted label below doesn't make the control fill the whole row
+            // (which would squeeze the setting's title/description column to nothing).
+            Modifier.widthIn(min = 150.dp, max = 240.dp)
+                .focusGlow(interaction, shape)
+                .clip(shape)
+                .background(if (focused) colors.surfaceStrong else colors.surface)
+                .hoverHighlight(hovered && !focused)
+                .highlightBorder(focused, shape, colors.onMuted.copy(alpha = 0.4f))
+                .focusItem(interaction, onConfirm = { expanded = true })
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, color = colors.onBase, fontSize = Tokens.FontSm, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Filled.UnfoldMore, contentDescription = "Change", tint = colors.onMuted, modifier = Modifier.size(16.dp))
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { (value, text) ->
+                DropdownMenuItem(text = { Text(text) }, onClick = { onSelect(value); expanded = false })
+            }
+        }
+    }
+}
+
 
 private fun connectionLabel(conn: ConnectionState): String = when (conn) {
     is ConnectionState.Connected -> "Connected (${conn.capabilities.rawVersion})"

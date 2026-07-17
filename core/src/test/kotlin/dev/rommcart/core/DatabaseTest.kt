@@ -9,6 +9,7 @@ import dev.rommcart.core.util.TextUtils
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DatabaseTest {
@@ -55,19 +56,41 @@ class DatabaseTest {
     }
 
     @Test
-    fun orphanDeletionRemovesDirtyRows() {
+    fun rommIdsForPlatformTracksUpserts() {
         val db = newDb()
         val platformDao = PlatformDao(db)
         val gameDao = GameDao(db)
         val pid = platformDao.upsert(Platform(0, rommId = 2, slug = "gb", fsSlug = "gb", name = "GB", displayName = "Game Boy"))
-        gameDao.upsertByRommId(Game(rommId = 200, platformId = pid, platformSlug = "gb", title = "Tetris", sortTitle = "tetris", searchTitle = "tetris"))
+        val otherPid = platformDao.upsert(Platform(0, rommId = 3, slug = "gba", fsSlug = "gba", name = "GBA", displayName = "Game Boy Advance"))
 
-        gameDao.markPlatformDirty(pid)
-        // Re-sync only game 200 -> clears its dirty flag.
         gameDao.upsertByRommId(Game(rommId = 200, platformId = pid, platformSlug = "gb", title = "Tetris", sortTitle = "tetris", searchTitle = "tetris"))
-        val removed = gameDao.deleteDirty(pid)
-        assertEquals(0, removed)
-        assertNotNull(gameDao.getByRommId(200))
+        gameDao.upsertByRommId(Game(rommId = 201, platformId = pid, platformSlug = "gb", title = "Dr. Mario", sortTitle = "dr. mario", searchTitle = "dr mario"))
+        gameDao.upsertByRommId(Game(rommId = 300, platformId = otherPid, platformSlug = "gba", title = "Metroid Fusion", sortTitle = "metroid fusion", searchTitle = "metroid fusion"))
+
+        assertEquals(setOf(200L, 201L), gameDao.getRommIdsForPlatform(pid))
+
+        // Re-upserting an existing game must not duplicate its rommId.
+        gameDao.upsertByRommId(Game(rommId = 200, platformId = pid, platformSlug = "gb", title = "Tetris", sortTitle = "tetris", searchTitle = "tetris"))
+        assertEquals(setOf(200L, 201L), gameDao.getRommIdsForPlatform(pid))
+        db.close()
+    }
+
+    @Test
+    fun deleteByPlatformOnlyRemovesThatPlatform() {
+        val db = newDb()
+        val platformDao = PlatformDao(db)
+        val gameDao = GameDao(db)
+        val pid = platformDao.upsert(Platform(0, rommId = 2, slug = "gb", fsSlug = "gb", name = "GB", displayName = "Game Boy"))
+        val otherPid = platformDao.upsert(Platform(0, rommId = 3, slug = "gba", fsSlug = "gba", name = "GBA", displayName = "Game Boy Advance"))
+        gameDao.upsertByRommId(Game(rommId = 200, platformId = pid, platformSlug = "gb", title = "Tetris", sortTitle = "tetris", searchTitle = "tetris"))
+        gameDao.upsertByRommId(Game(rommId = 300, platformId = otherPid, platformSlug = "gba", title = "Metroid Fusion", sortTitle = "metroid fusion", searchTitle = "metroid fusion"))
+
+        val removed = gameDao.deleteByPlatform(pid)
+
+        assertEquals(1, removed)
+        assertNull(gameDao.getByRommId(200))
+        assertEquals(0, gameDao.countByPlatform(pid))
+        assertNotNull(gameDao.getByRommId(300))
         db.close()
     }
 }

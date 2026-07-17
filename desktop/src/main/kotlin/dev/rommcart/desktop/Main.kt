@@ -57,8 +57,17 @@ fun main() = application {
     val dispatcher = remember { koin.get<InputDispatcher>() }
     val appScope = remember { koin.get<CoroutineScope>(named("appScope")) }
 
+    // Set from the window's focus state below; read from the gamepad poll thread, so it's atomic.
+    val windowFocused = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val gamepad = remember {
-        GamepadService(modality = modality, onEvent = { dispatcher.dispatch(it) }, scope = appScope)
+        // Gamepad polling runs on a background thread, but dispatching drives Compose focus/state, which
+        // MUST happen on the UI thread (AWT EDT) — otherwise gamepad input corrupts/crashes composition.
+        GamepadService(
+            modality = modality,
+            onEvent = { e -> java.awt.EventQueue.invokeLater { dispatcher.dispatch(e) } },
+            scope = appScope,
+            isActive = { windowFocused.get() },
+        )
     }
 
     LaunchedEffect(Unit) {
@@ -91,9 +100,14 @@ fun main() = application {
         title = "RomMCart",
         icon = brandIcon,
     ) {
+        // Only let the gamepad drive the app while this window actually holds focus.
+        val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(focused) { windowFocused.set(focused) }
+
         CompositionLocalProvider(
             LocalModality provides modality,
             LocalInputDispatcher provides dispatcher,
+            dev.rommcart.desktop.input.LocalGamepadConnected provides gamepad.connected,
         ) {
             RomMCartTheme(themeMode = settings.theme, highlightColor = settings.highlightColor?.toColorOrNull()) {
                 RootShell(appState)

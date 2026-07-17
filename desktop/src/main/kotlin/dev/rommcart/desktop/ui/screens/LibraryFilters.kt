@@ -78,7 +78,12 @@ import dev.rommcart.desktop.input.LocalFocusActions
 import dev.rommcart.desktop.theme.GlassPanel
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.focusGlow
+import dev.rommcart.desktop.ui.focusItem
 import dev.rommcart.desktop.ui.hoverButton
+import dev.rommcart.desktop.ui.highlightBorder
+import dev.rommcart.desktop.ui.highlightBorderColor
+import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.isHovered
 import dev.rommcart.desktop.ui.rememberInteraction
 
@@ -408,13 +413,19 @@ fun LibraryFilterPanel(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val resetActive = filters != filters.cleared()
+                val resetInteraction = rememberInteraction()
+                val resetFocused = resetInteraction.isHighlighted()
+                val pill = RoundedCornerShape(Tokens.RadiusPill)
                 Row(
-                    Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
-                        .hoverButton(enabled = filters != filters.cleared()) { onChange(filters.cleared()) }
+                    Modifier
+                        .then(if (resetActive) Modifier.focusGlow(resetInteraction, pill) else Modifier)
+                        .clip(pill)
+                        .highlightBorder(resetActive && resetFocused, pill, Color.Transparent, 0.dp)
+                        .then(if (resetActive) Modifier.focusItem(resetInteraction, onConfirm = { onChange(filters.cleared()) }) else Modifier)
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val resetActive = filters != filters.cleared()
                     Icon(Icons.Filled.RestartAlt, contentDescription = null, tint = if (resetActive) colors.onMuted else colors.onFaint, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Reset filters", color = if (resetActive) colors.onMuted else colors.onFaint, fontSize = Tokens.FontSm)
@@ -423,11 +434,14 @@ fun LibraryFilterPanel(
                 // Filled primary button: hover shifts to primaryHover (the veil is invisible over primary).
                 val closeInteraction = rememberInteraction()
                 val closeHovered = closeInteraction.isHovered()
+                val closeFocused = closeInteraction.isHighlighted()
                 Box(
-                    Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
+                    Modifier
+                        .focusGlow(closeInteraction, pill)
+                        .clip(pill)
                         .background(if (closeHovered) colors.primaryHover else colors.primary)
-                        .hoverable(closeInteraction)
-                        .clickable(interactionSource = closeInteraction, indication = null, onClick = onClose)
+                        .then(if (closeFocused) Modifier.border(2.dp, Color.White, pill) else Modifier)
+                        .focusItem(closeInteraction, onConfirm = onClose)
                         .padding(horizontal = 22.dp, vertical = 10.dp),
                 ) {
                     Text("Close", color = Color.White, fontSize = Tokens.FontSm, fontWeight = FontWeight.SemiBold)
@@ -500,11 +514,15 @@ private fun <T> FacetDropdown(
         }
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val triggerInteraction = rememberInteraction()
+            val triggerFocused = triggerInteraction.isHighlighted()
             Box(Modifier.weight(1f)) {
                 Row(
-                    Modifier.fillMaxWidth().clip(shape).background(colors.base)
-                        .border(1.dp, colors.onFaint.copy(alpha = 0.3f), shape)
-                        .hoverButton { expanded = true }.padding(horizontal = 12.dp, vertical = 11.dp),
+                    Modifier.fillMaxWidth()
+                        .focusGlow(triggerInteraction, shape)
+                        .clip(shape).background(colors.base)
+                        .highlightBorder(triggerFocused, shape, colors.onFaint.copy(alpha = 0.3f))
+                        .focusItem(triggerInteraction, onConfirm = { expanded = true }).padding(horizontal = 12.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -557,10 +575,16 @@ private fun SegmentedPill(content: @Composable RowScope.() -> Unit) {
 @Composable
 private fun Segment(icon: ImageVector, selected: Boolean, description: String, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
+    val interaction = rememberInteraction()
+    val focused = interaction.isHighlighted()
     Box(
-        Modifier.size(32.dp).clip(CircleShape)
+        Modifier.size(32.dp)
+            // Focusable (gamepad/keyboard) with the shared border + emanating glow highlight.
+            .focusGlow(interaction, CircleShape)
+            .clip(CircleShape)
             .background(if (selected) colors.onBase else Color.Transparent)
-            .hoverButton(onClick = onClick),
+            .highlightBorder(focused, CircleShape, Color.Transparent, 0.dp)
+            .focusItem(interaction, onConfirm = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

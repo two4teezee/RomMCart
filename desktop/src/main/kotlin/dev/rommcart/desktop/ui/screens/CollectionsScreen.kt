@@ -56,6 +56,7 @@ import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.rememberLocalPainter
 import dev.rommcart.desktop.ui.BackdropSource
 import dev.rommcart.desktop.ui.hoverBackdrop
+import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
 import dev.rommcart.desktop.ui.isFocused
 import dev.rommcart.desktop.ui.isHovered
@@ -66,11 +67,23 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
     val library by app.library.collectAsState()
 
     if (collectionId != null) {
+        dev.rommcart.desktop.ui.hints.ScreenHints(
+            dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+            dev.rommcart.desktop.input.InputButton.Y to "Favorite",
+            dev.rommcart.desktop.input.InputButton.B to "Back",
+            dev.rommcart.desktop.input.InputButton.A to "Open",
+        )
         val col = app.collectionById(collectionId)
         if (col != null) CollectionDetailScreen(app, col)
         return
     }
 
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.Y to "Pin",
+        dev.rommcart.desktop.input.InputButton.B to "Back",
+        dev.rommcart.desktop.input.InputButton.A to "Open",
+    )
     val colors = LocalRomMCartColors.current
     // rememberSaveable (+ RootShell's SaveableStateHolder) keeps search/sort/view/scroll across navigation.
     var searchTerm by rememberSaveable { mutableStateOf("") }
@@ -218,10 +231,11 @@ private fun CollectionTile(col: Collection, onOpen: () -> Unit, onPin: () -> Uni
     val cover = rememberLocalPainter(col.coverPath)
     Box(
         Modifier.padding(6.dp).scale(scale).fillMaxWidth().height(120.dp)
+            .focusGlow(interaction, RoundedCornerShape(Tokens.RadiusCard))
             .hoverBackdrop(col.coverPath?.let { BackdropSource(coverPath = it) })
             .clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (focused) colors.surfaceStrong else colors.surface)
-            .focusItem(interaction, onConfirm = onOpen, onContext = onPin)
+            .focusItem(interaction, onConfirm = onOpen, onSecondary = onPin)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
