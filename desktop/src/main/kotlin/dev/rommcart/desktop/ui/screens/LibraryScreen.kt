@@ -60,6 +60,12 @@ import dev.rommcart.desktop.ui.rememberInteraction
 
 @Composable
 fun LibraryScreen(app: AppState, platformId: Long?) {
+    // A platform gets the richer detail layout (header + stats + tabs); the all-library view keeps the
+    // plain browser.
+    if (platformId != null) {
+        PlatformDetailScreen(app, platformId)
+        return
+    }
     dev.rommcart.desktop.ui.hints.ScreenHints(
         dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
         dev.rommcart.desktop.input.InputButton.LB_RB to "Section",
@@ -68,18 +74,14 @@ fun LibraryScreen(app: AppState, platformId: Long?) {
         dev.rommcart.desktop.input.InputButton.B to "Back",
         dev.rommcart.desktop.input.InputButton.A to "Open",
     )
-    val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
-    val title = platformId?.let { app.platformById(it)?.displayName } ?: "Library"
-    val visibleGames = remember(library, platformId) {
-        if (platformId != null) app.gamesForPlatform(platformId) else library.allGames
-    }
+    val visibleGames = remember(library) { library.allGames }
     LibraryBrowser(
         app = app,
-        title = title,
+        title = "Library",
         visibleGames = visibleGames,
-        showPlatformFacet = platformId == null,
-        hiddenGames = { app.hiddenGames(platformId) },
+        showPlatformFacet = true,
+        hiddenGames = { app.hiddenGames(null) },
         modifier = Modifier.fillMaxSize(),
     )
 }
@@ -100,6 +102,7 @@ fun LibraryBrowser(
     showPlatformFacet: Boolean,
     modifier: Modifier = Modifier,
     showBackdrop: Boolean = true,
+    showHeaderTitle: Boolean = true,
     hiddenGames: () -> List<Game> = { emptyList() },
 ) {
     val colors = LocalRomMCartColors.current
@@ -139,19 +142,26 @@ fun LibraryBrowser(
         // height (top to bottom) rather than only the area below the header.
         Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        // An 18dp gap sits between the toolbar and the first box-art row: 8dp here plus the grid's 10dp
+        // top inset (headroom for the hover zoom). Under a header that already shows the name (the
+        // platform view) the top pad also shrinks so the toolbar tucks up close under the tab bar.
+        Row(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = if (showHeaderTitle) Tokens.RowPad else 14.dp, bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             // fill = false keeps short titles compact (chips stay grouped next to them); long platform
             // names are capped to the leftover space and truncate instead of pushing the chips off-screen.
-            Column(Modifier.weight(1f, fill = false).padding(end = 24.dp)) {
-                Text(
-                    title,
-                    color = colors.onBase,
-                    fontSize = Tokens.Font3xl,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-                Text("${games.size} games", color = colors.onMuted, fontSize = Tokens.FontSm, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+            // The title is suppressed when a host screen (e.g. the platform detail view) already shows the
+            // name in its own header.
+            if (showHeaderTitle) {
+                Column(Modifier.weight(1f, fill = false).padding(end = 24.dp)) {
+                    Text(
+                        title,
+                        color = colors.onBase,
+                        fontSize = Tokens.Font3xl,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    Text("${games.size} games", color = colors.onMuted, fontSize = Tokens.FontSm, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                }
             }
             LibrarySearchField(filters.searchTerm, onValueChange = { filters = filters.copy(searchTerm = it) }, modifier = Modifier.width(220.dp).padding(end = 16.dp))
             // A–Z sort as a two-sided pill: ascending (A→Z) / descending (Z→A), selecting alpha sort.

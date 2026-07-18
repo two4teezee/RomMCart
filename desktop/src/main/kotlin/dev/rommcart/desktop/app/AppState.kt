@@ -904,6 +904,13 @@ class AppState(
         showToast(if (games.isEmpty()) "All games already downloaded" else "Queued ${games.size} game${if (games.size == 1) "" else "s"}")
     }
 
+    /** Enqueues every game on the platform that isn't already downloaded. */
+    fun downloadPlatform(platformId: Long) {
+        val games = gameDao.getByPlatform(platformId).filterNot { it.isDownloaded }
+        games.forEach { downloadManager.enqueueGame(it) }
+        showToast(if (games.isEmpty()) "All games already downloaded" else "Queued ${games.size} game${if (games.size == 1) "" else "s"}")
+    }
+
     // -- Selective sync ------------------------------------------------------
 
     /** Fetches platform + collection metadata for the selection picker. */

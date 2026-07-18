@@ -61,7 +61,9 @@ fun IndexedGrid(
     modifier: Modifier = Modifier,
     showAlphabet: Boolean = true,
     descending: Boolean = false,
-    contentPadding: PaddingValues = PaddingValues(bottom = 48.dp),
+    // The top inset is headroom for the focus/hover zoom: a card in the first row grows about its centre
+    // and would otherwise be clipped against the grid viewport's top edge.
+    contentPadding: PaddingValues = PaddingValues(top = 10.dp, bottom = 48.dp),
     content: LazyGridScope.() -> Unit,
 ) {
     // Buffer between the scrollbar and the letter column.

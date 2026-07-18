@@ -114,7 +114,9 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
     Box(Modifier.fillMaxSize()) {
         dev.rommcart.desktop.ui.RegisterBackdrop(rememberRandomBoxArt(backdropGames))
         Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
+        // An 18dp gap between the toolbar and the first collection tile, matching the library views: 8dp
+        // here plus the grid's 10dp top inset (headroom for the hover zoom).
+        Row(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = Tokens.RowPad, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.padding(end = 24.dp)) {
                 Text("Collections", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
                 Text("${filtered.size} collections", color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 2.dp))

@@ -32,6 +32,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import dev.rommcart.core.model.Game
 import dev.rommcart.desktop.theme.BoxArtTile
 import dev.rommcart.desktop.theme.LocalRomMCartColors
@@ -81,6 +82,9 @@ fun GameCard(
     Column(
         modifier
             .width(150.dp)
+            // A zoomed card draws above its neighbours, so the enlarged art is never overlapped by the
+            // cards composed after it. Keyed off the animated scale so it stays on top while shrinking back.
+            .zIndex(if (scale > 1f) 1f else 0f)
             .padding(6.dp)
             .hoverBackdrop(backdropSource)
             .focusItem(interaction, onConfirm = onOpen, onContext = onContext, onSecondary = onSecondary),
