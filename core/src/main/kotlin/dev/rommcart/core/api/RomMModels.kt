@@ -205,6 +205,9 @@ data class RomMRom(
     val files: List<RomMFile> = emptyList(),
     val siblings: List<RomMSibling> = emptyList(),
     @SerialName("rom_user") val romUser: RomMRomUser? = null,
+    // The caller's notes plus other users' public ones, already sorted newest-first by the server. This
+    // is the only working read path for notes — see RomMApi.getRomNotes for why.
+    @SerialName("all_user_notes") val allUserNotes: List<RomMNote> = emptyList(),
     val metadatum: RomMMetadatum? = null,
     @SerialName("ra_metadata") val raMetadata: JsonElement? = null,
     @SerialName("merged_ra_metadata") val mergedRaMetadata: JsonElement? = null,
@@ -287,11 +290,17 @@ data class RomMNote(
     val title: String = "",
     val content: String = "",
     @SerialName("is_public") val isPublic: Boolean = false,
-    val tags: List<String> = emptyList(),
+    // Nullable on the server (`tags: list[str] | None`, and the column itself is nullable), so this has
+    // to accept an explicit null — a non-null List here fails the whole notes decode. Read via [tagList].
+    val tags: List<String>? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
     val username: String? = null,
     @SerialName("user_avatar_path") val userAvatarPath: String? = null,
     @SerialName("user_updated_at") val userUpdatedAt: String? = null,
-)
+) {
+    val tagList: List<String> get() = tags.orEmpty()
+}
 
 @Serializable
 data class RomNoteRequest(

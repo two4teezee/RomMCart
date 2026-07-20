@@ -316,7 +316,15 @@ class RomMApi(
 
     // -- Notes -----------------------------------------------------------------
 
-    /** All notes visible for this ROM (the caller's own, plus other users' public ones). */
+    /**
+     * All notes visible for this ROM (the caller's own, plus other users' public ones).
+     *
+     * Unused: as of RomM 4.x this endpoint 500s for any ROM that actually has notes. It validates
+     * `RomNote` rows straight into `UserNoteSchema`, which requires a flat `username` that the ORM model
+     * doesn't expose (it only has a `user` relationship) — so it raises for every row and only succeeds
+     * when the list is empty. Read notes from [getRom]'s `all_user_notes` instead, which builds the same
+     * schema with the author fields populated. Kept so it's ready if the endpoint is fixed upstream.
+     */
     suspend fun getRomNotes(romId: Long): List<RomMNote> =
         client.get(url("api/roms/$romId/notes")) { auth() }.parse()
 

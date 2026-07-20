@@ -535,11 +535,17 @@ class AppState(
     /** Current server user's id, for distinguishing "my" notes from other users' public ones. */
     fun currentUserId(): Long? = (connection.state.value as? ConnectionState.Connected)?.user?.id
 
-    /** All notes visible for this game (the caller's own, plus other users' public ones). Requires a live connection. */
+    /**
+     * All notes visible for this game (the caller's own, plus other users' public ones), newest first.
+     * Requires a live connection.
+     *
+     * Sourced from the ROM detail payload rather than `GET /roms/{id}/notes`, which 500s whenever the
+     * ROM has any notes — see [dev.rommcart.core.api.RomMApi.getRomNotes].
+     */
     suspend fun loadNotes(game: Game): Result<List<dev.rommcart.core.api.RomMNote>> {
         val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
-        return runCatching { withContext(Dispatchers.IO) { api.getRomNotes(rommId) } }
+        return runCatching { withContext(Dispatchers.IO) { api.getRom(rommId).allUserNotes } }
     }
 
     /** Fresh server-side ROM detail (files with hashes, Hasheous match) for the Files tab. */
@@ -646,18 +652,19 @@ class AppState(
         activityLog.clearFinished()
     }
 
-    suspend fun createNote(game: Game, title: String, content: String, isPublic: Boolean): Result<dev.rommcart.core.api.RomMNote> {
+    /**
+     * Creates a note on the server. Titles are unique per (rom, user) server-side, so reusing an
+     * existing title fails rather than creating a duplicate.
+     */
+    suspend fun createNote(game: Game, title: String, content: String, isPublic: Boolean, tags: List<String> = emptyList()): Result<dev.rommcart.core.api.RomMNote> {
         val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
         return runCatching {
-            withContext(Dispatchers.IO) { api.createRomNote(rommId, dev.rommcart.core.api.RomNoteRequest(title, content, isPublic)) }
+            withContext(Dispatchers.IO) { api.createRomNote(rommId, dev.rommcart.core.api.RomNoteRequest(title, content, isPublic, tags)) }
         }
     }
 
-    /**
-     * [tags] should be the note's existing tags (unchanged) — this client has no tag-editing UI,
-     * so omitting them here would silently wipe out tags set via another RomM client.
-     */
+    /** [tags] replaces the note's tags wholesale, so pass the full set the note should end up with. */
     suspend fun updateNote(game: Game, noteId: Long, title: String, content: String, isPublic: Boolean, tags: List<String>): Result<dev.rommcart.core.api.RomMNote> {
         val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
