@@ -197,6 +197,7 @@ private val SCHEMA = listOf(
         fileSizeBytes INTEGER NOT NULL DEFAULT 0,
         md5Hash TEXT,
         localPath TEXT,
+        isVerified INTEGER NOT NULL DEFAULT 0,
         FOREIGN KEY(platformId) REFERENCES platforms(id) ON DELETE CASCADE
     )
     """,
@@ -231,6 +232,7 @@ private val SCHEMA = listOf(
         earnedHardcore INTEGER NOT NULL DEFAULT 0,
         earnedDate TEXT,
         displayOrder INTEGER NOT NULL DEFAULT 0,
+        type TEXT,
         FOREIGN KEY(gameId) REFERENCES games(id) ON DELETE CASCADE
     )
     """,
@@ -304,6 +306,8 @@ private val MIGRATIONS = listOf(
     "ALTER TABLE save_sync ADD COLUMN kind TEXT NOT NULL DEFAULT 'SAVE'",
     "ALTER TABLE save_sync ADD COLUMN serverFileName TEXT",
     "ALTER TABLE games ADD COLUMN hasheousId INTEGER",
+    "ALTER TABLE firmware ADD COLUMN isVerified INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE achievements ADD COLUMN type TEXT",
     // Our old hashes were SHA-1 (40 hex chars); the server uses MD5 (32). Null the stale SHA-1
     // values so comparisons don't perpetually mismatch. Length-guarded so these are idempotent
     // (the MIGRATIONS list re-runs every launch) and can never touch a real MD5 value.

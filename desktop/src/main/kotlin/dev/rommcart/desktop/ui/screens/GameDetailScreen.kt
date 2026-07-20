@@ -95,6 +95,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import dev.rommcart.core.model.Achievement
@@ -105,6 +106,7 @@ import kotlinx.coroutines.launch
 import dev.rommcart.desktop.input.LocalFocusActions
 import dev.rommcart.desktop.theme.ArtBackdrop
 import dev.rommcart.desktop.theme.BoxArtTile
+import dev.rommcart.desktop.theme.GlassCard
 import dev.rommcart.desktop.theme.GlassPanel
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
@@ -136,6 +138,16 @@ private fun DetailTab.step(delta: Int): DetailTab {
     return DetailTabOrder[(i + delta).coerceIn(0, DetailTabOrder.lastIndex)]
 }
 
+/** Maps the persisted preference onto this screen's own tab enum. */
+private fun dev.rommcart.core.prefs.GameDetailTab.toDetailTab(): DetailTab = when (this) {
+    dev.rommcart.core.prefs.GameDetailTab.OVERVIEW -> DetailTab.OVERVIEW
+    dev.rommcart.core.prefs.GameDetailTab.FILES -> DetailTab.FILES
+    dev.rommcart.core.prefs.GameDetailTab.MEDIA -> DetailTab.MEDIA
+    dev.rommcart.core.prefs.GameDetailTab.NOTES -> DetailTab.PERSONAL
+    dev.rommcart.core.prefs.GameDetailTab.ACHIEVEMENTS -> DetailTab.ACHIEVEMENTS
+    dev.rommcart.core.prefs.GameDetailTab.SAVE_DATA -> DetailTab.SAVES
+}
+
 @Composable
 fun GameDetailScreen(app: AppState, gameId: Long) {
     dev.rommcart.desktop.ui.hints.ScreenHints(
@@ -149,11 +161,18 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
     )
     val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
+    // Bumped once the achievement fetch lands. That fetch writes the new counts straight to the games
+    // table without emitting on the library flow, so without this the tab badge would keep rendering the
+    // record we read before the fetch (0/0 on a first open) until you navigated away and back.
+    var achievementsRefresh by remember(gameId) { mutableStateOf(0) }
     // Re-read the game so state updates (favorite/download) reflect.
-    val game = remember(library, gameId) { app.gameById(gameId) } ?: run {
+    val game = remember(library, gameId, achievementsRefresh) { app.gameById(gameId) } ?: run {
         Text("Game not found", color = colors.onMuted, modifier = Modifier.padding(Tokens.RowPad)); return
     }
-    var tab by remember { mutableStateOf(DetailTab.OVERVIEW) }
+    // Opens on the tab chosen in Settings > Interface. Read once on entry so changing the preference
+    // doesn't yank the user off the tab they're currently reading.
+    val settings by app.settingsFlow.collectAsState()
+    var tab by remember { mutableStateOf(settings.defaultGameDetailTab.toDetailTab()) }
     // After a trigger changes the tab, move focus onto that tab's title (so DOWN drops into content).
     val tabFocus = remember(gameId) { androidx.compose.ui.focus.FocusRequester() }
     var pendingTabFocus by remember { mutableStateOf(false) }
@@ -190,6 +209,8 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
     LaunchedEffect(gameId) {
         if (game.raId != null) {
             achievements = app.achievementService.fetchForGame(game)
+            // Pick up the counts the fetch just persisted.
+            achievementsRefresh++
         }
         if (game.rommId != null) {
             app.loadServerRom(game).onSuccess { serverRom = it }
@@ -219,7 +240,18 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
         Row(Modifier.fillMaxSize().padding(Tokens.RowPad), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             // Cover column
             Column(Modifier.width(280.dp)) {
-                BoxArtTile(rememberLocalPainter(game.coverPath), game.title, focused = false, modifier = Modifier.fillMaxWidth())
+                // Clicking the cover opens it in the shared lightbox, which scales to fit — so the art is
+                // shown whole rather than cropped to the tile's aspect ratio.
+                val coverSource = game.coverPath ?: game.urlCover
+                dev.rommcart.desktop.ui.Tooltip(coverSource?.let { "View full size" }) {
+                    BoxArtTile(
+                        rememberLocalPainter(game.coverPath),
+                        game.title,
+                        focused = false,
+                        modifier = Modifier.fillMaxWidth()
+                            .then(if (coverSource != null) Modifier.clickable { lightbox = coverSource } else Modifier),
+                    )
+                }
                 BrowseNav(app, game)
             }
 
@@ -269,13 +301,8 @@ private fun CollectionPickerPanel(app: AppState, game: Game, onDismiss: () -> Un
     var checked by remember(initial) { mutableStateOf(initial) }
     val dirty = checked != initial
     val blocker = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    // Sit on top of the nav arrows overlay while open.
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        app.setRightPanelOpen(true)
-        onDispose { app.setRightPanelOpen(false) }
-    }
     // Controller: land focus in the panel, wrap d-pad up/down within it, and trap BACK to close —
-    // rather than letting focus escape to the (now hidden) section arrows or nav rail behind the modal.
+    // rather than letting focus escape to the nav rail behind the modal.
     dev.rommcart.desktop.ui.hints.ScreenHints(
         dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
         dev.rommcart.desktop.input.InputButton.A to "Toggle",
@@ -1107,7 +1134,7 @@ private fun DetailTabBar(
         TabSpec("Notes", DetailTab.PERSONAL),
         TabSpec("Achievements", DetailTab.ACHIEVEMENTS, "${game.earnedAchievementCount}/${game.achievementCount}"),
         TabSpec("Save Data", DetailTab.SAVES, if (saveCount > 0) "$saveCount" else null),
-        TabSpec("Metadata", null),
+        TabSpec("Settings", null),
     )
     // Each tab reports its left/width (relative to this Box) so the single underline can slide + resize
     // to the selected tab, instead of the highlight vanishing and reappearing in place.
@@ -1277,49 +1304,162 @@ private fun InfoRow(label: String, value: String) {
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun AchievementsTab(achievements: List<Achievement>) {
     val colors = LocalRomMCartColors.current
     if (achievements.isEmpty()) {
         Text("No achievements found.", color = colors.onMuted)
         return
     }
+    var typeFilter by remember { mutableStateOf(AchievementType.ALL) }
+    var statusFilter by remember { mutableStateOf(AchievementStatus.ANY) }
+
     val earned = achievements.count { it.earned }
+    val totalPoints = achievements.sumOf { it.points }
+    val progression = achievements.count { it.type == AchievementType.PROGRESSION.value }
+
+    val shown = remember(achievements, typeFilter, statusFilter) {
+        achievements.filter { a ->
+            (typeFilter.value == null || a.type == typeFilter.value) && when (statusFilter) {
+                AchievementStatus.ANY -> true
+                AchievementStatus.EARNED -> a.earned
+                AchievementStatus.LOCKED -> !a.earned
+            }
+        }
+    }
+
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
-        Text(
-            "$earned / ${achievements.size} unlocked",
-            color = colors.onMuted,
-            fontSize = Tokens.FontSm,
-            modifier = Modifier.padding(bottom = 8.dp),
-        )
+        // Summary: unlocked count, points on offer, and how many are progression achievements. Inset by
+        // the same 14dp the list reserves for its scrollbar so the cards line up.
+        GlassCard(Modifier.fillMaxWidth().padding(end = 14.dp)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                AchievementStat("$earned / ${achievements.size}", "ACHIEVEMENTS", Modifier.weight(1f))
+                AchievementStatDivider()
+                AchievementStat("$totalPoints", "TOTAL POINTS", Modifier.weight(1f))
+                AchievementStatDivider()
+                AchievementStat("$progression", "PROGRESSION", Modifier.weight(1f))
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        // Type filters (single choice), a hairline separator, then the earned/locked toggles — clicking
+        // the active status chip clears it back to "any".
+        FlowRow(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            AchievementType.entries.forEach { t ->
+                FilterChip(t.label, active = typeFilter == t, outlined = true) { typeFilter = t }
+            }
+            Box(Modifier.padding(end = 8.dp).width(1.dp).height(30.dp).background(colors.onFaint.copy(alpha = 0.3f)))
+            FilterChip("✓  Earned", active = statusFilter == AchievementStatus.EARNED, outlined = true) {
+                statusFilter = if (statusFilter == AchievementStatus.EARNED) AchievementStatus.ANY else AchievementStatus.EARNED
+            }
+            FilterChip("⊘  Locked", active = statusFilter == AchievementStatus.LOCKED, outlined = true) {
+                statusFilter = if (statusFilter == AchievementStatus.LOCKED) AchievementStatus.ANY else AchievementStatus.LOCKED
+            }
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().padding(end = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(achievements, key = { it.id }) { a ->
-                    GlassPanel(Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val badge = rememberLocalPainter(a.badgePath)
-                            Box(Modifier.width(48.dp).aspectRatio(1f).clip(RoundedCornerShape(8.dp)).background(colors.surfaceStrong)) {
-                                if (badge != null) androidx.compose.foundation.Image(badge, contentDescription = null, modifier = Modifier.fillMaxSize())
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(a.title, color = if (a.earned) colors.onBase else colors.onMuted, fontWeight = FontWeight.SemiBold)
-                                a.description?.let { Text(it, color = colors.onFaint, fontSize = Tokens.FontSm) }
-                            }
-                            Text("${a.points}", color = Tokens.TrophyAmber, fontWeight = FontWeight.Bold)
-                        }
-                    }
+            if (shown.isEmpty()) {
+                Text("No achievements match these filters.", color = colors.onFaint, fontSize = Tokens.FontSm)
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().padding(end = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(shown, key = { it.id }) { a -> AchievementRow(a) }
+                }
+                androidx.compose.foundation.VerticalScrollbar(
+                    adapter = androidx.compose.foundation.rememberScrollbarAdapter(listState),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                )
+            }
+        }
+    }
+}
+
+/** Type filter for the achievements list; [value] matches RA's `type` field (null = every type). */
+private enum class AchievementType(val label: String, val value: String?) {
+    ALL("All", null),
+    PROGRESSION("Progression", "progression"),
+    MISSABLE("Missable", "missable"),
+    WIN_CONDITION("Win Condition", "win_condition"),
+}
+
+/** Earned/locked filter; ANY leaves the list unfiltered. */
+private enum class AchievementStatus { ANY, EARNED, LOCKED }
+
+/** One cell of the achievements summary card: a large value over a small uppercase caption. */
+@Composable
+private fun AchievementStat(value: String, label: String, modifier: Modifier = Modifier) {
+    val colors = LocalRomMCartColors.current
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = colors.onBase, fontSize = Tokens.Font2xl, fontWeight = FontWeight.Bold)
+        Text(label, color = colors.onMuted, fontSize = Tokens.FontXs, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+@Composable
+private fun AchievementStatDivider() {
+    val colors = LocalRomMCartColors.current
+    Box(Modifier.width(1.dp).height(44.dp).background(colors.onFaint.copy(alpha = 0.25f)))
+}
+
+/** One achievement: badge art, title over description, and its point value. Locked ones read dimmer. */
+@Composable
+private fun AchievementRow(a: Achievement) {
+    val colors = LocalRomMCartColors.current
+    val badge = rememberLocalPainter(a.badgePath)
+    GlassCard(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(56.dp).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(colors.surfaceStrong)) {
+                if (badge != null) {
+                    androidx.compose.foundation.Image(
+                        badge,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (a.earned) 1f else 0.45f },
+                    )
                 }
             }
-            androidx.compose.foundation.VerticalScrollbar(
-                adapter = androidx.compose.foundation.rememberScrollbarAdapter(listState),
-                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-            )
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    a.title,
+                    color = if (a.earned) colors.onBase else colors.onMuted,
+                    fontSize = Tokens.FontLg,
+                    fontWeight = FontWeight.Bold,
+                )
+                a.description?.let {
+                    Text(it, color = colors.onFaint, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 2.dp))
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "${a.points} pts",
+                    color = if (a.earned) colors.onBase else colors.onMuted,
+                    fontSize = Tokens.FontMd,
+                    fontWeight = FontWeight.Bold,
+                )
+                a.type?.let { AchievementTypeBadge(it) }
+            }
         }
+    }
+}
+
+/** Colored pill marking an achievement's RA category; standard achievements render nothing. */
+@Composable
+private fun AchievementTypeBadge(type: String) {
+    val (label, tint) = when (type) {
+        AchievementType.PROGRESSION.value -> "PROGRESSION" to Tokens.ProgressionBlue
+        AchievementType.MISSABLE.value -> "MISSABLE" to Tokens.TrophyAmber
+        AchievementType.WIN_CONDITION.value -> "WIN CONDITION" to Tokens.Success
+        else -> return
+    }
+    Box(
+        Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
+            .background(tint.copy(alpha = 0.18f))
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+    ) {
+        Text(label, color = tint, fontSize = Tokens.FontXs, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
     }
 }
 
@@ -1618,7 +1758,7 @@ private fun ServerFileRow(
     onDownload: () -> Unit,
 ) {
     val colors = LocalRomMCartColors.current
-    GlassPanel(Modifier.fillMaxWidth()) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(file.fileName, color = colors.onBase, fontSize = Tokens.FontMd)
@@ -1761,7 +1901,7 @@ private fun ManualRow(app: AppState, game: Game) {
     val colors = LocalRomMCartColors.current
     var onDevice by remember(game.id) { mutableStateOf(app.manualOnDisk(game)) }
     var busy by remember(game.id) { mutableStateOf(false) }
-    GlassPanel(Modifier.fillMaxWidth()) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Game manual", color = colors.onBase, fontSize = Tokens.FontMd)
@@ -1788,7 +1928,7 @@ private fun ManualRow(app: AppState, game: Game) {
 private fun VideoCard(app: AppState, videoId: String) {
     val colors = LocalRomMCartColors.current
     val painter = rememberRemoteImage("https://img.youtube.com/vi/$videoId/hqdefault.jpg", app::fetchMediaTemp)
-    GlassPanel(
+    GlassCard(
         Modifier.width(420.dp).aspectRatio(16f / 9f)
             .clickable { app.openUrl("https://www.youtube.com/watch?v=$videoId") },
     ) {
@@ -1815,7 +1955,7 @@ private fun ScreenshotTile(app: AppState, game: Game, shot: ShotItem, onOpen: ()
     var saved by remember(shot.source) { mutableStateOf(shot.savedPath != null || app.mediaSaved(game, shot.fileName)) }
     var busy by remember(shot.source) { mutableStateOf(false) }
     val downloadUrl = shot.url
-    GlassPanel(Modifier.width(220.dp).aspectRatio(16f / 9f).clickable { onOpen() }) {
+    GlassCard(Modifier.width(220.dp).aspectRatio(16f / 9f).clickable { onOpen() }) {
         if (painter != null) {
             Image(painter, contentDescription = "Screenshot", modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.RadiusCard)), contentScale = ContentScale.Crop)
         } else {
@@ -1842,11 +1982,6 @@ private fun MediaLightbox(app: AppState, source: String, onDismiss: () -> Unit) 
     val colors = LocalRomMCartColors.current
     val isLocal = remember(source) { source.isNotBlank() && java.io.File(source).exists() }
     val painter = if (isLocal) rememberLocalPainter(source) else rememberRemoteImage(source, app::fetchMediaTemp)
-    // Fully hide the section back/forward arrows while the full-screen preview is up.
-    androidx.compose.runtime.DisposableEffect(Unit) {
-        app.setOverlayOpen(true)
-        onDispose { app.setOverlayOpen(false) }
-    }
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.9f)).clickable(onClick = onDismiss).padding(48.dp),
         contentAlignment = Alignment.Center,
@@ -1962,7 +2097,7 @@ private fun PersonalTab(app: AppState, game: Game) {
 @Composable
 private fun NoteRow(note: dev.rommcart.core.api.RomMNote, editable: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
     val colors = LocalRomMCartColors.current
-    GlassPanel(Modifier.fillMaxWidth()) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(note.title.ifBlank { "Untitled" }, color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -2081,7 +2216,7 @@ private fun ServerAssetRow(
     onDownload: () -> Unit,
 ) {
     val colors = LocalRomMCartColors.current
-    GlassPanel(Modifier.fillMaxWidth()) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(fileName, color = colors.onBase, fontSize = Tokens.FontMd)
@@ -2113,7 +2248,7 @@ private fun LocalSaveRow(
     onUpload: () -> Unit,
 ) {
     val colors = LocalRomMCartColors.current
-    GlassPanel(Modifier.fillMaxWidth()) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(record.fileName, color = colors.onBase, fontSize = Tokens.FontMd)

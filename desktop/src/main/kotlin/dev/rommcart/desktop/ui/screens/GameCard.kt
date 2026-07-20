@@ -98,7 +98,7 @@ fun GameCard(
                     .scale(scale)
                     .focusGlow(interaction, androidx.compose.foundation.shape.RoundedCornerShape(Tokens.RadiusArt)),
             )
-            BoxArtTile(painter = painter, title = game.title, focused = highlighted, hovered = hovered, scaleOverride = scale, highlightColor = dev.rommcart.desktop.ui.highlightBorderColor(), highlightWidth = dev.rommcart.desktop.ui.highlightBorderWidth(), modifier = Modifier.fillMaxWidth())
+            BoxArtTile(painter = painter, title = game.title, focused = highlighted, hovered = hovered, scaleOverride = scale, highlightColor = dev.rommcart.desktop.ui.highlightBorderColor(), highlightWidth = dev.rommcart.desktop.ui.highlightBorderWidth(), interactionSource = interaction, modifier = Modifier.fillMaxWidth())
             if (game.isFavorite) {
                 Box(
                     Modifier.align(Alignment.TopEnd).badgeShift(sx = 1, sy = -1).padding(6.dp)

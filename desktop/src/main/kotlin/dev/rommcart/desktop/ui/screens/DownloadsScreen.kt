@@ -41,7 +41,7 @@ import dev.rommcart.core.model.DownloadKind
 import dev.rommcart.core.model.DownloadStatus
 import dev.rommcart.desktop.app.AppState
 import dev.rommcart.desktop.theme.ArtBackdrop
-import dev.rommcart.desktop.theme.GlassPanel
+import dev.rommcart.desktop.theme.GlassCard
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.ui.Tooltip
@@ -144,7 +144,7 @@ private fun rowKey(row: DlRow): String = when (row) {
 private fun DownloadRow(app: AppState, item: DownloadItem, onCancel: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val cancellable = item.status == DownloadStatus.QUEUED || item.status == DownloadStatus.DOWNLOADING || item.status == DownloadStatus.EXTRACTING
-    GlassPanel(Modifier.fillMaxWidth()) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -188,7 +188,7 @@ private fun ActivityRow(app: AppState, entry: ActivityEntry) {
         ActivityStatus.FAILED -> "Failed" to Tokens.Danger
     }
     val typeLabel = if (entry.category == ActivityCategory.MEDIA) "Media" else "Save"
-    GlassPanel(Modifier.fillMaxWidth()) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

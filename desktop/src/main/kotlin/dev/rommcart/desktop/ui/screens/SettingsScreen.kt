@@ -83,11 +83,14 @@ import dev.rommcart.desktop.ui.isFocused
 import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.isHovered
 import dev.rommcart.desktop.ui.rememberInteraction
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private enum class SettingsSection(val label: String) {
-    SERVER("Server"), STORAGE("Storage"), DISPLAY("Display"), WIDGETS("Widgets"), EMULATORS("Emulators"), APP_SYNC("App Sync Options"), PLATFORM_SYNC("Platform Sync Options")
+    SERVER("Server"), STORAGE("Storage"), DISPLAY("Display"), INTERFACE("Interface"), WIDGETS("Widgets"), EMULATORS("Emulators"), APP_SYNC("App Sync Options"), PLATFORM_SYNC("Platform Sync Options")
 }
 
 @Composable
@@ -114,6 +117,7 @@ fun SettingsScreen(app: AppState) {
                     SettingsSection.SERVER -> ServerSection(app)
                     SettingsSection.STORAGE -> StorageSection(app)
                     SettingsSection.DISPLAY -> DisplaySection(app)
+                    SettingsSection.INTERFACE -> InterfaceSection(app)
                     SettingsSection.WIDGETS -> WidgetsSection(app)
                     SettingsSection.EMULATORS -> EmulatorsSection(app)
                     SettingsSection.APP_SYNC -> AppSyncSection(app)
@@ -283,6 +287,7 @@ private fun DisplaySection(app: AppState) {
     val themeOptions = remember { ThemeMode.entries.map { it to it.name.lowercase().replaceFirstChar { c -> c.uppercase() } } }
     val hintBarOptions = remember { dev.rommcart.core.prefs.GamepadHintBarMode.entries.map { it to it.name.lowercase().replaceFirstChar { c -> c.uppercase() } } }
     val strengthSel = listOf(0.6f, 1.0f, 1.4f).minByOrNull { kotlin.math.abs(it - settings.focusGlowIntensity) } ?: 1.0f
+    val shadowIntensitySel = listOf(0.6f, 1.0f, 1.4f, 1.8f).minByOrNull { kotlin.math.abs(it - settings.boxArtInnerShadowIntensity) } ?: 1.0f
     // "Display" heading spans the top; below it, scrollable settings on the left and a live preview on
     // the right. The preview's caption + panel mirror a left group, so their panels line up.
     Column(Modifier.fillMaxSize()) {
@@ -346,6 +351,23 @@ private fun DisplaySection(app: AppState) {
                         }
                         SettingsDivider()
                         AccentColorRow("Glow color", settings.focusGlowColor) { hex -> app.settings.update { it.copy(focusGlowColor = hex) } }
+                    }
+                }
+            }
+            item {
+                SettingsGroup("Box art inner shadow") {
+                    SettingToggle("Box art inner shadow", "A soft shadow cast inward from the cover's edges — box art only", settings.boxArtInnerShadowEnabled) { app.settings.update { it.copy(boxArtInnerShadowEnabled = !it.boxArtInnerShadowEnabled) } }
+                    if (settings.boxArtInnerShadowEnabled) {
+                        SettingsDivider()
+                        SettingToggle("Show on mouse over", "Shadow the box art under the cursor", settings.boxArtInnerShadowOnHover) { app.settings.update { it.copy(boxArtInnerShadowOnHover = !it.boxArtInnerShadowOnHover) } }
+                        SettingsDivider()
+                        SettingToggle("Show on gamepad attention", "Shadow the box art the controller is on", settings.boxArtInnerShadowOnGamepad) { app.settings.update { it.copy(boxArtInnerShadowOnGamepad = !it.boxArtInnerShadowOnGamepad) } }
+                        SettingsDivider()
+                        SettingRow("Shadow intensity", "How deep the inner shadow appears") {
+                            SettingsDropdown(shadowIntensitySel, listOf(0.6f to "Subtle", 1.0f to "Normal", 1.4f to "Bold", 1.8f to "Extra Bold")) { app.settings.update { s -> s.copy(boxArtInnerShadowIntensity = it) } }
+                        }
+                        SettingsDivider()
+                        AccentColorRow("Shadow color", settings.boxArtInnerShadowColor) { hex -> app.settings.update { it.copy(boxArtInnerShadowColor = hex) } }
                     }
                 }
             }
@@ -417,6 +439,7 @@ private fun PreviewBoxArt() {
             scaleOverride = scale,
             highlightColor = highlightBorderColor(),
             highlightWidth = highlightBorderWidth(),
+            interactionSource = interaction,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -468,69 +491,85 @@ private fun PreviewCircle(icon: ImageVector) {
     }
 }
 
-/** Accent-color picker (border/glow): a hue slider, with "Follow accent" to reset to null. */
+/** Accent-color picker (border/glow/shadow): channel sliders, with "Match Theme Color" to reset to null. */
 @Composable
 private fun AccentColorRow(label: String, colorHex: String?, onSet: (String?) -> Unit) {
-    ColorSlider(label, colorHex, resetLabel = "Follow accent", onSet = onSet)
+    ColorSlider(label, colorHex, resetLabel = "Match Theme Color", onSet = onSet)
 }
 
-// Hue-slider colours use a fixed saturation/lightness; picking snaps to [ColorSliderSteps] discrete hues.
-private const val ColorSliderSat = 0.7f
-private const val ColorSliderLight = 0.55f
+// Every channel bar snaps to this many discrete stops.
 private const val ColorSliderSteps = 24
 
-private fun hueColor(hueDeg: Float): Color = Color.hsl(hueDeg.coerceIn(0f, 359.999f), ColorSliderSat, ColorSliderLight)
+private fun hsl(h: Float, s: Float, l: Float): Color =
+    Color.hsl(h.coerceIn(0f, 359.999f), s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))
 
 private fun snapHue(hueDeg: Float): Float {
     val inc = 360f / ColorSliderSteps
     return ((hueDeg / inc).roundToInt().mod(ColorSliderSteps)) * inc
 }
 
-/** Hue angle (0–360) of a colour, for placing the slider thumb. */
-private fun Color.hueDegrees(): Float {
-    val hsb = FloatArray(3)
-    java.awt.Color.RGBtoHSB((red * 255).roundToInt(), (green * 255).roundToInt(), (blue * 255).roundToInt(), hsb)
-    return hsb[0] * 360f
+/** Snaps a 0–1 channel (saturation / contrast) to the same number of stops as the hue bar. */
+private fun snapUnit(value: Float): Float {
+    val inc = 1f / ColorSliderSteps
+    return (value / inc).roundToInt().coerceIn(0, ColorSliderSteps) * inc
 }
 
 /**
- * Argosy-style colour picker: a horizontal hue-gradient bar that snaps to [ColorSliderSteps] discrete
- * hues. Drag/click to pick; a controller steps hues with Left/Right while the bar is focused. [onSet]
- * receives the "#RRGGBB" hex, or null via the reset chip.
+ * HSL components (hue 0–360, saturation 0–1, lightness 0–1) of a colour, so a stored "#RRGGBB" can be
+ * decomposed back onto the three channel sliders.
+ */
+private fun Color.toHsl(): Triple<Float, Float, Float> {
+    val max = maxOf(red, green, blue)
+    val min = minOf(red, green, blue)
+    val l = (max + min) / 2f
+    val d = max - min
+    // Denominator collapses at pure black/white, where saturation is undefined — report 0.
+    val denom = 1f - kotlin.math.abs(2f * l - 1f)
+    val s = if (d == 0f || denom <= 0.0001f) 0f else (d / denom).coerceIn(0f, 1f)
+    val h = when {
+        d == 0f -> 0f
+        max == red -> 60f * ((green - blue) / d)
+        max == green -> 60f * ((blue - red) / d + 2f)
+        else -> 60f * ((red - green) / d + 4f)
+    }
+    return Triple((h + 360f) % 360f, s, l.coerceIn(0f, 1f))
+}
+
+/**
+ * Argosy-style colour picker: three stacked gradient bars — Color (hue), Saturation and Contrast
+ * (lightness) — each snapping to [ColorSliderSteps] discrete stops. Drag/click to pick; a controller
+ * steps the focused bar with Left/Right. [onSet] receives the "#RRGGBB" hex, or null via the reset chip.
+ *
+ * While no explicit colour is set the bars decompose the accent itself, so the markers still sit at the
+ * colour being followed; touching any bar commits an explicit colour built from all three channels.
  */
 @Composable
 private fun ColorSlider(label: String, colorHex: String?, resetLabel: String, onSet: (String?) -> Unit) {
     val colors = LocalRomMCartColors.current
     val current = colorHex?.toColorOrNull()
-    val currentHue = current?.hueDegrees()
-    val gradient = remember { (0..36).map { hueColor(it * 360f / 36) } }
-    val shape = RoundedCornerShape(Tokens.RadiusSm)
-    val interaction = rememberInteraction()
-    val focused = interaction.isFocused()
-    var barWidth by remember { mutableStateOf(0) }
-    // Read latest values inside the (Unit-keyed) pointer loop without capturing stale ones.
+    val base = current ?: colors.primary
+    val (rawH, rawS, l) = base.toHsl()
+    // Pure black/white carry no hue or saturation, and any grey carries no hue — all read 0. Taken at
+    // face value that slams those markers to the far left and strands the picker on greyscale, since
+    // dragging Hue/Saturation can't tint a black. So cache the last values from a colour that genuinely
+    // had them and keep using those; dragging Contrast back off the end then restores the real colour.
+    // (A plain remembered array, not snapshot state: it's a cache, and must read back in this pass.)
+    val lastChroma = remember { floatArrayOf(rawH, rawS) }
+    val lightnessDegenerate = l <= 0f || l >= 1f
+    if (!lightnessDegenerate) lastChroma[1] = rawS
+    val s = if (lightnessDegenerate) lastChroma[1] else rawS
+    if (!lightnessDegenerate && rawS > 0f) lastChroma[0] = rawH
+    val h = if (lightnessDegenerate || rawS <= 0f) lastChroma[0] else rawH
+    // Read the latest hex inside the (Unit-keyed) pointer loops without capturing a stale one.
     val latestHex by rememberUpdatedState(colorHex)
     val latestOnSet by rememberUpdatedState(onSet)
 
-    fun apply(hueDeg: Float) {
-        val hex = hueColor(snapHue(hueDeg)).toHexString()
+    fun commit(nh: Float, ns: Float, nl: Float) {
+        val hex = hsl(nh, ns, nl).toHexString()
         if (hex != latestHex) latestOnSet(hex)
     }
-    fun step(dir: Int) {
-        val base = currentHue ?: colors.primary.hueDegrees()
-        onSet(hueColor(snapHue(base) + dir * (360f / ColorSliderSteps)).toHexString())
-    }
-    // Controller: Left/Right step the hue while the bar is focused (consumed so focus doesn't move).
-    dev.rommcart.desktop.input.ScreenInputHandler(dev.rommcart.desktop.input.InputDispatcher.PRIORITY_SCREEN + 20) { e ->
-        if (!focused) return@ScreenInputHandler false
-        when (e) {
-            dev.rommcart.desktop.input.InputEvent.LEFT -> { step(-1); true }
-            dev.rommcart.desktop.input.InputEvent.RIGHT -> { step(1); true }
-            else -> false
-        }
-    }
 
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = colors.onBase, fontSize = Tokens.FontMd)
             if (current != null) {
@@ -539,6 +578,64 @@ private fun ColorSlider(label: String, colorHex: String?, resetLabel: String, on
                 Text(resetLabel, color = colors.onFaint, fontSize = Tokens.FontSm)
             }
         }
+        // Each bar previews its own channel sweeping across the other two channels' current values.
+        ChannelSlider(
+            caption = "Color",
+            gradient = remember(s, l) { (0..36).map { hsl(it * 360f / 36, s, l) } },
+            position = snapHue(h) / 360f,
+            onPick = { commit(snapHue(it * 360f), s, l) },
+            onStep = { commit(snapHue(h + it * (360f / ColorSliderSteps)), s, l) },
+        )
+        ChannelSlider(
+            caption = "Saturation",
+            gradient = remember(h, l) { (0..12).map { hsl(h, it / 12f, l) } },
+            position = snapUnit(s),
+            onPick = { commit(h, snapUnit(it), l) },
+            onStep = { commit(h, snapUnit(s + it * (1f / ColorSliderSteps)), l) },
+        )
+        ChannelSlider(
+            caption = "Contrast",
+            gradient = remember(h, s) { (0..12).map { hsl(h, s, it / 12f) } },
+            position = snapUnit(l),
+            onPick = { commit(h, s, snapUnit(it)) },
+            onStep = { commit(h, s, snapUnit(l + it * (1f / ColorSliderSteps))) },
+        )
+        FilterChip(resetLabel, false) { onSet(null) }
+    }
+}
+
+/**
+ * One captioned gradient bar of a [ColorSlider]. [position] is the thumb's 0–1 spot; [onPick] receives
+ * the 0–1 fraction a click/drag landed on, [onStep] a -1/+1 controller nudge.
+ */
+@Composable
+private fun ChannelSlider(
+    caption: String,
+    gradient: List<Color>,
+    position: Float,
+    onPick: (Float) -> Unit,
+    onStep: (Int) -> Unit,
+) {
+    val colors = LocalRomMCartColors.current
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(Tokens.RadiusSm)
+    val interaction = rememberInteraction()
+    val focused = interaction.isFocused()
+    var barWidth by remember { mutableStateOf(0) }
+    val latestOnPick by rememberUpdatedState(onPick)
+
+    // Controller: Left/Right step this bar while it holds focus (consumed so focus doesn't move).
+    dev.rommcart.desktop.input.ScreenInputHandler(dev.rommcart.desktop.input.InputDispatcher.PRIORITY_SCREEN + 20) { e ->
+        if (!focused) return@ScreenInputHandler false
+        when (e) {
+            dev.rommcart.desktop.input.InputEvent.LEFT -> { onStep(-1); true }
+            dev.rommcart.desktop.input.InputEvent.RIGHT -> { onStep(1); true }
+            else -> false
+        }
+    }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(caption, color = colors.onFaint, fontSize = Tokens.FontXs)
         Box(
             Modifier.fillMaxWidth().height(28.dp)
                 .focusGlow(interaction, shape)
@@ -552,23 +649,45 @@ private fun ColorSlider(label: String, colorHex: String?, resetLabel: String, on
                         while (true) {
                             val ev = awaitPointerEvent()
                             val ch = ev.changes.firstOrNull()
-                            if (ch != null && ch.pressed && barWidth > 0) apply((ch.position.x / barWidth).coerceIn(0f, 1f) * 360f)
+                            if (ch != null && ch.pressed && barWidth > 0) {
+                                latestOnPick((ch.position.x / barWidth).coerceIn(0f, 1f))
+                            }
                         }
                     }
                 },
         ) {
-            if (currentHue != null && barWidth > 0) {
-                val pos = (snapHue(currentHue) / 360f).coerceIn(0f, 1f)
-                Box(Modifier.fillMaxWidth(pos)) {
-                    Box(
-                        Modifier.align(Alignment.CenterEnd).size(14.dp, 28.dp)
-                            .background(Color.White, RoundedCornerShape(3.dp))
-                            .border(2.dp, Color.Black.copy(alpha = 0.35f), RoundedCornerShape(3.dp)),
-                    )
+            // Offset the thumb rather than sizing a spacer to the fraction: at position 0 that spacer
+            // collapsed to zero width and squeezed the thumb out of existence. Travelling over
+            // (bar - thumb) also keeps the thumb fully inside the bar at both ends.
+            if (barWidth > 0) {
+                val thumbWidth = 14.dp
+                val travel = (barWidth - with(density) { thumbWidth.roundToPx() }).coerceAtLeast(0)
+                val x = (position.coerceIn(0f, 1f) * travel).roundToInt()
+                Box(
+                    Modifier.offset { IntOffset(x, 0) }.size(thumbWidth, 28.dp)
+                        .background(Color.White, RoundedCornerShape(3.dp))
+                        .border(2.dp, Color.Black.copy(alpha = 0.35f), RoundedCornerShape(3.dp)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InterfaceSection(app: AppState) {
+    val settings by app.settingsFlow.collectAsState()
+    val tabOptions = remember { dev.rommcart.core.prefs.GameDetailTab.entries.map { it to it.label } }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
+        item { SectionTitle("Interface") }
+        item {
+            SettingsGroup("Detailed Game View") {
+                SettingRow("Default tab view when opening game", "Which tab a game's detail view lands on") {
+                    SettingsDropdown(settings.defaultGameDetailTab, tabOptions) { choice ->
+                        app.settings.update { s -> s.copy(defaultGameDetailTab = choice) }
+                    }
                 }
             }
         }
-        FilterChip(resetLabel, false) { onSet(null) }
     }
 }
 
@@ -779,15 +898,22 @@ private fun CoreSelector(
     val options = (listOfNotNull(suggested) + installed).distinct()
     val label = currentCore ?: suggested ?: "select core"
 
+    val density = LocalDensity.current
+    var anchorWidth by remember { mutableStateOf(0) }
     Box {
         Row(
-            Modifier.padding(top = 4.dp).clip(RoundedCornerShape(Tokens.RadiusSm)).background(colors.surface)
+            Modifier.padding(top = 4.dp).onSizeChanged { anchorWidth = it.width }
+                .clip(RoundedCornerShape(Tokens.RadiusSm)).background(colors.surface)
                 .clickableSimple { expanded = true }.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Core: $label", color = colors.onMuted, fontSize = Tokens.FontXs)
         }
-        androidx.compose.material3.DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        androidx.compose.material3.DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = anchorWidthModifier(anchorWidth, density),
+        ) {
             if (options.isEmpty()) {
                 androidx.compose.material3.DropdownMenuItem(
                     text = { Text("No cores found in cores dir") },
@@ -1127,11 +1253,15 @@ private fun <T> SettingsDropdown(selected: T, options: List<Pair<T, String>>, on
             else -> false
         }
     }
+    // The menu is sized to the control it drops out of, rather than to its own widest item.
+    val density = LocalDensity.current
+    var anchorWidth by remember { mutableStateOf(0) }
     Box {
         Row(
             // Bounded width so the weighted label below doesn't make the control fill the whole row
             // (which would squeeze the setting's title/description column to nothing).
             Modifier.widthIn(min = 150.dp, max = 240.dp)
+                .onSizeChanged { anchorWidth = it.width }
                 .focusGlow(interaction, shape)
                 .clip(shape)
                 .background(if (focused) colors.surfaceStrong else colors.surface)
@@ -1145,13 +1275,25 @@ private fun <T> SettingsDropdown(selected: T, options: List<Pair<T, String>>, on
             Spacer(Modifier.width(8.dp))
             Icon(Icons.Filled.UnfoldMore, contentDescription = "Change", tint = colors.onMuted, modifier = Modifier.size(16.dp))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = anchorWidthModifier(anchorWidth, density),
+        ) {
             options.forEach { (value, text) ->
                 DropdownMenuItem(text = { Text(text) }, onClick = { onSelect(value); expanded = false })
             }
         }
     }
 }
+
+/**
+ * Pins a dropdown menu to the measured width (in px) of the control it drops out of, so the popup lines
+ * up with its anchor instead of shrink-wrapping its widest item. No-ops until the anchor has been laid
+ * out, so the menu is never forced to zero width.
+ */
+private fun anchorWidthModifier(anchorWidth: Int, density: androidx.compose.ui.unit.Density): Modifier =
+    if (anchorWidth > 0) Modifier.width(with(density) { anchorWidth.toDp() }) else Modifier
 
 
 private fun connectionLabel(conn: ConnectionState): String = when (conn) {

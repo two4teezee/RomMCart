@@ -569,6 +569,7 @@ class FirmwareDao(private val db: Database) {
         fileSizeBytes = rs.getLong("fileSizeBytes"),
         md5Hash = rs.getString("md5Hash"),
         localPath = rs.getString("localPath"),
+        isVerified = rs.getInt("isVerified") == 1,
     )
 
     fun getByPlatform(platformId: Long): List<Firmware> = db.read { c ->
@@ -580,13 +581,15 @@ class FirmwareDao(private val db: Database) {
     fun upsert(f: Firmware) = db.write { c ->
         c.prepareStatement(
             """
-            INSERT INTO firmware(rommId, platformId, fileName, fileSizeBytes, md5Hash, localPath)
-            VALUES(?,?,?,?,?,?)
-            ON CONFLICT(rommId) DO UPDATE SET fileName=excluded.fileName, fileSizeBytes=excluded.fileSizeBytes, md5Hash=excluded.md5Hash
+            INSERT INTO firmware(rommId, platformId, fileName, fileSizeBytes, md5Hash, localPath, isVerified)
+            VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(rommId) DO UPDATE SET fileName=excluded.fileName, fileSizeBytes=excluded.fileSizeBytes,
+                md5Hash=excluded.md5Hash, isVerified=excluded.isVerified
             """.trimIndent(),
         ).use { ps ->
             ps.setLong(1, f.rommId); ps.setLong(2, f.platformId); ps.setString(3, f.fileName)
             ps.setLong(4, f.fileSizeBytes); ps.setString(5, f.md5Hash); ps.setString(6, f.localPath)
+            ps.setInt(7, if (f.isVerified) 1 else 0)
             ps.executeUpdate()
         }
     }
@@ -686,6 +689,7 @@ class AchievementDao(private val db: Database) {
         earnedHardcore = rs.getInt("earnedHardcore") == 1,
         earnedDate = rs.getString("earnedDate"),
         displayOrder = rs.getInt("displayOrder"),
+        type = rs.getString("type"),
     )
 
     fun getByGame(gameId: Long): List<Achievement> = db.read { c ->
@@ -704,13 +708,14 @@ class AchievementDao(private val db: Database) {
     fun replaceForGame(gameId: Long, list: List<Achievement>) = db.write { c ->
         c.prepareStatement("DELETE FROM achievements WHERE gameId=?").use { it.setLong(1, gameId); it.executeUpdate() }
         c.prepareStatement(
-            "INSERT INTO achievements(gameId, raAchievementId, title, description, points, badgePath, badgeUrl, earned, earnedHardcore, earnedDate, displayOrder) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO achievements(gameId, raAchievementId, title, description, points, badgePath, badgeUrl, earned, earnedHardcore, earnedDate, displayOrder, type) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         ).use { ps ->
             list.forEach { a ->
                 ps.setLong(1, gameId); ps.setLong(2, a.raAchievementId); ps.setString(3, a.title)
                 ps.setString(4, a.description); ps.setInt(5, a.points); ps.setString(6, a.badgePath)
                 ps.setString(7, a.badgeUrl); ps.setInt(8, if (a.earned) 1 else 0); ps.setInt(9, if (a.earnedHardcore) 1 else 0)
-                ps.setString(10, a.earnedDate); ps.setInt(11, a.displayOrder); ps.addBatch()
+                ps.setString(10, a.earnedDate); ps.setInt(11, a.displayOrder)
+                ps.setString(12, a.type); ps.addBatch()
             }
             ps.executeBatch()
         }

@@ -144,6 +144,8 @@ data class Firmware(
     val fileSizeBytes: Long = 0,
     val md5Hash: String? = null,
     val localPath: String? = null,
+    /** RomM matched this file against its known-good firmware hashes. */
+    val isVerified: Boolean = false,
 )
 
 /** A queued or in-flight download. */
@@ -181,6 +183,8 @@ data class Achievement(
     val earnedHardcore: Boolean = false,
     val earnedDate: String? = null,
     val displayOrder: Int = 0,
+    /** RetroAchievements category: "progression", "missable", "win_condition", or null for a standard one. */
+    val type: String? = null,
 )
 
 /** Emulator installed on this machine (detected or manually added). */

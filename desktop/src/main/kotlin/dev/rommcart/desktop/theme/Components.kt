@@ -28,6 +28,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.rommcart.desktop.ui.boxArtInnerShadow
 import androidx.compose.ui.draw.paint
 
 /** Frosted glass panel: translucent fill + hairline border + rounded corners. */
@@ -46,6 +47,21 @@ fun GlassPanel(
             .border(1.dp, colors.panelBorder, RoundedCornerShape(cornerRadius)),
         content = content,
     )
+}
+
+/**
+ * A content list-row card — same glass treatment as [GlassPanel] but with the lighter 30% fill the nav
+ * rail and filter panel use, so the backdrop artwork reads through a list of rows. Modals and dialogs
+ * keep the opaque [GlassPanel] fill, where legibility matters more than depth.
+ */
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = Tokens.RadiusCard,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val colors = LocalRomMCartColors.current
+    GlassPanel(modifier, cornerRadius, containerColor = colors.panel.copy(alpha = 0.3f), content = content)
 }
 
 /**
@@ -99,6 +115,9 @@ fun BoxArtTile(
     highlightColor: Color? = null,
     // Highlight border thickness when [focused]; callers pass the configured thickness (0.dp = none).
     highlightWidth: androidx.compose.ui.unit.Dp = 2.5.dp,
+    // Supply the card's interaction source to enable the box-art inner shadow, which needs the raw
+    // focus/hover state (the [focused] flag above is already gated by the border-highlight settings).
+    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null,
 ) {
     val colors = LocalRomMCartColors.current
     // Mouse hover zooms the art like focus does (the highlight), but only focus draws the border.
@@ -120,7 +139,15 @@ fun BoxArtTile(
             .aspectRatio(Tokens.BoxArtRatio)
             .clip(RoundedCornerShape(Tokens.RadiusArt))
             .background(colors.surfaceStrong)
-            .border(if (focused) highlightWidth else 0.dp, borderColor, RoundedCornerShape(Tokens.RadiusArt)),
+            .border(if (focused) highlightWidth else 0.dp, borderColor, RoundedCornerShape(Tokens.RadiusArt))
+            // Last in the chain so the shadow overlays the art but sits under the accent border.
+            .then(
+                if (interactionSource != null) {
+                    Modifier.boxArtInnerShadow(interactionSource, RoundedCornerShape(Tokens.RadiusArt))
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         if (painter != null) {
             androidx.compose.foundation.Image(

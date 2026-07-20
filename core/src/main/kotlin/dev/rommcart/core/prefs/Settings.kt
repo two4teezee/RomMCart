@@ -22,6 +22,17 @@ enum class GamepadHintBarMode { SMART, ALWAYS, NEVER }
 @Serializable
 enum class BorderThickness(val widthDp: Float) { NONE(0f), THIN(1.5f), MEDIUM(2f), LARGE(3f), XL(4.5f) }
 
+/** A selectable tab of the detailed game view; [label] matches the tab bar's own wording. */
+@Serializable
+enum class GameDetailTab(val label: String) {
+    OVERVIEW("Overview"),
+    FILES("Files"),
+    MEDIA("Media"),
+    NOTES("Notes"),
+    ACHIEVEMENTS("Achievements"),
+    SAVE_DATA("Save Data"),
+}
+
 /** All persisted user preferences, serialized as JSON to settings.json. */
 @Serializable
 data class AppSettings(
@@ -66,6 +77,18 @@ data class AppSettings(
     val focusGlowIntensity: Float = 1f,
     /** Glow color as "#RRGGBB"; null = follow the accent/highlight color. */
     val focusGlowColor: String? = null,
+    // Box art inner shadow (soft shadow cast inward from the cover's edges). Applies to box art only,
+    // mirroring the focus-glow options.
+    val boxArtInnerShadowEnabled: Boolean = false,
+    val boxArtInnerShadowOnHover: Boolean = true,
+    val boxArtInnerShadowOnGamepad: Boolean = true,
+    /** Shadow intensity multiplier; UI offers presets (Subtle 0.6 / Normal 1.0 / Bold 1.4). */
+    val boxArtInnerShadowIntensity: Float = 1f,
+    /** Shadow color as "#RRGGBB"; null = follow the accent/highlight color. */
+    val boxArtInnerShadowColor: String? = null,
+    // Interface
+    /** Which tab the detailed game view lands on when a game is opened. */
+    val defaultGameDetailTab: GameDetailTab = GameDetailTab.OVERVIEW,
     // Behavior
     val firstRunComplete: Boolean = false,
     val saveSyncEnabled: Boolean = true,

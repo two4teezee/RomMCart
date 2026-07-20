@@ -14,13 +14,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,7 +50,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.rommcart.core.model.Firmware
+import dev.rommcart.core.model.Platform
 import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.theme.GlassCard
 import dev.rommcart.desktop.theme.GlassPanel
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
@@ -110,9 +119,7 @@ fun PlatformDetailScreen(app: AppState, platformId: Long) {
         // A zoomed platform icon backdrop, matching the Platforms grid screen.
         dev.rommcart.desktop.ui.RegisterBackdrop(icon, zoom = 3f)
         Column(Modifier.fillMaxSize()) {
-            // Header: icon on the left; name (with inline circular actions) and the tab bar in the column
-            // beside it.
-            // Header: the icon + name with the circular actions right-aligned inline, then the tab bar
+            // Header: the icon + name with the stats and circular actions inline, then the tab bar
             // spanning full width from the left edge (aligned under the icon).
             Column(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = 18.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -163,7 +170,7 @@ fun PlatformDetailScreen(app: AppState, platformId: Long) {
                         hiddenGames = { app.hiddenGames(platformId) },
                         modifier = Modifier.fillMaxSize(),
                     )
-                    PlatformTab.FIRMWARE -> PlaceholderTab("Firmware / BIOS coming soon.")
+                    PlatformTab.FIRMWARE -> FirmwareTab(app, platform)
                     PlatformTab.SETTINGS -> PlaceholderTab("Platform settings coming soon.")
                 }
             }
@@ -335,6 +342,135 @@ private fun PlatformTabItem(
             Text(label, color = textColor, fontSize = Tokens.FontMd, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
         }
         Spacer(Modifier.height(2.5.dp))
+    }
+}
+
+/**
+ * The platform's firmware/BIOS files as synced from the server — one row each, in the same shape the
+ * game detail view uses for saves. Rows carry a trailing checkbox so several can be queued at once.
+ */
+@Composable
+private fun FirmwareTab(app: AppState, platform: Platform) {
+    val colors = LocalRomMCartColors.current
+    val library by app.library.collectAsState()
+    // The queue is a key so a completed download re-reads localPath and the row flips to "On disk".
+    val downloadQueue by app.downloadQueue.collectAsState()
+    val firmware = remember(library, platform.id, downloadQueue) { app.firmwareForPlatform(platform.id) }
+    var selected by remember(platform.id) { mutableStateOf(emptySet<Long>()) }
+    // Drop selections whose rows vanished on a re-sync, so the count never over-reports.
+    val selectedIds = remember(selected, firmware) { selected intersect firmware.map { it.id }.toSet() }
+
+    if (firmware.isEmpty()) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text("No firmware or BIOS files on the server for this platform.", color = colors.onMuted, fontSize = Tokens.FontMd)
+        }
+        return
+    }
+
+    val listState = rememberLazyListState()
+    // Top pad matches the Library tab's toolbar, so the first card clears the tab underline by the same gap.
+    Column(Modifier.fillMaxSize().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = 14.dp)) {
+        // Select-all header: its checkbox reflects all/none and toggles the whole list, and the Download
+        // action applies to the current selection.
+        val allSelected = selectedIds.size == firmware.size
+        // The same 14dp end inset the row list reserves for its scrollbar, so every card is one width.
+        GlassCard(Modifier.fillMaxWidth().padding(end = 14.dp, bottom = 10.dp)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(
+                    checked = allSelected,
+                    onCheckedChange = { selected = if (allSelected) emptySet() else firmware.map { it.id }.toSet() },
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (selectedIds.isEmpty()) "${firmware.size} file${if (firmware.size == 1) "" else "s"}"
+                    else "${selectedIds.size} selected",
+                    color = colors.onBase,
+                    fontSize = Tokens.FontMd,
+                )
+                Spacer(Modifier.weight(1f))
+                FilterChip("Download All", false, enabled = selectedIds.isNotEmpty(), outlined = true) {
+                    app.downloadFirmware(firmware.filter { it.id in selectedIds }, platform.slug)
+                    selected = emptySet()
+                }
+            }
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().padding(end = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(firmware, key = { it.id }) { fw ->
+                    FirmwareRow(
+                        fw,
+                        checked = fw.id in selectedIds,
+                        onToggle = { selected = if (fw.id in selectedIds) selectedIds - fw.id else selectedIds + fw.id },
+                        onDownload = { app.downloadFirmware(listOf(fw), platform.slug) },
+                    )
+                }
+            }
+            androidx.compose.foundation.VerticalScrollbar(
+                adapter = androidx.compose.foundation.rememberScrollbarAdapter(listState),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            )
+        }
+    }
+}
+
+/**
+ * One firmware/BIOS file: a leading selection checkbox, the file name over a row of size/hash/verified
+ * badges, and a trailing per-file download button.
+ */
+@Composable
+private fun FirmwareRow(fw: Firmware, checked: Boolean, onToggle: () -> Unit, onDownload: () -> Unit) {
+    val colors = LocalRomMCartColors.current
+    val interaction = rememberInteraction()
+    val focused = interaction.isHighlighted()
+    val hovered = interaction.isHovered()
+    GlassCard(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth()
+                .hoverHighlight(hovered && !focused)
+                .highlightBorder(focused, RoundedCornerShape(Tokens.RadiusCard), Color.Transparent, 0.dp)
+                .focusItem(interaction, onConfirm = onToggle)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = checked, onCheckedChange = { onToggle() })
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(fw.fileName, color = colors.onBase, fontSize = Tokens.FontMd, fontWeight = FontWeight.SemiBold)
+                Row(
+                    Modifier.padding(top = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (fw.fileSizeBytes > 0) FirmwareBadge(formatBytesShort(fw.fileSizeBytes), colors.onMuted)
+                    fw.md5Hash?.takeIf { it.isNotBlank() }?.let { FirmwareBadge(it, colors.primary) }
+                    if (fw.isVerified) FirmwareBadge("Verified", Tokens.Success, icon = Icons.Filled.CheckCircle)
+                    if (fw.localPath != null) FirmwareBadge("On disk", Tokens.Success)
+                }
+            }
+            FilterChip("Download", false, outlined = true, onClick = onDownload)
+        }
+    }
+}
+
+/** Small rounded pill used for a firmware row's size / hash / verified markers. */
+@Composable
+private fun FirmwareBadge(text: String, tint: Color, icon: ImageVector? = null) {
+    val colors = LocalRomMCartColors.current
+    Row(
+        Modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface).padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (icon != null) Icon(icon, null, tint = tint, modifier = Modifier.size(12.dp))
+        Text(text, color = tint, fontSize = Tokens.FontXs)
     }
 }
 

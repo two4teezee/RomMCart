@@ -1,7 +1,6 @@
 package dev.rommcart.desktop.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,15 +9,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -151,6 +145,13 @@ fun RootShell(app: AppState) {
         intensity = settings.focusGlowIntensity,
         color = settings.focusGlowColor?.toColorOrNull(),
     )
+    val innerShadowConfig = BoxArtInnerShadowConfig(
+        enabled = settings.boxArtInnerShadowEnabled,
+        onHover = settings.boxArtInnerShadowOnHover,
+        onGamepad = settings.boxArtInnerShadowOnGamepad,
+        intensity = settings.boxArtInnerShadowIntensity,
+        color = settings.boxArtInnerShadowColor?.toColorOrNull(),
+    )
 
     CompositionLocalProvider(
         LocalFocusActions provides focusActions,
@@ -158,6 +159,7 @@ fun RootShell(app: AppState) {
         LocalFooterHost provides footerHost,
         LocalHighlightBorder provides borderConfig,
         LocalFocusGlow provides glowConfig,
+        LocalBoxArtInnerShadow provides innerShadowConfig,
     ) {
         Column(Modifier.fillMaxSize().background(colors.base)) {
         Box(
@@ -227,26 +229,11 @@ fun RootShell(app: AppState) {
                 }
             }
 
-            // Section back/forward arrows (top-right of Library/Collections). Hidden by a full-screen
-            // overlay (media lightbox) and by an open right-side panel (filters / collection picker) —
-            // otherwise the arrows sit over the panel and, being focusable, catch controller focus that
-            // should stay inside the panel.
-            val arrows by app.navArrows.collectAsState()
-            val overlayOpen by app.overlayOpen.collectAsState()
-            val rightPanelOpen by app.rightPanelOpen.collectAsState()
-            if (arrows.visible && !overlayOpen && !rightPanelOpen) {
-                SectionNavArrows(
-                    arrows,
-                    onBack = { app.sectionBack() },
-                    onForward = { app.sectionForward() },
-                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 16.dp),
-                )
-            }
-
-            // Connection banner (nudged below the arrows so they don't overlap).
+            // Connection banner. The back/forward arrows used to sit above it in this corner; they now
+            // live in the nav rail, so it can claim the top-right outright.
             val conn by app.connectionState.collectAsState()
             if (conn is ConnectionState.Disconnected || conn is ConnectionState.Failed) {
-                OfflineBadge(Modifier.align(Alignment.TopEnd).padding(top = if (arrows.visible) 60.dp else 16.dp, end = 16.dp))
+                OfflineBadge(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 16.dp))
             }
 
             // Persistent floating progress dock (bottom-right); shows live sync + download + save-sync
@@ -291,37 +278,6 @@ fun RootShell(app: AppState) {
             GamepadHintBar(footerHost)
         }
         }
-    }
-}
-
-@Composable
-private fun SectionNavArrows(
-    arrows: dev.rommcart.desktop.app.NavArrows,
-    onBack: () -> Unit,
-    onForward: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalRomMCartColors.current
-    Row(
-        modifier
-            .clip(RoundedCornerShape(50))
-            .background(colors.surface)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        ArrowButton(Icons.Filled.ChevronLeft, "Back", arrows.canBack, onBack)
-        ArrowButton(Icons.Filled.ChevronRight, "Forward", arrows.canForward, onForward)
-    }
-}
-
-@Composable
-private fun ArrowButton(icon: ImageVector, desc: String, enabled: Boolean, onClick: () -> Unit) {
-    val colors = LocalRomMCartColors.current
-    Box(
-        Modifier.size(34.dp).clip(CircleShape).clickable(enabled = enabled) { onClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(icon, contentDescription = desc, tint = if (enabled) colors.onBase else colors.onFaint, modifier = Modifier.size(22.dp))
     }
 }
 

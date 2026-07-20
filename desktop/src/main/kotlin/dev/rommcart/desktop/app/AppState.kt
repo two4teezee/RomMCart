@@ -53,8 +53,8 @@ sealed interface Screen {
     data class CollectionView(val collectionId: Long) : Screen
 }
 
-/** State for the back/forward arrows shown top-right. */
-data class NavArrows(val visible: Boolean = false, val canBack: Boolean = false, val canForward: Boolean = false)
+/** State for the back/forward arrows in the nav rail. */
+data class NavArrows(val canBack: Boolean = false, val canForward: Boolean = false)
 
 /**
  * Progress shown in the floating dock for save-sync activity — a bulk "Save Sync" run, the automatic
@@ -256,18 +256,6 @@ class AppState(
     private val _navArrows = MutableStateFlow(NavArrows())
     val navArrows: StateFlow<NavArrows> = _navArrows.asStateFlow()
 
-    // True while a right-docked panel (filter sidebar, collection picker) is open, so the nav arrows
-    // overlay can hide behind it.
-    // A docked right-side panel (filters, collection picker). Nav arrows stay visible but shift left of it.
-    private val _rightPanelOpen = MutableStateFlow(false)
-    val rightPanelOpen: StateFlow<Boolean> = _rightPanelOpen.asStateFlow()
-    fun setRightPanelOpen(open: Boolean) { _rightPanelOpen.value = open }
-
-    // A full-screen overlay (e.g. the media lightbox). Nav arrows are hidden entirely while it's up.
-    private val _overlayOpen = MutableStateFlow(false)
-    val overlayOpen: StateFlow<Boolean> = _overlayOpen.asStateFlow()
-    fun setOverlayOpen(open: Boolean) { _overlayOpen.value = open }
-
     /** Applies a (screen, tab) pair as the current view and refreshes derived nav state. */
     private fun setCurrent(screen: Screen, tab: Screen) {
         _screen.value = screen
@@ -279,7 +267,6 @@ class AppState(
             else -> {}
         }
         _navArrows.value = NavArrows(
-            visible = backStack.isNotEmpty() || forwardStack.isNotEmpty(),
             canBack = backStack.isNotEmpty(),
             canForward = forwardStack.isNotEmpty(),
         )
@@ -505,6 +492,10 @@ class AppState(
                 if (settings.current.autoDownloadMediaOnDownload) {
                     downloaded.forEach { g -> gameDao.getById(g.id)?.let { runCatching { downloadManager.downloadAllMedia(it) } } }
                 }
+                // Pull fresh RA earned state + badge art, so achievements unlocked since the last sync
+                // show up here rather than only when a game's detail view is opened.
+                runCatching { achievementService.refreshProgression() }
+                runCatching { achievementService.refreshForGames(downloaded.mapNotNull { gameDao.getById(it.id) }) }
                 reloadLibrary()
                 showToast("Synced ${downloaded.size} downloaded game${if (downloaded.size == 1) "" else "s"}")
             } finally {
@@ -902,6 +893,12 @@ class AppState(
         val games = collection.gameIds.mapNotNull { gameDao.getById(it) }.filterNot { it.isDownloaded }
         games.forEach { downloadManager.enqueueGame(it) }
         showToast(if (games.isEmpty()) "All games already downloaded" else "Queued ${games.size} game${if (games.size == 1) "" else "s"}")
+    }
+
+    /** Enqueues the given firmware/BIOS files; they all land in the configured BIOS directory. */
+    fun downloadFirmware(firmware: List<dev.rommcart.core.model.Firmware>, platformSlug: String) {
+        firmware.forEach { downloadManager.enqueueFirmware(it, platformSlug) }
+        if (firmware.isNotEmpty()) showToast("Queued ${firmware.size} file${if (firmware.size == 1) "" else "s"}")
     }
 
     /** Enqueues every game on the platform that isn't already downloaded. */

@@ -239,6 +239,7 @@ class LibrarySync(
                     fileName = fw.fileName,
                     fileSizeBytes = fw.fileSizeBytes,
                     md5Hash = fw.md5Hash,
+                    isVerified = fw.isVerified,
                 ),
             )
         }

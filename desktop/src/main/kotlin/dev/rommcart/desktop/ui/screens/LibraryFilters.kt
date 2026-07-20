@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -516,9 +518,13 @@ private fun <T> FacetDropdown(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val triggerInteraction = rememberInteraction()
             val triggerFocused = triggerInteraction.isHighlighted()
+            // The menu is sized to the trigger it drops out of, rather than to its own widest option.
+            val density = LocalDensity.current
+            var anchorWidth by remember { mutableStateOf(0) }
             Box(Modifier.weight(1f)) {
                 Row(
                     Modifier.fillMaxWidth()
+                        .onSizeChanged { anchorWidth = it.width }
                         .focusGlow(triggerInteraction, shape)
                         .clip(shape).background(colors.base)
                         .highlightBorder(triggerFocused, shape, colors.onFaint.copy(alpha = 0.3f))
@@ -535,7 +541,11 @@ private fun <T> FacetDropdown(
                     )
                     Icon(Icons.Filled.ExpandMore, contentDescription = null, tint = colors.onMuted, modifier = Modifier.size(18.dp))
                 }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                DropdownMenu(
+                    expanded = expanded,
+                    onDismissRequest = { expanded = false },
+                    modifier = if (anchorWidth > 0) Modifier.width(with(density) { anchorWidth.toDp() }) else Modifier,
+                ) {
                     options.forEach { (key, optLabel) ->
                         DropdownMenuItem(
                             text = {

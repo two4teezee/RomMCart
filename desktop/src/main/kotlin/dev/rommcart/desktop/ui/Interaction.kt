@@ -19,6 +19,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -92,6 +93,21 @@ data class FocusGlowConfig(
 )
 
 val LocalFocusGlow = staticCompositionLocalOf { FocusGlowConfig() }
+
+/**
+ * Box-art inner-shadow appearance, provided from settings at the root. Mirrors [FocusGlowConfig], but
+ * applies only to box art: instead of blooming outward it darkens inward from the cover's edges.
+ * [color] null = follow the accent color.
+ */
+data class BoxArtInnerShadowConfig(
+    val enabled: Boolean = false,
+    val onHover: Boolean = true,
+    val onGamepad: Boolean = true,
+    val intensity: Float = 1f,
+    val color: Color? = null,
+)
+
+val LocalBoxArtInnerShadow = staticCompositionLocalOf { BoxArtInnerShadowConfig() }
 
 /**
  * Whether an element should show its solid accent-border highlight. Driven by [LocalHighlightBorder]:
@@ -200,6 +216,69 @@ fun Modifier.focusGlow(
             }
             ring(blurDp = 9f, a = 0.35f, widthMul = 3f) // wide outward bloom
             ring(blurDp = 3f, a = 0.55f, widthMul = 1.5f) // tight ring hugging the border
+        }
+    }
+}
+
+/**
+ * A soft shadow cast *inward* from a box art's [shape] edges — the counterpart to [focusGlow], which
+ * blooms outward. Drawn as a blurred stroke of the shape's outline clipped to the shape itself, so only
+ * the inner half survives and the art darkens towards its border. Place this **after** the `.clip(...)`
+ * (and after any `.border(...)`, so the accent border stays crisp on top) — it overlays the content
+ * rather than drawing behind it. Colour follows the settings shadow colour (or accent); intensity scales
+ * the spread and opacity.
+ */
+fun Modifier.boxArtInnerShadow(
+    interactionSource: MutableInteractionSource,
+    shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(Tokens.RadiusArt),
+    color: Color? = null,
+): Modifier = composed {
+    val cfg = LocalBoxArtInnerShadow.current
+    val colors = LocalRomMCartColors.current
+    val modality by LocalModality.current.modality.collectAsState()
+    val focused by interactionSource.collectIsFocusedAsState()
+    val hovered by interactionSource.collectIsHoveredAsState()
+    // Same gating as the glow: gamepad/keyboard focus or mouse hover, each behind its own toggle.
+    val highlighted = (focused && modality != InputModality.MOUSE && cfg.onGamepad) ||
+        (hovered && modality == InputModality.MOUSE && cfg.onHover)
+    val active = cfg.enabled && highlighted
+    val alpha by animateFloatAsState(if (active) 1f else 0f, tween(150), label = "boxArtInnerShadow")
+    if (alpha <= 0.001f) return@composed this
+    val tint = color ?: cfg.color ?: colors.primary
+    val strength = cfg.intensity.coerceIn(0.2f, 2f)
+    drawWithContent {
+        drawContent()
+        val outline = shape.createOutline(size, layoutDirection, this)
+        val path = androidx.compose.ui.graphics.Path().apply {
+            when (outline) {
+                is androidx.compose.ui.graphics.Outline.Rectangle -> addRect(outline.rect)
+                is androidx.compose.ui.graphics.Outline.Rounded -> addRoundRect(outline.roundRect)
+                is androidx.compose.ui.graphics.Outline.Generic -> addPath(outline.path)
+            }
+        }
+        val skiaPath = path.asSkiaPath()
+        drawIntoCanvas { canvas ->
+            val native = canvas.nativeCanvas
+            native.save()
+            // Clip to the art so the stroke's outer half is discarded, leaving an inward-only falloff.
+            native.clipPath(skiaPath, true)
+            fun edge(blurDp: Float, a: Float, widthDp: Float) {
+                val paint = org.jetbrains.skia.Paint().apply {
+                    this.color = tint.copy(alpha = (a * alpha * strength).coerceIn(0f, 1f)).toArgb()
+                    mode = org.jetbrains.skia.PaintMode.STROKE
+                    // Doubled because the outer half of the stroke falls outside the clip.
+                    strokeWidth = (widthDp * strength).dp.toPx() * 2f
+                    isAntiAlias = true
+                    maskFilter = org.jetbrains.skia.MaskFilter.makeBlur(
+                        org.jetbrains.skia.FilterBlurMode.NORMAL,
+                        (blurDp * strength).dp.toPx().coerceAtLeast(0.1f),
+                    )
+                }
+                native.drawPath(skiaPath, paint)
+            }
+            edge(blurDp = 10f, a = 0.55f, widthDp = 10f) // broad falloff reaching into the art
+            edge(blurDp = 4f, a = 0.45f, widthDp = 3f) // denser darkening right at the edge
+            native.restore()
         }
     }
 }

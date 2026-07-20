@@ -25,7 +25,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.rommcart.core.api.RomMCollection
 import dev.rommcart.desktop.app.AppState
-import dev.rommcart.desktop.theme.GlassPanel
+import dev.rommcart.desktop.theme.GlassCard
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 
@@ -76,7 +76,7 @@ fun SyncSelectionPanel(
             } else {
                 // All platforms in one panel, separated by dividers.
                 item {
-                    GlassPanel(Modifier.fillMaxWidth()) {
+                    GlassCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth()) {
                             platforms.forEachIndexed { i, platform ->
                                 if (i > 0) SyncDivider()
@@ -97,7 +97,7 @@ fun SyncSelectionPanel(
                     )
                 }
                 item {
-                    GlassPanel(Modifier.fillMaxWidth()) {
+                    GlassCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth()) {
                             selectableCollections.forEachIndexed { i, collection ->
                                 val id = collection.id!!
