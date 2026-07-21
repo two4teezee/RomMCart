@@ -71,12 +71,12 @@ fun HomeScreen(app: AppState) {
                 item { EmptyLibraryCta(app) }
             }
             item { dev.rommcart.desktop.ui.widgets.WidgetRow(app) }
-            item { CardRow("Continue Playing", library.continuePlaying, onOpen = { app.openGame(it.id, library.continuePlaying.map { g -> g.id }) }, onSecondary = { app.toggleFavorite(it) }) }
-            item { CardRow("Recently Added", library.recentlyAdded, onOpen = { app.openGame(it.id, library.recentlyAdded.map { g -> g.id }) }, onSecondary = { app.toggleFavorite(it) }) }
+            item { CardRow("Continue Playing", library.continuePlaying, railKey = "home-continue", onOpen = { app.openGame(it.id, library.continuePlaying.map { g -> g.id }) }, onSecondary = { app.toggleFavorite(it) }) }
+            item { CardRow("Recently Added", library.recentlyAdded, railKey = "home-recent", onOpen = { app.openGame(it.id, library.recentlyAdded.map { g -> g.id }) }, onSecondary = { app.toggleFavorite(it) }) }
             item { PlatformRow(app, library.browsablePlatforms) }
             items(library.pinnedCollections, key = { it.id }) { col ->
                 val games = app.collectionById(col.id)?.gameIds?.mapNotNull { app.gameById(it) } ?: emptyList()
-                CardRow(col.name, games, onOpen = { app.openGame(it.id, games.map { g -> g.id }) }, onSecondary = { app.toggleFavorite(it) })
+                CardRow(col.name, games, railKey = "home-coll-${col.id}", onOpen = { app.openGame(it.id, games.map { g -> g.id }) }, onSecondary = { app.toggleFavorite(it) })
             }
         }
     }

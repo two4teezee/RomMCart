@@ -693,6 +693,12 @@ private fun InterfaceSection(app: AppState) {
                 SettingRow("Box art style", "How game covers are rendered in the library") {
                         SettingsDropdown(settings.boxArtStyle, listOf(BoxArtStyle.COVER to "Cover", BoxArtStyle.BOX_3D to "3D Box")) { app.settings.update { s -> s.copy(boxArtStyle = it) } }
                 }
+                SettingsDivider()
+                SettingToggle(
+                    "Do Not Crop Box Art",
+                    "Show every cover whole at a shared height — covers keep their natural width instead of being cropped",
+                    settings.doNotCropBoxArt,
+                ) { app.settings.update { it.copy(doNotCropBoxArt = !it.doNotCropBoxArt) } }
             }
         }
         item {

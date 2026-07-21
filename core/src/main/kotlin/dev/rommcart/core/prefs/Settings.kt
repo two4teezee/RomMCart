@@ -98,6 +98,11 @@ data class AppSettings(
     val navRailArrowsEnabled: Boolean = true,
     /** Relative size of game box art in the library grid and home rails. */
     val boxArtSize: BoxArtSize = BoxArtSize.NORMAL,
+    /**
+     * When true, box art is normalised to a common height and shown whole (never cropped to a fixed
+     * aspect), so covers keep their natural width. Affects the grid and the detailed game view.
+     */
+    val doNotCropBoxArt: Boolean = false,
     // Behavior
     val firstRunComplete: Boolean = false,
     val saveSyncEnabled: Boolean = true,

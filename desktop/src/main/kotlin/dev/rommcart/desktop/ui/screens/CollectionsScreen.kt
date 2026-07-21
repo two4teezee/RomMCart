@@ -56,6 +56,7 @@ import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.rememberLocalPainter
 import dev.rommcart.desktop.ui.BackdropSource
 import dev.rommcart.desktop.ui.hoverBackdrop
+import dev.rommcart.desktop.ui.collectionCoverSharedElement
 import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
 import dev.rommcart.desktop.ui.isFocused
@@ -189,7 +190,8 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
             Column(
                 Modifier.width(300.dp).fillMaxHeight().padding(Tokens.RowPad).verticalScroll(rememberScrollState()),
             ) {
-                BoxArtTile(rememberLocalPainter(col.coverPath), col.name, focused = false, modifier = Modifier.fillMaxWidth())
+                // The morph target: pairs with the grid tile's thumbnail on expand.
+                BoxArtTile(rememberLocalPainter(col.coverPath), col.name, focused = false, modifier = Modifier.collectionCoverSharedElement(col.id).fillMaxWidth())
                 Spacer(Modifier.height(16.dp))
                 PrimaryAction("Download All", Icons.Filled.Download) { app.downloadCollection(col) }
                 Spacer(Modifier.height(8.dp))
@@ -241,9 +243,12 @@ private fun CollectionTile(col: Collection, onOpen: () -> Unit, onPin: () -> Uni
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            // Mosaic thumbnail tiled from up to four member covers (falls back to a blank tile).
+            // Mosaic thumbnail tiled from up to four member covers (falls back to a blank tile). Tagged
+            // as the morph source into the expanded collection view's cover.
             Box(
-                Modifier.fillMaxHeight().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(colors.base),
+                Modifier.fillMaxHeight().aspectRatio(2f / 3f)
+                    .collectionCoverSharedElement(col.id)
+                    .clip(RoundedCornerShape(8.dp)).background(colors.base),
             ) {
                 if (cover != null) {
                     androidx.compose.foundation.Image(

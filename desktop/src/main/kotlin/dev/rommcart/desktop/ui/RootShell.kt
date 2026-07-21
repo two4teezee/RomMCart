@@ -1,5 +1,8 @@
 package dev.rommcart.desktop.ui
 
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
@@ -62,12 +65,14 @@ import dev.rommcart.desktop.ui.screens.FirstRunScreen
 import dev.rommcart.desktop.ui.screens.GameDetailScreen
 import dev.rommcart.desktop.ui.screens.HomeScreen
 import dev.rommcart.desktop.ui.screens.LocalBoxArtWidth
+import dev.rommcart.desktop.ui.screens.LocalDoNotCropBoxArt
 import dev.rommcart.desktop.ui.screens.width
 import dev.rommcart.desktop.ui.screens.LibraryScreen
 import dev.rommcart.desktop.ui.screens.SaveSyncScreen
 import dev.rommcart.desktop.ui.screens.PlatformsScreen
 import dev.rommcart.desktop.ui.screens.SettingsScreen
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun RootShell(app: AppState) {
     val colors = LocalRomMCartColors.current
@@ -163,6 +168,7 @@ fun RootShell(app: AppState) {
         LocalFocusGlow provides glowConfig,
         LocalBoxArtInnerShadow provides innerShadowConfig,
         LocalBoxArtWidth provides settings.boxArtSize.width,
+        LocalDoNotCropBoxArt provides settings.doNotCropBoxArt,
     ) {
         Column(Modifier.fillMaxSize().background(colors.base)) {
         Box(
@@ -225,8 +231,42 @@ fun RootShell(app: AppState) {
                         // Preserve each destination's UI state (filters, sort, scroll position) across
                         // navigation, so returning to Library/Collections lands exactly where you left.
                         val stateHolder = rememberSaveableStateHolder()
-                        stateHolder.SaveableStateProvider(screenKey(screen)) {
-                            ScreenContent(app, screen)
+                        // Shared-element cover morph + content crossfade, the Compose analogue of RomM's
+                        // web View-Transitions. Only a game-detail enter/leave animates; everything else
+                        // snaps, preserving the app's instant nav feel.
+                        androidx.compose.animation.SharedTransitionLayout {
+                            androidx.compose.animation.AnimatedContent(
+                                targetState = screen,
+                                contentKey = { screenKey(it) },
+                                transitionSpec = {
+                                    // Morph when a game detail or an expanded collection is entering or
+                                    // leaving — but not between two of the same kind (e.g. prev/next game,
+                                    // which should stay instant).
+                                    fun morphable(s: Screen) =
+                                        s is Screen.GameDetail || s is Screen.CollectionView
+                                    val morph = (morphable(targetState) || morphable(initialState)) &&
+                                        targetState::class != initialState::class
+                                    if (morph) {
+                                        (androidx.compose.animation.fadeIn(tween(CoverMorphMillis)) togetherWith
+                                            androidx.compose.animation.fadeOut(tween(CoverMorphMillis)))
+                                            .using(androidx.compose.animation.SizeTransform(clip = false))
+                                    } else {
+                                        androidx.compose.animation.EnterTransition.None togetherWith
+                                            androidx.compose.animation.ExitTransition.None
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                                label = "screen",
+                            ) { target ->
+                                CompositionLocalProvider(
+                                    LocalSharedTransitionScope provides this@SharedTransitionLayout,
+                                    LocalNavAnimatedScope provides this@AnimatedContent,
+                                ) {
+                                    stateHolder.SaveableStateProvider(screenKey(target)) {
+                                        ScreenContent(app, target)
+                                    }
+                                }
+                            }
                         }
                     }
                 }

@@ -115,6 +115,7 @@ import dev.rommcart.desktop.theme.rememberRemoteImage
 import androidx.compose.ui.focus.focusRequester
 import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.gameCoverSharedElement
 import dev.rommcart.desktop.ui.highlightBorder
 import dev.rommcart.desktop.ui.highlightBorderColor
 import dev.rommcart.desktop.ui.isHighlighted
@@ -253,7 +254,12 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
                         rememberLocalPainter(game.coverPath),
                         game.title,
                         focused = false,
-                        modifier = Modifier.fillMaxWidth()
+                        // Honour the "don't crop" preference: fit the whole cover to the column width at
+                        // its natural aspect instead of cropping it to a 2:3 tile.
+                        crop = !dev.rommcart.desktop.ui.screens.LocalDoNotCropBoxArt.current,
+                        // The morph target: pairs with the grid card's shared cover on open.
+                        modifier = Modifier.gameCoverSharedElement(game.id)
+                            .fillMaxWidth()
                             .then(if (coverSource != null) Modifier.clickable { lightbox = coverSource } else Modifier),
                     )
                 }

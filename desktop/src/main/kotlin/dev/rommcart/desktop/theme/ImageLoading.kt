@@ -11,9 +11,45 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.skia.Codec
+import org.jetbrains.skia.Data
 import org.jetbrains.skia.Image
 import java.io.File
 import java.util.Collections
+
+/** The 2:3 portrait ratio assumed for a cover whose real dimensions aren't known yet. */
+const val DefaultCoverAspect: Float = 2f / 3f
+
+/**
+ * Caches each cover's width/height aspect ratio (w/h), read cheaply from the image header via Skia's
+ * codec — no full pixel decode. Lets the justified "don't crop" grid pack rows to real widths without
+ * decoding every cover, and without the layout reflowing as images load in.
+ */
+object CoverAspectCache {
+    private val map = java.util.concurrent.ConcurrentHashMap<String, Float>()
+
+    /** The cached aspect, or null if not read yet. */
+    fun cached(path: String?): Float? = path?.let { map[it] }
+
+    /** Reads (and caches) the cover's aspect from its header. Cheap; safe to call for a whole library. */
+    suspend fun load(path: String): Float {
+        map[path]?.let { return it }
+        val aspect = withContext(Dispatchers.IO) {
+            runCatching {
+                val file = File(path)
+                if (!file.isFile) return@runCatching null
+                Data.makeFromBytes(file.readBytes()).use { data ->
+                    Codec.makeFromData(data).use { codec ->
+                        val info = codec.imageInfo
+                        if (info.width > 0 && info.height > 0) info.width.toFloat() / info.height else null
+                    }
+                }
+            }.getOrNull() ?: DefaultCoverAspect
+        }
+        map[path] = aspect
+        return aspect
+    }
+}
 
 /** Small LRU-ish in-memory painter cache keyed by absolute path. */
 private object PainterCache {

@@ -147,8 +147,12 @@ fun AlphabetIndexBar(listState: LazyListState, sortKeys: List<String>, descendin
  * the list/grid to the given item index. [reverseLetters] shows the letter column Z→A (for a
  * descending list); jump targets still come from [sortKeys] in its given order.
  */
+/**
+ * Shared A–Z bar bound to arbitrary scroll state via lambdas — used by the grid/list wrappers here and
+ * by the justified "don't crop" grid, whose jump targets are row indices rather than item indices.
+ */
 @Composable
-private fun AlphabetIndexBar(
+internal fun AlphabetIndexBar(
     sortKeys: List<String>,
     currentLetter: () -> String?,
     isScrolling: () -> Boolean,

@@ -18,6 +18,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -101,7 +102,11 @@ fun ArtBackdrop(
     }
 }
 
-/** A 2:3 box-art tile with focus scale/glow and elevation shadow. */
+/**
+ * A box-art tile with focus scale/glow and elevation shadow. Defaults to a 2:3 tile that crops the art
+ * to fill. With [crop] = false it instead takes the art's own aspect ratio and fits it whole (no crop);
+ * the caller then anchors one dimension (e.g. a fixed height) and the other follows the cover's shape.
+ */
 @Composable
 fun BoxArtTile(
     painter: Painter?,
@@ -109,6 +114,10 @@ fun BoxArtTile(
     focused: Boolean,
     modifier: Modifier = Modifier,
     hovered: Boolean = false,
+    crop: Boolean = true,
+    // No-crop ratio (w/h) supplied by the caller, e.g. from the aspect cache, so the tile sizes
+    // deterministically before the art loads (no reflow). Falls back to the painter's intrinsic size.
+    aspectOverride: Float? = null,
     scaleOverride: Float? = null,
     // The highlight border colour when [focused]; null follows the accent. Callers pass the configured
     // border-highlight colour so the box-art highlight matches the rest of the app.
@@ -133,10 +142,21 @@ fun BoxArtTile(
         targetValue = if (focused) (highlightColor ?: colors.primary) else Color.Transparent,
         label = "focusBorder",
     )
+    // In no-crop mode the tile takes the cover's own aspect ratio (falling back to 2:3 until the art has
+    // loaded and its intrinsic size is known), so the whole image shows and its width follows its shape.
+    val ratio = if (crop) {
+        Tokens.BoxArtRatio
+    } else {
+        aspectOverride
+            ?: painter?.intrinsicSize
+                ?.takeIf { it.isSpecified && it.width > 0f && it.height > 0f && it.width.isFinite() && it.height.isFinite() }
+                ?.let { it.width / it.height }
+            ?: Tokens.BoxArtRatio
+    }
     Box(
         modifier = modifier
             .scale(scale)
-            .aspectRatio(Tokens.BoxArtRatio)
+            .aspectRatio(ratio)
             .clip(RoundedCornerShape(Tokens.RadiusArt))
             .background(colors.surfaceStrong)
             .border(if (focused) highlightWidth else 0.dp, borderColor, RoundedCornerShape(Tokens.RadiusArt))
@@ -153,7 +173,9 @@ fun BoxArtTile(
             androidx.compose.foundation.Image(
                 painter = painter,
                 contentDescription = title,
-                contentScale = ContentScale.Crop,
+                // The tile already matches the art's ratio in no-crop mode, so Fit shows it whole with no
+                // letterbox bars; crop mode fills the fixed 2:3 tile.
+                contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
