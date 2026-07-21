@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import dev.rommcart.core.model.Game
+import dev.rommcart.core.prefs.BoxArtSize
 import dev.rommcart.desktop.theme.BoxArtTile
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
@@ -47,6 +48,17 @@ import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.isHovered
 import dev.rommcart.desktop.ui.rememberInteraction
 
+/** Box-art width for the current [BoxArtSize], provided from settings at the root; NORMAL is the baseline. */
+val LocalBoxArtWidth = androidx.compose.runtime.staticCompositionLocalOf { BoxArtSize.NORMAL.width }
+
+/** The card width each [BoxArtSize] renders at; NORMAL (150dp) is the historical default. */
+val BoxArtSize.width: androidx.compose.ui.unit.Dp
+    get() = when (this) {
+        BoxArtSize.SMALL -> 120.dp
+        BoxArtSize.NORMAL -> 150.dp
+        BoxArtSize.LARGE -> 190.dp
+    }
+
 @Composable
 fun GameCard(
     game: Game,
@@ -56,6 +68,13 @@ fun GameCard(
     onSecondary: (() -> Unit)? = null,
 ) {
     val colors = LocalRomMCartColors.current
+    val cardWidth = LocalBoxArtWidth.current
+    // Overlaid badges scale with the art, so they stay proportional across Small/Normal/Large rather
+    // than sitting fixed-size in a corner that has grown or shrunk around them. NORMAL (150dp) = 1x.
+    val badgeScale = (cardWidth / 150.dp).coerceIn(0.8f, 1.4f)
+    val badgeInset = 6.dp * badgeScale
+    val badgePad = 4.dp * badgeScale
+    val badgeIcon = 15.dp * badgeScale
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
@@ -81,7 +100,7 @@ fun GameCard(
     val backdropSource = (game.backgroundPath ?: game.coverPath)?.let { BackdropSource(coverPath = it) }
     Column(
         modifier
-            .width(150.dp)
+            .width(cardWidth)
             // A zoomed card draws above its neighbours, so the enlarged art is never overlapped by the
             // cards composed after it. Keyed off the animated scale so it stays on top while shrinking back.
             .zIndex(if (scale > 1f) 1f else 0f)
@@ -101,31 +120,31 @@ fun GameCard(
             BoxArtTile(painter = painter, title = game.title, focused = highlighted, hovered = hovered, scaleOverride = scale, highlightColor = dev.rommcart.desktop.ui.highlightBorderColor(), highlightWidth = dev.rommcart.desktop.ui.highlightBorderWidth(), interactionSource = interaction, modifier = Modifier.fillMaxWidth())
             if (game.isFavorite) {
                 Box(
-                    Modifier.align(Alignment.TopEnd).badgeShift(sx = 1, sy = -1).padding(6.dp)
+                    Modifier.align(Alignment.TopEnd).badgeShift(sx = 1, sy = -1).padding(badgeInset)
                         .clip(CircleShape)
                         .background(colors.scrim)
-                        .padding(4.dp),
+                        .padding(badgePad),
                 ) {
                     Icon(
                         Icons.Filled.Favorite,
                         contentDescription = "Favorite",
                         tint = colors.favorite,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(badgeIcon),
                     )
                 }
             }
             if (!game.isDownloaded) {
                 Box(
-                    Modifier.align(Alignment.BottomStart).badgeShift(sx = -1, sy = 1).padding(6.dp)
+                    Modifier.align(Alignment.BottomStart).badgeShift(sx = -1, sy = 1).padding(badgeInset)
                         .clip(CircleShape)
                         .background(colors.scrim)
-                        .padding(4.dp),
+                        .padding(badgePad),
                 ) {
                     Icon(
                         Icons.Filled.Cloud,
                         contentDescription = "Not downloaded",
                         tint = colors.onBase,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(badgeIcon),
                     )
                 }
             }

@@ -264,6 +264,9 @@ class LibrarySync(
         var offset = 0
         var total = Int.MAX_VALUE
         var fetched = 0
+        // Every rom id the server returned for this platform. Collected before the region filter so a
+        // filtered-out game is never mistaken for a server-side deletion during the prune below.
+        val serverRommIds = HashSet<Long>()
         val regionFilter = settings.current.syncRegionFilter.split(",").map { it.trim() }.filter { it.isNotBlank() }
 
         while (offset < total) {
@@ -277,6 +280,7 @@ class LibrarySync(
             if (page.items.isEmpty()) break
 
             page.items.forEach { rom ->
+                serverRommIds += rom.id
                 if (regionFilter.isNotEmpty() && rom.regions.isNotEmpty() &&
                     rom.regions.none { r -> regionFilter.any { it.equals(r, ignoreCase = true) } }
                 ) {
@@ -288,6 +292,15 @@ class LibrarySync(
             _progress.value = _progress.value.copy(gamesDoneInPlatform = fetched, gamesInPlatform = total)
             offset += page.items.size
             if (page.items.size < PAGE_SIZE) break
+        }
+
+        // Remove local games that no longer exist on the server. Guarded so a truncated or failed
+        // page-through never wipes the library: only prune when the ids we saw account for the server's
+        // own reported total (0 included, which correctly clears an emptied platform). A mid-sync
+        // exception propagates out before reaching here, leaving the local copy intact.
+        if (settings.current.deleteOrphansOnSync && total != Int.MAX_VALUE && serverRommIds.size == total) {
+            val orphans = (gameDao.getRommIdsForPlatform(localPlatformId) - serverRommIds).toList()
+            if (orphans.isNotEmpty()) gameDao.deleteByRommIds(orphans)
         }
     }
 

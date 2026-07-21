@@ -76,6 +76,29 @@ class DatabaseTest {
     }
 
     @Test
+    fun deleteByRommIdsRemovesOnlyTheGivenGames() {
+        val db = newDb()
+        val platformDao = PlatformDao(db)
+        val gameDao = GameDao(db)
+        val pid = platformDao.upsert(Platform(0, rommId = 2, slug = "gb", fsSlug = "gb", name = "GB", displayName = "Game Boy"))
+
+        gameDao.upsertByRommId(Game(rommId = 200, platformId = pid, platformSlug = "gb", title = "Tetris", sortTitle = "tetris", searchTitle = "tetris"))
+        gameDao.upsertByRommId(Game(rommId = 201, platformId = pid, platformSlug = "gb", title = "Dr. Mario", sortTitle = "dr. mario", searchTitle = "dr mario"))
+        gameDao.upsertByRommId(Game(rommId = 202, platformId = pid, platformSlug = "gb", title = "Kirby", sortTitle = "kirby", searchTitle = "kirby"))
+
+        // Prune the two that were "removed on the server", mirroring the sync path (local minus server set).
+        val serverIds = setOf(201L)
+        val orphans = (gameDao.getRommIdsForPlatform(pid) - serverIds).toList()
+        assertEquals(2, gameDao.deleteByRommIds(orphans))
+
+        assertEquals(setOf(201L), gameDao.getRommIdsForPlatform(pid))
+        assertNull(gameDao.getByRommId(200))
+        assertNotNull(gameDao.getByRommId(201))
+        assertEquals(0, gameDao.deleteByRommIds(emptyList()))
+        db.close()
+    }
+
+    @Test
     fun deleteByPlatformOnlyRemovesThatPlatform() {
         val db = newDb()
         val platformDao = PlatformDao(db)

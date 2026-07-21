@@ -61,6 +61,7 @@ private data class NavItem(val label: String, val icon: ImageVector, val screen:
 @Composable
 fun NavRail(app: AppState) {
     val colors = LocalRomMCartColors.current
+    val settings by app.settingsFlow.collectAsState()
     // Highlight follows the active tab (the tab a game/collection was opened under), not the raw
     // screen — so a game opened from Home keeps Home lit, from a collection keeps Collections lit.
     val activeTab by app.activeTab.collectAsState()
@@ -87,33 +88,39 @@ fun NavRail(app: AppState) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.padding(bottom = 12.dp),
         ) {
-            // Banner
+            // Banner. Shown in its native artwork by default; the "Colorize RomMCart Icon" setting opts
+            // into hue-rotating it toward the accent colour instead.
             if (appIcon != null) {
-                // Hue-rotate the badge toward the user's accent (purple accent = unchanged).
                 Image(
                     appIcon,
                     contentDescription = "RomMCart",
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(70.dp),
                     contentScale = ContentScale.Fit,
-                    colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                        dev.rommcart.desktop.theme.hueRotationToward(colors.primary),
-                    ),
+                    colorFilter = if (settings.colorizeAppIcon) {
+                        androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                            dev.rommcart.desktop.theme.hueRotationToward(colors.primary),
+                        )
+                    } else null,
                 )
             }
         }
         // Back / forward through navigation history, sitting between the badge and the destinations.
         // Always present — each arrow simply disables when there's nowhere to go — so the rail's layout
-        // never shifts and the controls never move out from under the pointer.
-        val arrows by app.navArrows.collectAsState()
-        Row(
-            // `surface` is a low-alpha overlay tint whose RGB flips per theme (white-on-dark /
-            // black-on-light) — use it as-is. Forcing its alpha up amplifies it into the opposite
-            // theme's look.
-            Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(50)).background(colors.surface),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            NavArrowButton(Icons.Filled.ChevronLeft, "Back", arrows.canBack) { app.sectionBack() }
-            NavArrowButton(Icons.Filled.ChevronRight, "Forward", arrows.canForward) { app.sectionForward() }
+        // never shifts and the controls never move out from under the pointer. Hidden entirely when the
+        // user turns them off in Interface settings.
+        val settings by app.settingsFlow.collectAsState()
+        if (settings.navRailArrowsEnabled) {
+            val arrows by app.navArrows.collectAsState()
+            Row(
+                // `surface` is a low-alpha overlay tint whose RGB flips per theme (white-on-dark /
+                // black-on-light) — use it as-is. Forcing its alpha up amplifies it into the opposite
+                // theme's look.
+                Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(50)).background(colors.surface),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NavArrowButton(Icons.Filled.ChevronLeft, "Back", arrows.canBack) { app.sectionBack() }
+                NavArrowButton(Icons.Filled.ChevronRight, "Forward", arrows.canForward) { app.sectionForward() }
+            }
         }
         items.forEach { item ->
             NavButton(item.label, item.icon, activeTab == item.screen) { app.goTop(item.screen) }

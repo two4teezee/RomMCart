@@ -27,6 +27,8 @@ dependencies {
     implementation(libs.koin.core)
     implementation(libs.zxing.core)
     implementation(libs.jamepad)
+
+    testImplementation(kotlin("test"))
 }
 
 compose.desktop {

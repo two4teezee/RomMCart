@@ -90,7 +90,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private enum class SettingsSection(val label: String) {
-    SERVER("Server"), STORAGE("Storage"), DISPLAY("Display"), INTERFACE("Interface"), WIDGETS("Widgets"), EMULATORS("Emulators"), APP_SYNC("App Sync Options"), PLATFORM_SYNC("Platform Sync Options")
+    SERVER("Server"), STORAGE("Storage"), DISPLAY("Theme"), INTERFACE("Interface"), WIDGETS("Widgets"), EMULATORS("Emulators"), APP_SYNC("App Sync Options"), PLATFORM_SYNC("Platform Sync Options")
 }
 
 @Composable
@@ -288,23 +288,25 @@ private fun DisplaySection(app: AppState) {
     val hintBarOptions = remember { dev.rommcart.core.prefs.GamepadHintBarMode.entries.map { it to it.name.lowercase().replaceFirstChar { c -> c.uppercase() } } }
     val strengthSel = listOf(0.6f, 1.0f, 1.4f).minByOrNull { kotlin.math.abs(it - settings.focusGlowIntensity) } ?: 1.0f
     val shadowIntensitySel = listOf(0.6f, 1.0f, 1.4f, 1.8f).minByOrNull { kotlin.math.abs(it - settings.boxArtInnerShadowIntensity) } ?: 1.0f
-    // "Display" heading spans the top; below it, scrollable settings on the left and a live preview on
+    // "Theme" heading spans the top; below it, scrollable settings on the left and a live preview on
     // the right. The preview's caption + panel mirror a left group, so their panels line up.
     Column(Modifier.fillMaxSize()) {
-        SectionTitle("Display")
+        SectionTitle("Theme")
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
         LazyColumn(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
             item {
                 SettingsGroup("Appearance") {
-                    SettingRow("Box art style", "How game covers are rendered in the library") {
-                        SettingsDropdown(settings.boxArtStyle, listOf(BoxArtStyle.COVER to "Cover", BoxArtStyle.BOX_3D to "3D Box")) { app.settings.update { s -> s.copy(boxArtStyle = it) } }
-                    }
-                    SettingsDivider()
                     SettingRow("Theme", "Overall light or dark appearance") {
                         SettingsDropdown(settings.theme, themeOptions) { app.settings.update { s -> s.copy(theme = it) } }
                     }
                     SettingsDivider()
                     HighlightColorRow(app, settings.highlightColor)
+                    SettingsDivider()
+                    SettingToggle(
+                        "Colorize RomMCart Icon",
+                        "Tint the nav-rail badge toward your theme color",
+                        settings.colorizeAppIcon,
+                    ) { app.settings.update { it.copy(colorizeAppIcon = !it.colorizeAppIcon) } }
                     SettingsDivider()
                     SettingRow("Gamepad hint bar", "Smart shows the button bar only while a controller is connected") {
                         SettingsDropdown(settings.gamepadHintBar, hintBarOptions) { app.settings.update { s -> s.copy(gamepadHintBar = it) } }
@@ -679,6 +681,29 @@ private fun InterfaceSection(app: AppState) {
     val tabOptions = remember { dev.rommcart.core.prefs.GameDetailTab.entries.map { it to it.label } }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
         item { SectionTitle("Interface") }
+        item {
+            SettingsGroup("Library") {
+                SettingRow("Box art size", "How large game covers are drawn in the grid and home rails") {
+                    SettingsDropdown(
+                        settings.boxArtSize,
+                        dev.rommcart.core.prefs.BoxArtSize.entries.map { it to it.label },
+                    ) { choice -> app.settings.update { s -> s.copy(boxArtSize = choice) } }
+                }
+                SettingsDivider()
+                SettingRow("Box art style", "How game covers are rendered in the library") {
+                        SettingsDropdown(settings.boxArtStyle, listOf(BoxArtStyle.COVER to "Cover", BoxArtStyle.BOX_3D to "3D Box")) { app.settings.update { s -> s.copy(boxArtStyle = it) } }
+                }
+            }
+        }
+        item {
+            SettingsGroup("Navigation") {
+                SettingToggle(
+                    "Back / forward arrows",
+                    "Show the history arrows in the navigation rail",
+                    settings.navRailArrowsEnabled,
+                ) { app.settings.update { it.copy(navRailArrowsEnabled = !it.navRailArrowsEnabled) } }
+            }
+        }
         item {
             SettingsGroup("Detailed Game View") {
                 SettingRow("Default tab view when opening game", "Which tab a game's detail view lands on") {

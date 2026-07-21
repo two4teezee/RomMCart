@@ -14,6 +14,9 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 @Serializable
 enum class BoxArtStyle { COVER, BOX_3D }
 
+/** Relative size of game box art in the library grid and home rails. */
+enum class BoxArtSize(val label: String) { SMALL("Small"), NORMAL("Normal"), LARGE("Large") }
+
 /** When to show the gamepad hint bar. SMART = only while a controller is connected. */
 @Serializable
 enum class GamepadHintBarMode { SMART, ALWAYS, NEVER }
@@ -55,6 +58,8 @@ data class AppSettings(
     val theme: ThemeMode = ThemeMode.DARK,
     /** User-chosen accent/highlight color as a "#RRGGBB" hex string; null = theme default (purple). */
     val highlightColor: String? = null,
+    /** Hue-rotate the RomMCart nav-rail badge toward the accent colour (off = show its native artwork). */
+    val colorizeAppIcon: Boolean = false,
     val boxArtStyle: BoxArtStyle = BoxArtStyle.COVER,
     val backgroundBlur: Float = 1f,
     val backgroundOpacity: Float = 0.5f,
@@ -89,6 +94,10 @@ data class AppSettings(
     // Interface
     /** Which tab the detailed game view lands on when a game is opened. */
     val defaultGameDetailTab: GameDetailTab = GameDetailTab.OVERVIEW,
+    /** Show the back/forward history arrows in the nav rail. */
+    val navRailArrowsEnabled: Boolean = true,
+    /** Relative size of game box art in the library grid and home rails. */
+    val boxArtSize: BoxArtSize = BoxArtSize.NORMAL,
     // Behavior
     val firstRunComplete: Boolean = false,
     val saveSyncEnabled: Boolean = true,

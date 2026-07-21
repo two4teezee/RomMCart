@@ -61,6 +61,8 @@ import dev.rommcart.desktop.ui.screens.DownloadsScreen
 import dev.rommcart.desktop.ui.screens.FirstRunScreen
 import dev.rommcart.desktop.ui.screens.GameDetailScreen
 import dev.rommcart.desktop.ui.screens.HomeScreen
+import dev.rommcart.desktop.ui.screens.LocalBoxArtWidth
+import dev.rommcart.desktop.ui.screens.width
 import dev.rommcart.desktop.ui.screens.LibraryScreen
 import dev.rommcart.desktop.ui.screens.SaveSyncScreen
 import dev.rommcart.desktop.ui.screens.PlatformsScreen
@@ -160,6 +162,7 @@ fun RootShell(app: AppState) {
         LocalHighlightBorder provides borderConfig,
         LocalFocusGlow provides glowConfig,
         LocalBoxArtInnerShadow provides innerShadowConfig,
+        LocalBoxArtWidth provides settings.boxArtSize.width,
     ) {
         Column(Modifier.fillMaxSize().background(colors.base)) {
         Box(

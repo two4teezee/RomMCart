@@ -209,7 +209,12 @@ fun LibraryBrowser(
                 dev.rommcart.desktop.ui.IndexedGrid(
                     gridState = gridState,
                     sortKeys = games.map { it.sortTitle },
-                    columns = GridCells.Adaptive(minSize = 150.dp),
+                    // Cell floor is exactly the card width — a GameCard's 6dp padding sits *inside* that
+                    // width, so the card occupies cardWidth flat. This packs the grid at the same density
+                    // as the home rails (which lay the same cards out edge-to-edge), keeping box art the
+                    // same visual size in both. Adding padding here would spread the cards and read as a
+                    // size mismatch.
+                    columns = GridCells.Adaptive(minSize = LocalBoxArtWidth.current),
                     modifier = Modifier.weight(1f).fillMaxSize().padding(start = Tokens.RowPad - 6.dp),
                     showAlphabet = filters.sort == LibrarySort.ALPHA,
                     descending = !filters.sortAscending,

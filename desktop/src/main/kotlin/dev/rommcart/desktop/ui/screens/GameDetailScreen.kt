@@ -202,12 +202,6 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
     var showCollections by remember { mutableStateOf(false) }
     // Hoisted so the full-screen media lightbox overlays the whole detail view.
     var lightbox by remember(gameId) { mutableStateOf<String?>(null) }
-    // Likewise for the note editor: emitted from inside the tab it would be a sibling *below* the tab's
-    // fillMaxSize content in the detail Column, leaving it zero height to draw in. Null = closed;
-    // NoteTarget(null) = compose a new note.
-    var noteEditor by remember(gameId) { mutableStateOf<NoteTarget?>(null) }
-    // Bumped when a save lands, so the Notes tab re-reads the list.
-    var notesReload by remember(gameId) { mutableStateOf(0) }
     // Detailed server rom (screenshots live only here, not on the list-synced Game) — used to give the
     // Media tab an accurate item count in its badge.
     var serverRom by remember(gameId) { mutableStateOf<dev.rommcart.core.api.RomMRom?>(null) }
@@ -222,6 +216,11 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
             app.loadServerRom(game).onSuccess { serverRom = it }
         }
     }
+
+    // Seeded from the ROM detail payload so the badge is right before the Notes tab is ever opened, then
+    // kept live by the tab itself as notes are added or deleted.
+    var loadedNoteCount by remember(gameId) { mutableStateOf<Int?>(null) }
+    val noteCount = loadedNoteCount ?: serverRom?.allUserNotes?.size ?: 0
 
     val mediaCount = run {
         val shots = serverRom
@@ -268,7 +267,7 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
                 Spacer(Modifier.height(16.dp))
                 ActionRow(app, game, primaryFocus = primaryActionFocus, onAddToCollection = { showCollections = true }, onShowFiles = { tab = DetailTab.FILES })
                 Spacer(Modifier.height(20.dp))
-                DetailTabBar(app, game, tab, mediaCount, tabFocus) { tab = it }
+                DetailTabBar(app, game, tab, mediaCount, noteCount, tabFocus) { tab = it }
                 Spacer(Modifier.height(16.dp))
                 when (tab) {
                     DetailTab.OVERVIEW -> OverviewTab(app, game)
@@ -276,7 +275,7 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
                     DetailTab.MEDIA -> MediaTab(app, game, onOpenLightbox = { lightbox = it })
                     DetailTab.ACHIEVEMENTS -> AchievementsTab(achievements)
                     DetailTab.SAVES -> SavesTab(app, game)
-                    DetailTab.PERSONAL -> PersonalTab(app, game, notesReload) { noteEditor = NoteTarget(it) }
+                    DetailTab.PERSONAL -> NotesTab(app, game) { loadedNoteCount = it }
                 }
             }
         }
@@ -289,30 +288,8 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
             MediaLightbox(app, url, onDismiss = { lightbox = null })
         }
 
-        noteEditor?.let { target ->
-            NoteEditorDialog(
-                initial = target.note,
-                onDismiss = { noteEditor = null },
-                onSave = { title, content, isPublic, tags ->
-                    app.scope.launch {
-                        val existing = target.note
-                        val result = if (existing != null) {
-                            app.updateNote(game, existing.id, title, content, isPublic, tags)
-                        } else {
-                            app.createNote(game, title, content, isPublic, tags)
-                        }
-                        result
-                            .onSuccess { noteEditor = null; notesReload++ }
-                            .onFailure { app.showToast("Save failed: ${it.message}") }
-                    }
-                },
-            )
-        }
     }
 }
-
-/** What the hoisted note editor is working on — an existing [note], or null to compose a new one. */
-private data class NoteTarget(val note: dev.rommcart.core.api.RomMNote?)
 
 /**
  * Right-side panel (like Quick Settings) for editing the game's collection membership. Each checkbox
@@ -1150,6 +1127,7 @@ private fun DetailTabBar(
     game: Game,
     selected: DetailTab,
     mediaCount: Int,
+    noteCount: Int,
     selectedFocus: androidx.compose.ui.focus.FocusRequester,
     onSelect: (DetailTab) -> Unit,
 ) {
@@ -1160,7 +1138,7 @@ private fun DetailTabBar(
         TabSpec("Overview", DetailTab.OVERVIEW),
         TabSpec("Files", DetailTab.FILES, if (fileCount > 0) "$fileCount" else null),
         TabSpec("Media", DetailTab.MEDIA, if (mediaCount > 0) "$mediaCount" else null),
-        TabSpec("Notes", DetailTab.PERSONAL),
+        TabSpec("Notes", DetailTab.PERSONAL, if (noteCount > 0) "$noteCount" else null),
         TabSpec("Achievements", DetailTab.ACHIEVEMENTS, "${game.earnedAchievementCount}/${game.achievementCount}"),
         TabSpec("Save Data", DetailTab.SAVES, if (saveCount > 0) "$saveCount" else null),
         TabSpec("Settings", null),
@@ -2019,209 +1997,6 @@ private fun MediaLightbox(app: AppState, source: String, onDismiss: () -> Unit) 
             Image(painter, contentDescription = "Media preview", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         } else {
             Text("Loading…", color = colors.onBase, fontSize = Tokens.FontMd)
-        }
-    }
-}
-
-@Composable
-private fun PersonalTab(
-    app: AppState,
-    game: Game,
-    reloadKey: Int,
-    onOpenEditor: (dev.rommcart.core.api.RomMNote?) -> Unit,
-) {
-    val colors = LocalRomMCartColors.current
-
-    if (game.rommId == null) {
-        Text("Notes require this game to be synced from a RomM server.", color = colors.onMuted)
-        return
-    }
-
-    var notes by remember(game.id) { mutableStateOf<List<dev.rommcart.core.api.RomMNote>?>(null) }
-    var error by remember(game.id) { mutableStateOf<String?>(null) }
-    // Local reloads (a delete) on top of the caller's key (a save from the hoisted editor).
-    var localReload by remember(game.id) { mutableStateOf(0) }
-
-    LaunchedEffect(game.id, reloadKey, localReload) {
-        error = null
-        app.loadNotes(game)
-            .onSuccess { notes = it }
-            .onFailure { error = it.message ?: "Failed to load notes" }
-    }
-
-    val userId = app.currentUserId()
-    val allNotes = notes
-    // Newest first. updatedAt is ISO-8601 from the server, so a descending string sort is chronological.
-    val sorted = allNotes?.sortedByDescending { it.updatedAt ?: it.createdAt ?: "" }
-    val mine = sorted?.filter { it.userId == userId } ?: emptyList()
-    val othersPublic = sorted?.filter { it.userId != userId && it.isPublic } ?: emptyList()
-
-    Column(Modifier.fillMaxSize()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
-            Text("Notes", color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            FilterChip("Add note", false) { onOpenEditor(null) }
-        }
-
-        // A failed load is terminal until retried — don't leave "Loading notes..." on screen forever.
-        if (error != null) {
-            Text(error!!, color = Tokens.Danger, fontSize = Tokens.FontSm, modifier = Modifier.padding(bottom = 8.dp))
-            FilterChip("Retry", false, outlined = true) { localReload++ }
-        } else if (allNotes == null) {
-            Text("Loading notes...", color = colors.onMuted)
-        } else {
-            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (mine.isEmpty() && othersPublic.isEmpty()) {
-                        item { Text("No notes yet.", color = colors.onFaint, fontSize = Tokens.FontSm) }
-                    }
-                    if (mine.isNotEmpty()) {
-                        items(mine, key = { "mine-${it.id}" }) { note ->
-                            NoteRow(
-                                note,
-                                editable = true,
-                                onEdit = { onOpenEditor(note) },
-                                onDelete = {
-                                    app.scope.launch {
-                                        app.deleteNote(game, note.id)
-                                            .onSuccess { localReload++ }
-                                            .onFailure { app.showToast("Delete failed: ${it.message}") }
-                                    }
-                                },
-                            )
-                        }
-                    }
-                    if (othersPublic.isNotEmpty()) {
-                        item {
-                            Text(
-                                "Public notes from others",
-                                color = colors.onMuted,
-                                fontSize = Tokens.FontXs,
-                                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
-                            )
-                        }
-                        items(othersPublic, key = { "pub-${it.id}" }) { note ->
-                            NoteRow(note, editable = false, onEdit = {}, onDelete = {})
-                        }
-                    }
-                }
-                androidx.compose.foundation.VerticalScrollbar(
-                    adapter = androidx.compose.foundation.rememberScrollbarAdapter(listState),
-                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-                )
-            }
-        }
-    }
-
-}
-
-@Composable
-private fun NoteRow(note: dev.rommcart.core.api.RomMNote, editable: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
-    val colors = LocalRomMCartColors.current
-    GlassCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(note.title.ifBlank { "Untitled" }, color = colors.onBase, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                if (note.isPublic) Text("Public", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(end = 8.dp))
-                if (!editable) note.username?.let { Text(it, color = colors.onFaint, fontSize = Tokens.FontXs) }
-            }
-            if (note.content.isNotBlank()) {
-                Text(note.content, color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 4.dp))
-            }
-            if (note.tagList.isNotEmpty()) {
-                Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    note.tagList.forEach { PillBadge(it) }
-                }
-            }
-            (note.updatedAt ?: note.createdAt)?.let {
-                Text("Updated ${shortDate(it)}", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 6.dp))
-            }
-            if (editable) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    FilterChip("Edit", false, onClick = onEdit)
-                    FilterChip("Delete", false, onClick = onDelete)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NoteEditorDialog(
-    initial: dev.rommcart.core.api.RomMNote?,
-    onDismiss: () -> Unit,
-    onSave: (String, String, Boolean, List<String>) -> Unit,
-) {
-    val colors = LocalRomMCartColors.current
-    val focusActions = LocalFocusActions.current
-    var title by remember { mutableStateOf(initial?.title ?: "") }
-    var content by remember { mutableStateOf(initial?.content ?: "") }
-    var isPublic by remember { mutableStateOf(initial?.isPublic ?: false) }
-    // Tags are edited as a comma-separated line and sent as a list, matching the server's `tags` array.
-    var tagText by remember { mutableStateOf(initial?.tagList.orEmpty().joinToString(", ")) }
-    val tags = remember(tagText) { tagText.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct() }
-
-    Box(Modifier.fillMaxSize().background(colors.scrim).clickable(onClick = onDismiss)) {
-        GlassPanel(Modifier.align(Alignment.Center).width(480.dp)) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (initial == null) "New note" else "Edit note", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold)
-
-                Text("Title", color = colors.onMuted, fontSize = Tokens.FontXs)
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard)).background(colors.surface).padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    if (title.isEmpty()) Text("Note title", color = colors.onFaint, fontSize = Tokens.FontSm)
-                    BasicTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = colors.onBase, fontSize = Tokens.FontMd),
-                        cursorBrush = SolidColor(colors.primary),
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { fs -> focusActions.textInputFocused = fs.isFocused },
-                    )
-                }
-
-                Text("Content", color = colors.onMuted, fontSize = Tokens.FontXs)
-                Box(
-                    Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(Tokens.RadiusCard)).background(colors.surface).padding(12.dp),
-                ) {
-                    if (content.isEmpty()) Text("Write your note...", color = colors.onFaint, fontSize = Tokens.FontSm)
-                    BasicTextField(
-                        value = content,
-                        onValueChange = { content = it },
-                        textStyle = TextStyle(color = colors.onBase, fontSize = Tokens.FontMd),
-                        cursorBrush = SolidColor(colors.primary),
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                            .onFocusChanged { fs -> focusActions.textInputFocused = fs.isFocused },
-                    )
-                }
-
-                Text("Tags", color = colors.onMuted, fontSize = Tokens.FontXs)
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard)).background(colors.surface).padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    if (tagText.isEmpty()) Text("Comma separated, e.g. walkthrough, cheats", color = colors.onFaint, fontSize = Tokens.FontSm)
-                    BasicTextField(
-                        value = tagText,
-                        onValueChange = { tagText = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = colors.onBase, fontSize = Tokens.FontMd),
-                        cursorBrush = SolidColor(colors.primary),
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { fs -> focusActions.textInputFocused = fs.isFocused },
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Public", color = colors.onBase)
-                        Text("Visible to other users on this server", color = colors.onFaint, fontSize = Tokens.FontXs)
-                    }
-                    androidx.compose.material3.Switch(checked = isPublic, onCheckedChange = { isPublic = it })
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    FilterChip("Save", false, enabled = title.isNotBlank()) {
-                        if (title.isNotBlank()) onSave(title, content, isPublic, tags)
-                    }
-                    FilterChip("Cancel", false, onClick = onDismiss)
-                }
-            }
         }
     }
 }

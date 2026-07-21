@@ -384,6 +384,17 @@ class GameDao(private val db: Database) {
             ps.setLong(1, platformId); ps.executeQuery().use { rs -> buildSet { while (rs.next()) add(rs.getLong(1)) } }
         }
     }
+
+    /** Deletes games by server id (cascades to files/achievements/saves). Chunked under SQLite's bind limit. */
+    fun deleteByRommIds(rommIds: List<Long>): Int = db.write { c ->
+        rommIds.chunked(900).sumOf { chunk ->
+            val placeholders = chunk.joinToString(",") { "?" }
+            c.prepareStatement("DELETE FROM games WHERE rommId IN ($placeholders)").use { ps ->
+                chunk.forEachIndexed { i, id -> ps.setLong(i + 1, id) }
+                ps.executeUpdate()
+            }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
