@@ -2,6 +2,7 @@ package dev.rommcart.desktop.ui.widgets
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -10,24 +11,33 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.rommcart.desktop.app.AppState
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.ui.BackdropSource
+import dev.rommcart.desktop.ui.Tooltip
+import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.highlightBorder
 import dev.rommcart.desktop.ui.hoverBackdrop
 import dev.rommcart.desktop.ui.hoverHighlight
-import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.isHovered
 import dev.rommcart.desktop.ui.rememberInteraction
 
@@ -75,23 +85,62 @@ fun WidgetCard(
     onClick: (() -> Unit)? = null,
     backdrop: BackdropSource? = null,
     containerColor: Color? = null,
+    // While an inset button (e.g. a widget's reroll/refresh) is hovered, suppress the card's own
+    // highlight so the button is the sole highlighted target — not the whole widget frame.
+    suppressHighlight: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
-    val focused = interaction.isFocused()
-    val hovered = interaction.isHovered()
+    val focused = interaction.isHighlighted() && !suppressHighlight
+    val hovered = interaction.isHovered() && !suppressHighlight
     val shape = RoundedCornerShape(Tokens.RadiusCard)
     Box(
         modifier
+            .then(if (onClick != null && !suppressHighlight) Modifier.focusGlow(interaction, shape) else Modifier)
             .then(if (backdrop != null) Modifier.hoverBackdrop(backdrop) else Modifier)
             .clip(shape)
             .background(containerColor ?: colors.panel)
             .hoverHighlight(hovered && !focused)
-            .border(1.dp, colors.panelBorder, shape)
+            .highlightBorder(focused, shape, colors.panelBorder)
             .then(if (onClick != null) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier),
         content = content,
     )
+}
+
+/**
+ * Small circular icon button for widget insets (reroll, refresh, open-folder…). Controller/keyboard
+ * focusable, with the shared border+glow highlight and a subtle mouse-hover veil — the same treatment
+ * as other buttons. Pass an [interactionSource] to observe its hover (e.g. to suppress the parent card's
+ * highlight while this button is hovered).
+ */
+@Composable
+fun WidgetIconButton(
+    icon: ImageVector,
+    tooltip: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 28.dp,
+    iconSize: Dp = 16.dp,
+    interactionSource: MutableInteractionSource = rememberInteraction(),
+    onClick: () -> Unit,
+) {
+    val colors = LocalRomMCartColors.current
+    val focused = interactionSource.isHighlighted()
+    val hovered = interactionSource.isHovered()
+    Tooltip(tooltip) {
+        Box(
+            modifier.size(size)
+                .focusGlow(interactionSource, CircleShape)
+                .clip(CircleShape)
+                .background(if (focused) colors.surfaceStrong else colors.surface)
+                .hoverHighlight(hovered && !focused)
+                .highlightBorder(focused, CircleShape, colors.onMuted.copy(alpha = 0.4f))
+                .focusItem(interactionSource, onConfirm = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = tooltip, tint = if (focused) colors.primary else colors.onMuted, modifier = Modifier.size(iconSize))
+        }
+    }
 }
 
 /** The Home-screen widget strip: renders the enabled widgets, wrapping to new lines when narrow. */

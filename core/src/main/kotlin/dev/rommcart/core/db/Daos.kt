@@ -39,6 +39,9 @@ class PlatformDao(private val db: Database) {
         logoPath = rs.getString("logoPath"),
         urlLogo = rs.getString("urlLogo"),
         customRomPath = rs.getString("customRomPath"),
+        customSavesPath = rs.getString("customSavesPath"),
+        customStatesPath = rs.getString("customStatesPath"),
+        preferredExtension = rs.getString("preferredExtension"),
         syncEnabled = rs.getInt("syncEnabled") == 1,
     )
 
@@ -66,8 +69,8 @@ class PlatformDao(private val db: Database) {
     fun upsert(p: Platform): Long = db.write { c ->
         c.prepareStatement(
             """
-            INSERT INTO platforms(rommId, slug, fsSlug, name, displayName, romCount, logoPath, urlLogo, customRomPath, syncEnabled)
-            VALUES(?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO platforms(rommId, slug, fsSlug, name, displayName, romCount, logoPath, urlLogo, customRomPath, customSavesPath, customStatesPath, preferredExtension, syncEnabled)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(rommId) DO UPDATE SET
                 slug=excluded.slug, fsSlug=excluded.fsSlug, name=excluded.name,
                 displayName=excluded.displayName, romCount=excluded.romCount,
@@ -83,7 +86,10 @@ class PlatformDao(private val db: Database) {
             ps.setString(7, p.logoPath)
             ps.setString(8, p.urlLogo)
             ps.setString(9, p.customRomPath)
-            ps.setInt(10, if (p.syncEnabled) 1 else 0)
+            ps.setString(10, p.customSavesPath)
+            ps.setString(11, p.customStatesPath)
+            ps.setString(12, p.preferredExtension)
+            ps.setInt(13, if (p.syncEnabled) 1 else 0)
             ps.executeUpdate()
         }
         getByRommId(p.rommId)!!.id
@@ -104,6 +110,24 @@ class PlatformDao(private val db: Database) {
     fun setCustomRomPath(id: Long, path: String?) = db.write { c ->
         c.prepareStatement("UPDATE platforms SET customRomPath=? WHERE id=?").use {
             it.setString(1, path); it.setLong(2, id); it.executeUpdate()
+        }
+    }
+
+    fun setCustomSavesPath(id: Long, path: String?) = db.write { c ->
+        c.prepareStatement("UPDATE platforms SET customSavesPath=? WHERE id=?").use {
+            it.setString(1, path); it.setLong(2, id); it.executeUpdate()
+        }
+    }
+
+    fun setCustomStatesPath(id: Long, path: String?) = db.write { c ->
+        c.prepareStatement("UPDATE platforms SET customStatesPath=? WHERE id=?").use {
+            it.setString(1, path); it.setLong(2, id); it.executeUpdate()
+        }
+    }
+
+    fun setPreferredExtension(id: Long, ext: String?) = db.write { c ->
+        c.prepareStatement("UPDATE platforms SET preferredExtension=? WHERE id=?").use {
+            it.setString(1, ext); it.setLong(2, id); it.executeUpdate()
         }
     }
 
@@ -167,6 +191,7 @@ class GameDao(private val db: Database) {
         achievementCount = rs.getInt("achievementCount"),
         earnedAchievementCount = rs.getInt("earnedAchievementCount"),
         achievementsFetchedAt = rs.longOrNull("achievementsFetchedAt"),
+        customSavesPath = rs.getString("customSavesPath"),
     )
 
     private fun query(sql: String, bind: (java.sql.PreparedStatement) -> Unit = {}): List<Game> = db.read { c ->
@@ -186,6 +211,9 @@ class GameDao(private val db: Database) {
     }
 
     fun getAllVisible(): List<Game> = query("SELECT * FROM games WHERE isHidden=0 ORDER BY sortTitle")
+
+    /** Every game (including hidden) — used by the on-disk install scan. */
+    fun getAll(): List<Game> = query("SELECT * FROM games ORDER BY sortTitle")
 
     fun getByPlatform(platformId: Long): List<Game> =
         query("SELECT * FROM games WHERE platformId=? AND isHidden=0 ORDER BY sortTitle") { it.setLong(1, platformId) }
@@ -234,8 +262,8 @@ class GameDao(private val db: Database) {
                 gameModes, regions, languages, players, rating, youtubeVideoId, igdbId, raId, coverPath, urlCover,
                 backgroundPath, gradientColors, screenshotUrls, manualUrl, userRating, userDifficulty, completion, status,
                 backlogged, nowPlaying, isFavorite, isHidden, playCount, playTimeMinutes, lastPlayed, addedAt,
-                achievementCount, earnedAchievementCount, achievementsFetchedAt, collections, hasheousId)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                achievementCount, earnedAchievementCount, achievementsFetchedAt, collections, hasheousId, customSavesPath)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(rommId) DO UPDATE SET
                 platformId=excluded.platformId, platformSlug=excluded.platformSlug, title=excluded.title,
                 sortTitle=excluded.sortTitle, searchTitle=excluded.searchTitle, fileName=excluded.fileName,
@@ -305,6 +333,15 @@ class GameDao(private val db: Database) {
         ps.setObject(46, g.achievementsFetchedAt)
         ps.setString(47, g.collections)
         ps.setObject(48, g.hasheousId)
+        // customSavesPath is a local-only override; it's inserted but never in the ON CONFLICT update
+        // set, so a library re-sync never wipes it.
+        ps.setString(49, g.customSavesPath)
+    }
+
+    fun setCustomSavesPath(id: Long, path: String?) = db.write { c ->
+        c.prepareStatement("UPDATE games SET customSavesPath=? WHERE id=?").use {
+            it.setString(1, path); it.setLong(2, id); it.executeUpdate()
+        }
     }
 
     fun setLocalPath(id: Long, path: String?, sizeBytes: Long?) = db.write { c ->
@@ -382,6 +419,17 @@ class GameDao(private val db: Database) {
     fun getRommIdsForPlatform(platformId: Long): Set<Long> = db.read { c ->
         c.prepareStatement("SELECT rommId FROM games WHERE platformId=? AND rommId IS NOT NULL").use { ps ->
             ps.setLong(1, platformId); ps.executeQuery().use { rs -> buildSet { while (rs.next()) add(rs.getLong(1)) } }
+        }
+    }
+
+    /** Deletes games by server id (cascades to files/achievements/saves). Chunked under SQLite's bind limit. */
+    fun deleteByRommIds(rommIds: List<Long>): Int = db.write { c ->
+        rommIds.chunked(900).sumOf { chunk ->
+            val placeholders = chunk.joinToString(",") { "?" }
+            c.prepareStatement("DELETE FROM games WHERE rommId IN ($placeholders)").use { ps ->
+                chunk.forEachIndexed { i, id -> ps.setLong(i + 1, id) }
+                ps.executeUpdate()
+            }
         }
     }
 }
@@ -569,6 +617,7 @@ class FirmwareDao(private val db: Database) {
         fileSizeBytes = rs.getLong("fileSizeBytes"),
         md5Hash = rs.getString("md5Hash"),
         localPath = rs.getString("localPath"),
+        isVerified = rs.getInt("isVerified") == 1,
     )
 
     fun getByPlatform(platformId: Long): List<Firmware> = db.read { c ->
@@ -580,13 +629,15 @@ class FirmwareDao(private val db: Database) {
     fun upsert(f: Firmware) = db.write { c ->
         c.prepareStatement(
             """
-            INSERT INTO firmware(rommId, platformId, fileName, fileSizeBytes, md5Hash, localPath)
-            VALUES(?,?,?,?,?,?)
-            ON CONFLICT(rommId) DO UPDATE SET fileName=excluded.fileName, fileSizeBytes=excluded.fileSizeBytes, md5Hash=excluded.md5Hash
+            INSERT INTO firmware(rommId, platformId, fileName, fileSizeBytes, md5Hash, localPath, isVerified)
+            VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(rommId) DO UPDATE SET fileName=excluded.fileName, fileSizeBytes=excluded.fileSizeBytes,
+                md5Hash=excluded.md5Hash, isVerified=excluded.isVerified
             """.trimIndent(),
         ).use { ps ->
             ps.setLong(1, f.rommId); ps.setLong(2, f.platformId); ps.setString(3, f.fileName)
             ps.setLong(4, f.fileSizeBytes); ps.setString(5, f.md5Hash); ps.setString(6, f.localPath)
+            ps.setInt(7, if (f.isVerified) 1 else 0)
             ps.executeUpdate()
         }
     }
@@ -686,6 +737,7 @@ class AchievementDao(private val db: Database) {
         earnedHardcore = rs.getInt("earnedHardcore") == 1,
         earnedDate = rs.getString("earnedDate"),
         displayOrder = rs.getInt("displayOrder"),
+        type = rs.getString("type"),
     )
 
     fun getByGame(gameId: Long): List<Achievement> = db.read { c ->
@@ -704,13 +756,14 @@ class AchievementDao(private val db: Database) {
     fun replaceForGame(gameId: Long, list: List<Achievement>) = db.write { c ->
         c.prepareStatement("DELETE FROM achievements WHERE gameId=?").use { it.setLong(1, gameId); it.executeUpdate() }
         c.prepareStatement(
-            "INSERT INTO achievements(gameId, raAchievementId, title, description, points, badgePath, badgeUrl, earned, earnedHardcore, earnedDate, displayOrder) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO achievements(gameId, raAchievementId, title, description, points, badgePath, badgeUrl, earned, earnedHardcore, earnedDate, displayOrder, type) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
         ).use { ps ->
             list.forEach { a ->
                 ps.setLong(1, gameId); ps.setLong(2, a.raAchievementId); ps.setString(3, a.title)
                 ps.setString(4, a.description); ps.setInt(5, a.points); ps.setString(6, a.badgePath)
                 ps.setString(7, a.badgeUrl); ps.setInt(8, if (a.earned) 1 else 0); ps.setInt(9, if (a.earnedHardcore) 1 else 0)
-                ps.setString(10, a.earnedDate); ps.setInt(11, a.displayOrder); ps.addBatch()
+                ps.setString(10, a.earnedDate); ps.setInt(11, a.displayOrder)
+                ps.setString(12, a.type); ps.addBatch()
             }
             ps.executeBatch()
         }
@@ -837,6 +890,10 @@ class EmulatorConfigDao(private val db: Database) {
 
     fun clearForPlatform(platformId: Long) = db.write { c ->
         c.prepareStatement("DELETE FROM emulator_configs WHERE platformId=? AND gameId IS NULL").use { it.setLong(1, platformId); it.executeUpdate() }
+    }
+
+    fun clearForGame(gameId: Long) = db.write { c ->
+        c.prepareStatement("DELETE FROM emulator_configs WHERE gameId=?").use { it.setLong(1, gameId); it.executeUpdate() }
     }
 
     /** Removes all assignments referencing a deleted emulator. */

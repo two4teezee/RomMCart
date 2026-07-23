@@ -53,8 +53,8 @@ sealed interface Screen {
     data class CollectionView(val collectionId: Long) : Screen
 }
 
-/** State for the back/forward arrows shown top-right. */
-data class NavArrows(val visible: Boolean = false, val canBack: Boolean = false, val canForward: Boolean = false)
+/** State for the back/forward arrows in the nav rail. */
+data class NavArrows(val canBack: Boolean = false, val canForward: Boolean = false)
 
 /**
  * Progress shown in the floating dock for save-sync activity — a bulk "Save Sync" run, the automatic
@@ -125,6 +125,13 @@ class AppState(
     /** A history entry: the screen plus the top-level tab it was viewed under (for the nav highlight). */
     private data class NavEntry(val screen: Screen, val tab: Screen)
     private val backStack = ArrayDeque<NavEntry>()
+
+    /**
+     * Session memory for the "Sticky Tab View" preference: the DetailTab index the user last viewed in a
+     * game's detail view. Survives the key(gameId) that recreates the screen on Next/Previous, so the next
+     * game can open on the same tab. In-memory only (not persisted across restarts).
+     */
+    var lastGameDetailTabIndex: Int? = null
 
     /** The top-level tab currently being browsed; drilling into a game/collection keeps this tab. */
     private var currentTab: Screen = Screen.Home
@@ -209,7 +216,7 @@ class AppState(
         scope.launch {
             connection.reconnectFromStored()
             if (connection.isConnected) {
-                backgroundScheduler.start()
+                if (settings.current.backgroundSaveSyncEnabled) backgroundScheduler.start()
                 imageCache.refreshMissing()
             }
         }
@@ -256,18 +263,6 @@ class AppState(
     private val _navArrows = MutableStateFlow(NavArrows())
     val navArrows: StateFlow<NavArrows> = _navArrows.asStateFlow()
 
-    // True while a right-docked panel (filter sidebar, collection picker) is open, so the nav arrows
-    // overlay can hide behind it.
-    // A docked right-side panel (filters, collection picker). Nav arrows stay visible but shift left of it.
-    private val _rightPanelOpen = MutableStateFlow(false)
-    val rightPanelOpen: StateFlow<Boolean> = _rightPanelOpen.asStateFlow()
-    fun setRightPanelOpen(open: Boolean) { _rightPanelOpen.value = open }
-
-    // A full-screen overlay (e.g. the media lightbox). Nav arrows are hidden entirely while it's up.
-    private val _overlayOpen = MutableStateFlow(false)
-    val overlayOpen: StateFlow<Boolean> = _overlayOpen.asStateFlow()
-    fun setOverlayOpen(open: Boolean) { _overlayOpen.value = open }
-
     /** Applies a (screen, tab) pair as the current view and refreshes derived nav state. */
     private fun setCurrent(screen: Screen, tab: Screen) {
         _screen.value = screen
@@ -279,7 +274,6 @@ class AppState(
             else -> {}
         }
         _navArrows.value = NavArrows(
-            visible = backStack.isNotEmpty() || forwardStack.isNotEmpty(),
             canBack = backStack.isNotEmpty(),
             canForward = forwardStack.isNotEmpty(),
         )
@@ -388,6 +382,11 @@ class AppState(
         if (platformId != null) gameDao.getHiddenByPlatform(platformId) else gameDao.getAllHidden()
 
     fun gameById(id: Long): Game? = gameDao.getById(id)
+
+    /** Batched lookup — one IN-query per chunk instead of a query per id. Chunked under SQLite's bind limit. */
+    fun gamesByIds(ids: List<Long>): List<Game> =
+        if (ids.isEmpty()) emptyList() else ids.chunked(900).flatMap { gameDao.getByIds(it) }
+
     fun collectionById(id: Long): Collection? = collectionDao.getById(id)
     fun searchGames(term: String): List<Game> = if (term.isBlank()) emptyList() else gameDao.search(term)
 
@@ -473,6 +472,12 @@ class AppState(
         }
     }
 
+    /** Enables/disables the periodic background save-sync job, starting or stopping it immediately. */
+    fun setBackgroundSaveSyncEnabled(enabled: Boolean) {
+        settings.update { it.copy(backgroundSaveSyncEnabled = enabled) }
+        if (enabled && connection.isConnected) backgroundScheduler.start() else backgroundScheduler.stop()
+    }
+
     /**
      * Syncs only downloaded games with the server: refreshes their metadata/props and reconciles
      * their saves — no full library scan.
@@ -494,6 +499,10 @@ class AppState(
                 if (settings.current.autoDownloadMediaOnDownload) {
                     downloaded.forEach { g -> gameDao.getById(g.id)?.let { runCatching { downloadManager.downloadAllMedia(it) } } }
                 }
+                // Pull fresh RA earned state + badge art, so achievements unlocked since the last sync
+                // show up here rather than only when a game's detail view is opened.
+                runCatching { achievementService.refreshProgression() }
+                runCatching { achievementService.refreshForGames(downloaded.mapNotNull { gameDao.getById(it.id) }) }
                 reloadLibrary()
                 showToast("Synced ${downloaded.size} downloaded game${if (downloaded.size == 1) "" else "s"}")
             } finally {
@@ -533,11 +542,17 @@ class AppState(
     /** Current server user's id, for distinguishing "my" notes from other users' public ones. */
     fun currentUserId(): Long? = (connection.state.value as? ConnectionState.Connected)?.user?.id
 
-    /** All notes visible for this game (the caller's own, plus other users' public ones). Requires a live connection. */
+    /**
+     * All notes visible for this game (the caller's own, plus other users' public ones), newest first.
+     * Requires a live connection.
+     *
+     * Sourced from the ROM detail payload rather than `GET /roms/{id}/notes`, which 500s whenever the
+     * ROM has any notes — see [dev.rommcart.core.api.RomMApi.getRomNotes].
+     */
     suspend fun loadNotes(game: Game): Result<List<dev.rommcart.core.api.RomMNote>> {
         val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
-        return runCatching { withContext(Dispatchers.IO) { api.getRomNotes(rommId) } }
+        return runCatching { withContext(Dispatchers.IO) { api.getRom(rommId).allUserNotes } }
     }
 
     /** Fresh server-side ROM detail (files with hashes, Hasheous match) for the Files tab. */
@@ -588,6 +603,29 @@ class AppState(
         }
     }
 
+    /** The folder a queued/finished download's file lands in — for the Downloads screen's reveal button. */
+    fun downloadFolder(item: dev.rommcart.core.model.DownloadItem): String? {
+        if (item.kind == dev.rommcart.core.model.DownloadKind.FIRMWARE) return settings.current.effectiveBiosDir
+        val game = item.gameId?.let { gameDao.getById(it) } ?: return settings.current.effectiveRomsDir
+        return downloadManager.gameDownloadDir(game).path
+    }
+
+    /** The folder a logged save/media activity's files live in — resolved by game title. */
+    fun activityFolder(entry: dev.rommcart.core.activity.ActivityEntry): String? {
+        val game = _library.value.allGames.firstOrNull { it.title == entry.title } ?: return null
+        return when (entry.category) {
+            dev.rommcart.core.activity.ActivityCategory.MEDIA -> mediaStore.libraryDirFor(game.platformSlug, game.title).path
+            dev.rommcart.core.activity.ActivityCategory.SAVE -> saveSyncEngine.saveFolderFor(game)
+        }
+    }
+
+    /** Resolves a Downloads-screen row's folder and opens it, toasting if the location can't be determined. */
+    fun revealDownload(item: dev.rommcart.core.model.DownloadItem) =
+        downloadFolder(item)?.let { openFolder(it) } ?: showToast("Couldn't locate that download")
+
+    fun revealActivity(entry: dev.rommcart.core.activity.ActivityEntry) =
+        activityFolder(entry)?.let { openFolder(it) } ?: showToast("Couldn't locate those files")
+
     /** True when this media file is already saved to the library for the game. */
     fun mediaSaved(game: Game, fileName: String): Boolean = mediaStore.isSaved(game.platformSlug, game.title, fileName)
 
@@ -621,18 +659,19 @@ class AppState(
         activityLog.clearFinished()
     }
 
-    suspend fun createNote(game: Game, title: String, content: String, isPublic: Boolean): Result<dev.rommcart.core.api.RomMNote> {
+    /**
+     * Creates a note on the server. Titles are unique per (rom, user) server-side, so reusing an
+     * existing title fails rather than creating a duplicate.
+     */
+    suspend fun createNote(game: Game, title: String, content: String, isPublic: Boolean, tags: List<String> = emptyList()): Result<dev.rommcart.core.api.RomMNote> {
         val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
         return runCatching {
-            withContext(Dispatchers.IO) { api.createRomNote(rommId, dev.rommcart.core.api.RomNoteRequest(title, content, isPublic)) }
+            withContext(Dispatchers.IO) { api.createRomNote(rommId, dev.rommcart.core.api.RomNoteRequest(title, content, isPublic, tags)) }
         }
     }
 
-    /**
-     * [tags] should be the note's existing tags (unchanged) — this client has no tag-editing UI,
-     * so omitting them here would silently wipe out tags set via another RomM client.
-     */
+    /** [tags] replaces the note's tags wholesale, so pass the full set the note should end up with. */
     suspend fun updateNote(game: Game, noteId: Long, title: String, content: String, isPublic: Boolean, tags: List<String>): Result<dev.rommcart.core.api.RomMNote> {
         val rommId = game.rommId ?: return Result.failure(IllegalStateException("Game isn't synced from a server"))
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
@@ -870,6 +909,19 @@ class AppState(
         showToast(if (games.isEmpty()) "All games already downloaded" else "Queued ${games.size} game${if (games.size == 1) "" else "s"}")
     }
 
+    /** Enqueues the given firmware/BIOS files; they all land in the configured BIOS directory. */
+    fun downloadFirmware(firmware: List<dev.rommcart.core.model.Firmware>, platformSlug: String) {
+        firmware.forEach { downloadManager.enqueueFirmware(it, platformSlug) }
+        if (firmware.isNotEmpty()) showToast("Queued ${firmware.size} file${if (firmware.size == 1) "" else "s"}")
+    }
+
+    /** Enqueues every game on the platform that isn't already downloaded. */
+    fun downloadPlatform(platformId: Long) {
+        val games = gameDao.getByPlatform(platformId).filterNot { it.isDownloaded }
+        games.forEach { downloadManager.enqueueGame(it) }
+        showToast(if (games.isEmpty()) "All games already downloaded" else "Queued ${games.size} game${if (games.size == 1) "" else "s"}")
+    }
+
     // -- Selective sync ------------------------------------------------------
 
     /** Fetches platform + collection metadata for the selection picker. */
@@ -896,6 +948,20 @@ class AppState(
             if (enabled) platformMediaToScrub.remove(it.slug) else platformMediaToScrub.add(it.slug)
         }
         reloadLibrary()
+    }
+
+    /** Applies a specific per-platform sync selection (id -> enabled) in one pass, reloading once. */
+    fun setPlatformsSyncSelection(selection: Map<Long, Boolean>) {
+        var changed = false
+        platformDao.getAll().forEach { platform ->
+            val target = selection[platform.id] ?: return@forEach
+            if (platform.syncEnabled == target) return@forEach
+            platformDao.setSyncEnabled(platform.id, target)
+            if (!target) gameDao.deleteByPlatform(platform.id)
+            if (target) platformMediaToScrub.remove(platform.slug) else platformMediaToScrub.add(platform.slug)
+            changed = true
+        }
+        if (changed) reloadLibrary()
     }
 
     fun toggleFollowedCollection(rommId: Long) {
@@ -927,6 +993,12 @@ class AppState(
         reloadLibrary()
     }
 
+    /** Persists edits to an existing emulator (executable, kind, cores/saves/states/system dirs). */
+    fun updateEmulator(emulator: Emulator) {
+        emulatorDao.upsert(emulator)
+        reloadLibrary()
+    }
+
     fun removeEmulator(id: String) {
         emulatorConfigDao.clearForEmulator(id)
         emulatorDao.delete(id)
@@ -938,8 +1010,10 @@ class AppState(
         reloadLibrary()
     }
 
-    fun setPlatformEmulator(platformId: Long, emulatorId: String, coreId: String?) {
-        emulatorConfigDao.setForPlatform(platformId, emulatorId, coreId, null)
+    fun setPlatformEmulator(platformId: Long, emulatorId: String, coreId: String?, customArgs: String? = null) {
+        // Preserve any existing custom args unless the caller explicitly supplies new ones.
+        val args = customArgs ?: emulatorConfigDao.getForPlatform(platformId)?.customArgs
+        emulatorConfigDao.setForPlatform(platformId, emulatorId, coreId, args?.takeIf { it.isNotBlank() })
         reloadLibrary()
     }
 
@@ -948,10 +1022,85 @@ class AppState(
         reloadLibrary()
     }
 
+    /**
+     * Persists the per-platform directory/behaviour overrides in one shot (a single library reload):
+     * ROM/saves/states dir overrides, preferred file extension, and the custom launch args on the
+     * platform's existing emulator assignment (args are ignored when the platform is unassigned).
+     * Blank strings are stored as null (i.e. "fall back to the default").
+     */
+    fun setPlatformOverrides(
+        platformId: Long,
+        romPath: String?,
+        savesPath: String?,
+        statesPath: String?,
+        preferredExtension: String?,
+        customArgs: String?,
+    ) {
+        platformDao.setCustomRomPath(platformId, romPath?.takeIf { it.isNotBlank() })
+        platformDao.setCustomSavesPath(platformId, savesPath?.takeIf { it.isNotBlank() })
+        platformDao.setCustomStatesPath(platformId, statesPath?.takeIf { it.isNotBlank() })
+        platformDao.setPreferredExtension(platformId, preferredExtension?.takeIf { it.isNotBlank() })
+        emulatorConfigDao.getForPlatform(platformId)?.let { cfg ->
+            emulatorConfigDao.setForPlatform(platformId, cfg.emulatorId, cfg.coreId, customArgs?.takeIf { it.isNotBlank() })
+        }
+        reloadLibrary()
+    }
+
     fun platformConfig(platformId: Long): dev.rommcart.core.model.EmulatorConfig? =
         emulatorConfigDao.getForPlatform(platformId)
 
     fun installedCores(emulatorId: String): List<String> = gameLauncher.listInstalledCores(emulatorId)
+
+    // -- Per-game overrides (Game Detail > Settings) -------------------------
+
+    /** The game's explicit emulator/core assignment, or null when it inherits the platform's. */
+    fun gameConfig(gameId: Long): dev.rommcart.core.model.EmulatorConfig? =
+        emulatorConfigDao.getForGame(gameId)
+
+    /** Assigns an emulator (+ optional core) to a single game, overriding the platform default. */
+    fun setGameEmulator(gameId: Long, platformId: Long, emulatorId: String, coreId: String?) {
+        // Preserve any existing per-game custom args.
+        val args = emulatorConfigDao.getForGame(gameId)?.customArgs
+        emulatorConfigDao.setForGame(gameId, platformId, emulatorId, coreId, args?.takeIf { it.isNotBlank() })
+        reloadLibrary()
+    }
+
+    /** Clears the game's emulator override so it inherits the platform assignment again. */
+    fun clearGameEmulator(gameId: Long) {
+        emulatorConfigDao.clearForGame(gameId)
+        reloadLibrary()
+    }
+
+    /** Sets (blank = clear) the game-specific save dir override. */
+    fun setGameSavesPath(gameId: Long, path: String?) {
+        gameDao.setCustomSavesPath(gameId, path?.takeIf { it.isNotBlank() })
+        reloadLibrary()
+    }
+
+    /** Clears all per-game overrides (emulator/core + save dir) so the game inherits the platform again. */
+    fun resetGameToPlatformDefaults(gameId: Long) {
+        emulatorConfigDao.clearForGame(gameId)
+        gameDao.setCustomSavesPath(gameId, null)
+        reloadLibrary()
+    }
+
+    // Deep-link: one-shot signal that a platform's detail view should open on its Settings tab (used by
+    // the "Open Platform Settings" link on a game's Settings tab).
+    private var pendingPlatformSettingsId: Long? = null
+
+    fun openPlatformSettings(platformId: Long) {
+        pendingPlatformSettingsId = platformId
+        navigate(Screen.PlatformLibrary(platformId))
+    }
+
+    /** True (once) if the given platform was navigated to via [openPlatformSettings]; clears the signal. */
+    fun takePlatformSettingsRequest(platformId: Long): Boolean {
+        if (pendingPlatformSettingsId == platformId) {
+            pendingPlatformSettingsId = null
+            return true
+        }
+        return false
+    }
 
     fun resolveConflict(record: dev.rommcart.core.model.SaveSyncRecord, keepLocal: Boolean) {
         scope.launch { saveSyncEngine.resolveConflict(record, keepLocal) }
@@ -976,6 +1125,30 @@ class AppState(
 
     fun setConcurrentDownloads(count: Int) {
         settings.update { it.copy(maxConcurrentDownloads = count.coerceIn(1, 8)) }
+    }
+
+    /**
+     * Scans the RomMCart ROM/BIOS directories for files already on disk and marks the matching library
+     * games/firmware as installed — for a fresh install or after a desync, where the files exist but
+     * weren't recorded. Never downloads or deletes anything.
+     */
+    fun scanRomDirectories() {
+        scope.launch(Dispatchers.IO) {
+            val result = downloadManager.scanInstalledFromDisk()
+            reloadLibrary()
+            val msg = if (result.gamesMatched == 0 && result.firmwareMatched == 0) {
+                "No unlinked games or BIOS files found on disk"
+            } else {
+                val games = "${result.gamesMatched} game" + (if (result.gamesMatched == 1) "" else "s")
+                val bios = if (result.firmwareMatched > 0) {
+                    " and ${result.firmwareMatched} BIOS file" + (if (result.firmwareMatched == 1) "" else "s")
+                } else {
+                    ""
+                }
+                "Matched $games$bios"
+            }
+            showToast(msg)
+        }
     }
 
     fun completeFirstRun() {

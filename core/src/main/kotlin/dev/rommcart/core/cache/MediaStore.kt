@@ -67,6 +67,9 @@ class MediaStore(
     private fun libraryDir(platformSlug: String, title: String): File =
         File(File(mediaDir, sanitizeFileName(platformSlug)), sanitizeFileName(title))
 
+    /** The on-disk media folder for a game (for "reveal in file browser"). */
+    fun libraryDirFor(platformSlug: String, title: String): File = libraryDir(platformSlug, title)
+
     /** True when [fileName] has already been saved to the library for this game. */
     fun isSaved(platformSlug: String, title: String, fileName: String): Boolean =
         savedFile(platformSlug, title, fileName) != null

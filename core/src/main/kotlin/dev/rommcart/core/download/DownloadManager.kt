@@ -396,6 +396,78 @@ class DownloadManager(
         return File(File(base, game.platformSlug), sanitizeFileName(game.title))
     }
 
+    data class DiskScanResult(val gamesMatched: Int, val firmwareMatched: Int)
+
+    /**
+     * Reconciles the library against files already sitting in the RomMCart directories. After a fresh
+     * install or a desync, a game whose ROM is on disk (in the expected `{roms}/{platform}/{title}/` layout)
+     * but was never recorded shows as not-installed; likewise for BIOS files in the BIOS dir. This records
+     * the local path for every such match so they register as installed. It never downloads or deletes
+     * anything, and skips games/firmware already marked present.
+     */
+    fun scanInstalledFromDisk(): DiskScanResult {
+        var gamesMatched = 0
+        gameDao.getAll().forEach { game ->
+            val hasRom = game.localPath?.let { File(it).exists() } == true
+            val hasM3u = game.m3uPath?.let { File(it).exists() } == true
+            if (hasRom || hasM3u) return@forEach
+            val dir = gameDownloadDir(game)
+            if (!dir.isDirectory) return@forEach
+
+            // Reconcile any per-file (disc/variant) paths present on disk first.
+            val reconciled = runCatching { filesFor(game) }.getOrDefault(emptyList())
+            val localDiscs = reconciled.mapNotNull { it.localPath?.let(::File) }.filter { it.exists() }
+
+            // Multi-disc: use an existing .m3u playlist, or build one when every disc is present.
+            val existingM3u = dir.listFiles()?.firstOrNull { it.extension.equals("m3u", ignoreCase = true) }
+            when {
+                existingM3u != null -> {
+                    gameDao.setMultiDisc(game.id, true, existingM3u.absolutePath)
+                    gamesMatched++
+                }
+                localDiscs.size >= 2 && M3uManager.needsM3u(game.platformSlug) -> {
+                    val m3u = runCatching { M3uManager.generate(dir, sanitizeFileName(game.title), localDiscs) }.getOrNull()
+                    if (m3u != null) { gameDao.setMultiDisc(game.id, true, m3u.absolutePath); gamesMatched++ }
+                }
+                else -> {
+                    val primary = findPrimaryRom(game, dir)
+                    if (primary != null) { gameDao.setLocalPath(game.id, primary.absolutePath, primary.length()); gamesMatched++ }
+                }
+            }
+        }
+
+        var firmwareMatched = 0
+        val biosDir = File(settings.current.effectiveBiosDir)
+        if (biosDir.isDirectory) {
+            val onDisk = biosDir.listFiles()?.filter { it.isFile }?.associateBy { it.name }.orEmpty()
+            if (onDisk.isNotEmpty()) {
+                platformDao.getAll().forEach { platform ->
+                    firmwareDao.getByPlatform(platform.id).forEach { fw ->
+                        if (fw.localPath?.let { File(it).exists() } == true) return@forEach
+                        val match = onDisk[sanitizeFileName(fw.fileName)] ?: onDisk[fw.fileName]
+                        if (match != null) { firmwareDao.setLocalPath(fw.rommId, match.absolutePath); firmwareMatched++ }
+                    }
+                }
+            }
+        }
+        return DiskScanResult(gamesMatched, firmwareMatched)
+    }
+
+    /** Best-guess primary ROM inside a game's folder: an image descriptor, the exact server file, else the largest non-sidecar file. */
+    private fun findPrimaryRom(game: Game, dir: File): File? {
+        val files = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp", ignoreCase = true) } ?: return null
+        if (files.isEmpty()) return null
+        // A disc descriptor is the entry point, not its (larger) data track — prefer it.
+        for (ext in listOf("cue", "gdi", "ccd")) files.firstOrNull { it.extension.equals(ext, ignoreCase = true) }?.let { return it }
+        // Exact match to the server's file name (single file / zip-as-rom / not extracted).
+        if (game.fileName.isNotBlank()) files.firstOrNull { it.name == sanitizeFileName(game.fileName) }?.let { return it }
+        // Otherwise the largest non-sidecar file (covers archives that were already extracted).
+        val sidecar = setOf("sav", "srm", "rtc", "flash", "eep", "mcr", "mcd", "dsv", "bkr", "png", "jpg", "jpeg", "txt", "xml", "nfo", "m3u")
+        return files
+            .filter { it.extension.lowercase() !in sidecar && !it.name.contains(".state", ignoreCase = true) }
+            .maxByOrNull { it.length() }
+    }
+
     /**
      * Of the given server [serverFileNames], which are actually present in the game's on-disk folder —
      * covering files downloaded in a prior session that were never recorded in the DB. Matches on the

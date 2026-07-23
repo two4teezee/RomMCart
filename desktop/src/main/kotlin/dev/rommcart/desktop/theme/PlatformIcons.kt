@@ -51,21 +51,29 @@ fun rememberPlatformIconPainter(slug: String?): Painter? {
     return painter
 }
 
-/** The bundled application icon (`/icon/icon.svg`), rasterized once and cached across recompositions. */
-private var appIcon: BitmapPainter? = null
+/** Bundled app-icon painters, decoded once from pre-rasterized PNGs and cached across recompositions. */
+private val iconCache = Collections.synchronizedMap(HashMap<String, BitmapPainter>())
 
 @Composable
-fun rememberAppIconPainter(): Painter? {
-    var painter by remember { mutableStateOf<Painter?>(appIcon) }
-    LaunchedEffect(Unit) {
+private fun rememberIconPainter(resource: String): Painter? {
+    var painter by remember(resource) { mutableStateOf<Painter?>(iconCache[resource]) }
+    LaunchedEffect(resource) {
         if (painter != null) return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
-            readResource("/icon/icon.svg")?.let { runCatching { BitmapPainter(renderSvg(it)) }.getOrNull() }
+            readResource(resource)?.let { runCatching { BitmapPainter(Image.makeFromEncoded(it).toComposeImageBitmap()) }.getOrNull() }
         }
-        if (loaded != null) { appIcon = loaded; painter = loaded }
+        if (loaded != null) { iconCache[resource] = loaded; painter = loaded }
     }
     return painter
 }
+
+/** The circular in-app badge shown in the nav rail. */
+@Composable
+fun rememberAppIconPainter(): Painter? = rememberIconPainter("/icon/icon.png")
+
+/** The full-bleed square icon used for the OS window and system-tray icon. */
+@Composable
+fun rememberWindowIconPainter(): Painter? = rememberIconPainter("/icon/app.png")
 
 private fun loadPlatformIcon(slug: String): BitmapPainter? {
     // Prefer the colored raster icons. The SVGs style their fills via CSS <style> classes, which Skia's

@@ -52,6 +52,10 @@ private enum class WizardStep { STORAGE, CONNECT, SYNC }
 
 @Composable
 fun FirstRunScreen(app: AppState) {
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.A to "Select",
+    )
     val colors = LocalRomMCartColors.current
     val conn by app.connectionState.collectAsState()
     var step by remember { mutableStateOf(WizardStep.STORAGE) }

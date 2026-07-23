@@ -24,9 +24,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.rommcart.desktop.app.AppState
 import dev.rommcart.desktop.app.Screen
+import dev.rommcart.desktop.input.InputButton
+import dev.rommcart.desktop.input.InputDispatcher
+import dev.rommcart.desktop.input.InputEvent
+import dev.rommcart.desktop.input.ScreenInputHandler
+import dev.rommcart.desktop.ui.hints.ScreenHints
 import dev.rommcart.desktop.theme.GlassPanel
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
 import dev.rommcart.desktop.ui.hoverHighlight
 import dev.rommcart.desktop.ui.isFocused
@@ -38,6 +44,15 @@ import dev.rommcart.desktop.ui.screens.FilterChip
 @Composable
 fun QuickMenu(app: AppState, onDismiss: () -> Unit) {
     val colors = LocalRomMCartColors.current
+    ScreenHints(InputButton.DPAD to "Navigate", InputButton.B to "Close", InputButton.A to "Select")
+    // Trap dismiss + section paging while the menu is open; leave nav/confirm to the screen handler.
+    ScreenInputHandler(InputDispatcher.PRIORITY_MODAL) { e ->
+        when (e) {
+            InputEvent.BACK, InputEvent.QUICK_MENU, InputEvent.START -> { onDismiss(); true }
+            InputEvent.PAGE_LEFT, InputEvent.PAGE_RIGHT -> true
+            else -> false
+        }
+    }
     Box(Modifier.fillMaxSize().background(colors.scrim).clickable(onClick = onDismiss)) {
         GlassPanel(Modifier.align(Alignment.Center).width(420.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -63,7 +78,9 @@ private fun QuickItem(label: String, onClick: () -> Unit) {
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusCard))
+        Modifier.fillMaxWidth()
+            .focusGlow(interaction, RoundedCornerShape(Tokens.RadiusCard))
+            .clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (focused) colors.surfaceStrong else Color.Transparent)
             .hoverHighlight(hovered && !focused)
             .focusItem(interaction, onConfirm = onClick)
@@ -80,6 +97,14 @@ fun LaunchDialogs(app: AppState) {
     val result by app.launchResult.collectAsState()
     when (val r = result) {
         is dev.rommcart.core.emulator.LaunchResult.NeedsDiscChoice -> {
+            ScreenHints(InputButton.B to "Cancel", InputButton.A to "Select")
+            ScreenInputHandler(InputDispatcher.PRIORITY_MODAL) { e ->
+                when (e) {
+                    InputEvent.BACK -> { app.dismissLaunchResult(); true }
+                    InputEvent.QUICK_MENU, InputEvent.START, InputEvent.PAGE_LEFT, InputEvent.PAGE_RIGHT -> true
+                    else -> false
+                }
+            }
             Box(Modifier.fillMaxSize().background(colors.scrim).clickable { app.dismissLaunchResult() }) {
                 GlassPanel(Modifier.align(Alignment.Center).width(420.dp)) {
                     Column(Modifier.padding(20.dp)) {
@@ -97,6 +122,14 @@ fun LaunchDialogs(app: AppState) {
             }
         }
         is dev.rommcart.core.emulator.LaunchResult.NeedsEmulator -> {
+            ScreenHints(InputButton.B to "Close", InputButton.A to "Select")
+            ScreenInputHandler(InputDispatcher.PRIORITY_MODAL) { e ->
+                when (e) {
+                    InputEvent.BACK -> { app.dismissLaunchResult(); true }
+                    InputEvent.QUICK_MENU, InputEvent.START, InputEvent.PAGE_LEFT, InputEvent.PAGE_RIGHT -> true
+                    else -> false
+                }
+            }
             Box(Modifier.fillMaxSize().background(colors.scrim).clickable { app.dismissLaunchResult() }) {
                 GlassPanel(Modifier.align(Alignment.Center).width(420.dp)) {
                     Column(Modifier.padding(24.dp)) {

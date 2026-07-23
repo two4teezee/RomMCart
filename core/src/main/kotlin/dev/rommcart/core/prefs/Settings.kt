@@ -14,6 +14,28 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 @Serializable
 enum class BoxArtStyle { COVER, BOX_3D }
 
+/** Relative size of game box art in the library grid and home rails. */
+enum class BoxArtSize(val label: String) { SMALL("Small"), NORMAL("Normal"), LARGE("Large") }
+
+/** When to show the gamepad hint bar. SMART = only while a controller is connected. */
+@Serializable
+enum class GamepadHintBarMode { SMART, ALWAYS, NEVER }
+
+/** Highlight border thickness (in dp) for the focused/hovered accent border. NONE draws no border. */
+@Serializable
+enum class BorderThickness(val widthDp: Float) { NONE(0f), THIN(1.5f), MEDIUM(2f), LARGE(3f), XL(4.5f) }
+
+/** A selectable tab of the detailed game view; [label] matches the tab bar's own wording. */
+@Serializable
+enum class GameDetailTab(val label: String) {
+    OVERVIEW("Overview"),
+    FILES("Files"),
+    MEDIA("Media"),
+    NOTES("Notes"),
+    ACHIEVEMENTS("Achievements"),
+    SAVE_DATA("Save Data"),
+}
+
 /** All persisted user preferences, serialized as JSON to settings.json. */
 @Serializable
 data class AppSettings(
@@ -36,15 +58,61 @@ data class AppSettings(
     val theme: ThemeMode = ThemeMode.DARK,
     /** User-chosen accent/highlight color as a "#RRGGBB" hex string; null = theme default (purple). */
     val highlightColor: String? = null,
+    /** Hue-rotate the RomMCart nav-rail badge toward the accent colour (off = show its native artwork). */
+    val colorizeAppIcon: Boolean = false,
     val boxArtStyle: BoxArtStyle = BoxArtStyle.COVER,
     val backgroundBlur: Float = 1f,
     val backgroundOpacity: Float = 0.5f,
     val gridColumns: Int = 6,
+    // Gamepad hint bar visibility.
+    val gamepadHintBar: GamepadHintBarMode = GamepadHintBarMode.SMART,
+    // Solid accent border highlight (independent of the glow). Shown on mouse hover and/or gamepad/
+    // keyboard focus per the toggles below.
+    val borderHighlightEnabled: Boolean = true,
+    val borderHighlightOnHover: Boolean = true,
+    val borderHighlightOnGamepad: Boolean = true,
+    val borderHighlightThickness: BorderThickness = BorderThickness.MEDIUM,
+    /** Border highlight color as "#RRGGBB"; null = follow the accent/highlight color. */
+    val borderHighlightColor: String? = null,
+    // Focus glow (soft bloom emanating from the border).
+    val focusGlowEnabled: Boolean = false,
+    val focusGlowOnHover: Boolean = true,
+    val focusGlowOnGamepad: Boolean = true,
+    /** Glow strength multiplier; UI offers presets (Subtle 0.6 / Normal 1.0 / Bold 1.4). */
+    val focusGlowIntensity: Float = 1f,
+    /** Glow color as "#RRGGBB"; null = follow the accent/highlight color. */
+    val focusGlowColor: String? = null,
+    // Box art inner shadow (soft shadow cast inward from the cover's edges). Applies to box art only,
+    // mirroring the focus-glow options.
+    val boxArtInnerShadowEnabled: Boolean = false,
+    val boxArtInnerShadowOnHover: Boolean = true,
+    val boxArtInnerShadowOnGamepad: Boolean = true,
+    /** Shadow intensity multiplier; UI offers presets (Subtle 0.6 / Normal 1.0 / Bold 1.4). */
+    val boxArtInnerShadowIntensity: Float = 1f,
+    /** Shadow color as "#RRGGBB"; null = follow the accent/highlight color. */
+    val boxArtInnerShadowColor: String? = null,
+    // Interface
+    /** Which tab the detailed game view lands on when a game is opened. */
+    val defaultGameDetailTab: GameDetailTab = GameDetailTab.OVERVIEW,
+    /** When on, opening another game (via Next/Previous, etc.) keeps whatever detail tab you were on. */
+    val stickyGameDetailTab: Boolean = false,
+    /** Show the back/forward history arrows in the nav rail. */
+    val navRailArrowsEnabled: Boolean = true,
+    /** Relative size of game box art in the library grid and home rails. */
+    val boxArtSize: BoxArtSize = BoxArtSize.NORMAL,
+    /**
+     * When true, box art is normalised to a common height and shown whole (never cropped to a fixed
+     * aspect), so covers keep their natural width. Affects the grid and the detailed game view.
+     */
+    val doNotCropBoxArt: Boolean = false,
     // Behavior
     val firstRunComplete: Boolean = false,
     val saveSyncEnabled: Boolean = true,
     // Before launching a game, pull the latest save + state from the server.
     val autoSyncOnGameStart: Boolean = true,
+    // Periodically reconcile saves for all downloaded games in the background. Off by default —
+    // per-game sync on launch/exit covers the common case without a recurring all-games job.
+    val backgroundSaveSyncEnabled: Boolean = false,
     val saveWatcherEnabled: Boolean = true,
     val ambientAudioEnabled: Boolean = false,
     val ambientAudioPath: String? = null,

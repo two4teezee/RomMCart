@@ -5,7 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,9 +15,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -56,6 +61,7 @@ private data class NavItem(val label: String, val icon: ImageVector, val screen:
 @Composable
 fun NavRail(app: AppState) {
     val colors = LocalRomMCartColors.current
+    val settings by app.settingsFlow.collectAsState()
     // Highlight follows the active tab (the tab a game/collection was opened under), not the raw
     // screen — so a game opened from Home keeps Home lit, from a collection keeps Collections lit.
     val activeTab by app.activeTab.collectAsState()
@@ -82,9 +88,38 @@ fun NavRail(app: AppState) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.padding(bottom = 12.dp),
         ) {
-            // Banner
+            // Banner. Shown in its native artwork by default; the "Colorize RomMCart Icon" setting opts
+            // into hue-rotating it toward the accent colour instead.
             if (appIcon != null) {
-                Image(appIcon, contentDescription = "RomMCart", modifier = Modifier.size(40.dp), contentScale = ContentScale.Fit)
+                Image(
+                    appIcon,
+                    contentDescription = "RomMCart",
+                    modifier = Modifier.size(70.dp),
+                    contentScale = ContentScale.Fit,
+                    colorFilter = if (settings.colorizeAppIcon) {
+                        androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                            dev.rommcart.desktop.theme.hueRotationToward(colors.primary),
+                        )
+                    } else null,
+                )
+            }
+        }
+        // Back / forward through navigation history, sitting between the badge and the destinations.
+        // Always present — each arrow simply disables when there's nowhere to go — so the rail's layout
+        // never shifts and the controls never move out from under the pointer. Hidden entirely when the
+        // user turns them off in Interface settings.
+        val settings by app.settingsFlow.collectAsState()
+        if (settings.navRailArrowsEnabled) {
+            val arrows by app.navArrows.collectAsState()
+            Row(
+                // `surface` is a low-alpha overlay tint whose RGB flips per theme (white-on-dark /
+                // black-on-light) — use it as-is. Forcing its alpha up amplifies it into the opposite
+                // theme's look.
+                Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(50)).background(colors.surface),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                NavArrowButton(Icons.Filled.ChevronLeft, "Back", arrows.canBack) { app.sectionBack() }
+                NavArrowButton(Icons.Filled.ChevronRight, "Forward", arrows.canForward) { app.sectionForward() }
             }
         }
         items.forEach { item ->
@@ -99,6 +134,29 @@ fun NavRail(app: AppState) {
     }
 }
 
+/**
+ * A history arrow in the rail. Disabled arrows stay in place (greyed, and skipped by controller focus)
+ * rather than vanishing, so the pair reads as a fixed control.
+ */
+@Composable
+private fun NavArrowButton(icon: ImageVector, desc: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = LocalRomMCartColors.current
+    val interaction = rememberInteraction()
+    val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
+    Box(
+        Modifier.size(34.dp)
+            .then(if (enabled) Modifier.focusGlow(interaction, CircleShape) else Modifier)
+            .clip(CircleShape)
+            .background(if (enabled && focused) colors.surfaceStrong else androidx.compose.ui.graphics.Color.Transparent)
+            .hoverHighlight(enabled && hovered && !focused)
+            .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = desc, tint = if (enabled) colors.onBase else colors.onFaint, modifier = Modifier.size(22.dp))
+    }
+}
+
 @Composable
 private fun NavButton(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
@@ -108,6 +166,7 @@ private fun NavButton(label: String, icon: ImageVector, selected: Boolean, onCli
     Column(
         Modifier
             .width(72.dp)
+            .focusGlow(interaction, RoundedCornerShape(Tokens.RadiusCard))
             .clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (selected || focused) colors.surfaceStrong else androidx.compose.ui.graphics.Color.Transparent)
             .hoverHighlight(hovered && !selected && !focused)

@@ -47,6 +47,12 @@ import dev.rommcart.desktop.ui.rememberInteraction
 
 @Composable
 fun HomeScreen(app: AppState) {
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.LB_RB to "Section",
+        dev.rommcart.desktop.input.InputButton.Y to "Favorite",
+        dev.rommcart.desktop.input.InputButton.A to "Select",
+    )
     val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
 
@@ -61,25 +67,16 @@ fun HomeScreen(app: AppState) {
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = 32.dp, bottom = 48.dp),
         ) {
-            item {
-                Text(
-                    "RomMCart",
-                    color = colors.onBase,
-                    fontSize = Tokens.Font4xl,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(start = Tokens.RowPad, bottom = 16.dp),
-                )
-            }
             if (library.browsablePlatforms.isEmpty()) {
                 item { EmptyLibraryCta(app) }
             }
             item { dev.rommcart.desktop.ui.widgets.WidgetRow(app) }
-            item { CardRow("Continue Playing", library.continuePlaying) { app.openGame(it.id, library.continuePlaying.map { g -> g.id }) } }
-            item { CardRow("Recently Added", library.recentlyAdded) { app.openGame(it.id, library.recentlyAdded.map { g -> g.id }) } }
+            item { CardRow("Continue Playing", library.continuePlaying, railKey = "home-continue", onOpen = { app.openGame(it.id, library.continuePlaying.map { g -> g.id }) }, onSecondary = { app.toggleFavorite(it) }) }
+            item { CardRow("Recently Added", library.recentlyAdded, railKey = "home-recent", onOpen = { app.openGame(it.id, library.recentlyAdded.map { g -> g.id }) }, onSecondary = { app.toggleFavorite(it) }) }
             item { PlatformRow(app, library.browsablePlatforms) }
             items(library.pinnedCollections, key = { it.id }) { col ->
                 val games = app.collectionById(col.id)?.gameIds?.mapNotNull { app.gameById(it) } ?: emptyList()
-                CardRow(col.name, games) { app.openGame(it.id, games.map { g -> g.id }) }
+                CardRow(col.name, games, railKey = "home-coll-${col.id}", onOpen = { app.openGame(it.id, games.map { g -> g.id }) }, onSecondary = { app.toggleFavorite(it) })
             }
         }
     }

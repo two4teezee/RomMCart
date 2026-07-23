@@ -11,6 +11,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 class FocusActions {
     private var confirm: (() -> Unit)? = null
     private var context: (() -> Unit)? = null
+    private var secondary: (() -> Unit)? = null
 
     /**
      * True while a text field has keyboard focus. The root key handler checks this
@@ -19,15 +20,17 @@ class FocusActions {
      */
     var textInputFocused: Boolean = false
 
-    fun setActions(onConfirm: (() -> Unit)?, onContext: (() -> Unit)?) {
+    fun setActions(onConfirm: (() -> Unit)?, onContext: (() -> Unit)?, onSecondary: (() -> Unit)? = null) {
         confirm = onConfirm
         context = onContext
+        secondary = onSecondary
     }
 
     fun clearIf(onConfirm: (() -> Unit)?) {
         if (confirm === onConfirm) {
             confirm = null
             context = null
+            secondary = null
         }
     }
 
@@ -38,6 +41,11 @@ class FocusActions {
 
     fun invokeContext(): Boolean {
         val c = context ?: return false
+        c(); return true
+    }
+
+    fun invokeSecondary(): Boolean {
+        val c = secondary ?: return false
         c(); return true
     }
 }

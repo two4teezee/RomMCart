@@ -27,6 +27,8 @@ object Tokens {
     // Ratings / trophies
     val RatingGold = Color(0xFFFFC857)
     val TrophyAmber = Color(0xFFFFB020)
+    /** Deep blue marking progression achievements — distinct from the violet primary. */
+    val ProgressionBlue = Color(0xFF5B7CFA)
 
     object Dark {
         val Base = Color(0xFF07070F)

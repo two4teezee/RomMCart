@@ -10,7 +10,7 @@ commonsCompress = "1.27.1"
 xz = "1.10"
 zstdJni = "1.5.6-8"
 zxing = "3.5.3"
-jamepad = "1.4.0"
+jamepad = "2.30.0.0"
 slf4j = "2.0.16"
 
 [libraries]
@@ -33,7 +33,9 @@ zstd-jni = { group = "com.github.luben", name = "zstd-jni", version.ref = "zstdJ
 
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 
-jamepad = { group = "com.github.WilliamAHartman", name = "Jamepad", version.ref = "jamepad" }
+# libGDX-maintained Jamepad: complete jar with SDL 2.30 natives incl. macOS arm64 (Apple Silicon),
+# unlike the incomplete JitPack com.github.WilliamAHartman build. Native loader pulled transitively.
+jamepad = { group = "com.badlogicgames.jamepad", name = "jamepad", version.ref = "jamepad" }
 
 slf4j-nop = { group = "org.slf4j", name = "slf4j-nop", version.ref = "slf4j" }
 slf4j-simple = { group = "org.slf4j", name = "slf4j-simple", version.ref = "slf4j" }

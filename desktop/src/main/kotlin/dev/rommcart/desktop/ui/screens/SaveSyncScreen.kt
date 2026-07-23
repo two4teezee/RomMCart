@@ -20,12 +20,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.rommcart.core.model.SaveSyncRecord
 import dev.rommcart.desktop.app.AppState
-import dev.rommcart.desktop.theme.GlassPanel
+import dev.rommcart.desktop.theme.GlassCard
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 
 @Composable
 fun SaveSyncScreen(app: AppState) {
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.B to "Back",
+        dev.rommcart.desktop.input.InputButton.A to "Select",
+    )
     val colors = LocalRomMCartColors.current
     val conflicts by app.saveConflicts.collectAsState()
     val conn by app.connectionState.collectAsState()
@@ -62,7 +67,7 @@ fun SaveSyncScreen(app: AppState) {
 @Composable
 private fun ConflictRow(app: AppState, record: SaveSyncRecord) {
     val colors = LocalRomMCartColors.current
-    GlassPanel(Modifier.fillMaxWidth()) {
+    GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp)) {
             val game = app.gameById(record.gameId)
             Text(game?.title ?: "Unknown game", color = colors.onBase, fontWeight = FontWeight.SemiBold)

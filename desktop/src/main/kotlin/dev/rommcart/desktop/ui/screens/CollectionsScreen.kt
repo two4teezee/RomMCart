@@ -56,6 +56,8 @@ import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.rememberLocalPainter
 import dev.rommcart.desktop.ui.BackdropSource
 import dev.rommcart.desktop.ui.hoverBackdrop
+import dev.rommcart.desktop.ui.collectionCoverSharedElement
+import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
 import dev.rommcart.desktop.ui.isFocused
 import dev.rommcart.desktop.ui.isHovered
@@ -66,11 +68,23 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
     val library by app.library.collectAsState()
 
     if (collectionId != null) {
+        dev.rommcart.desktop.ui.hints.ScreenHints(
+            dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+            dev.rommcart.desktop.input.InputButton.Y to "Favorite",
+            dev.rommcart.desktop.input.InputButton.B to "Back",
+            dev.rommcart.desktop.input.InputButton.A to "Open",
+        )
         val col = app.collectionById(collectionId)
         if (col != null) CollectionDetailScreen(app, col)
         return
     }
 
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.Y to "Pin",
+        dev.rommcart.desktop.input.InputButton.B to "Back",
+        dev.rommcart.desktop.input.InputButton.A to "Open",
+    )
     val colors = LocalRomMCartColors.current
     // rememberSaveable (+ RootShell's SaveableStateHolder) keeps search/sort/view/scroll across navigation.
     var searchTerm by rememberSaveable { mutableStateOf("") }
@@ -92,14 +106,18 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
     }
     val listCollections = remember(filtered, listSort) { filtered.sortedForList(listSort) }
 
-    // A random blurred box-art backdrop drawn from the games across the displayed collections.
-    val backdropGames = remember(filtered) {
-        filtered.flatMap { it.gameIds }.distinct().mapNotNull { app.gameById(it) }
+    // A random blurred box-art backdrop drawn from the games across the displayed collections. Filter
+    // the already-loaded library in memory — never fetch per game id on the composition thread.
+    val backdropGames = remember(filtered, library.allGames) {
+        val ids = filtered.flatMapTo(HashSet()) { it.gameIds }
+        library.allGames.filter { it.id in ids }
     }
     Box(Modifier.fillMaxSize()) {
         dev.rommcart.desktop.ui.RegisterBackdrop(rememberRandomBoxArt(backdropGames))
         Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
+        // An 18dp gap between the toolbar and the first collection tile, matching the library views: 8dp
+        // here plus the grid's 10dp top inset (headroom for the hover zoom).
+        Row(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = Tokens.RowPad, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.padding(end = 24.dp)) {
                 Text("Collections", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
                 Text("${filtered.size} collections", color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 2.dp))
@@ -157,7 +175,8 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
     val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     // Re-read the collection's games so state updates (download/hide) reflect without navigating away.
-    val allGames = remember(library, col.id, col.gameIds) { col.gameIds.mapNotNull { app.gameById(it) } }
+    // One batched query (incl. hidden games) rather than a DB round-trip per id.
+    val allGames = remember(library, col.id, col.gameIds) { app.gamesByIds(col.gameIds) }
     val visibleGames = remember(allGames) { allGames.filter { !it.isHidden } }
 
     Box(Modifier.fillMaxSize()) {
@@ -171,7 +190,8 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
             Column(
                 Modifier.width(300.dp).fillMaxHeight().padding(Tokens.RowPad).verticalScroll(rememberScrollState()),
             ) {
-                BoxArtTile(rememberLocalPainter(col.coverPath), col.name, focused = false, modifier = Modifier.fillMaxWidth())
+                // The morph target: pairs with the grid tile's thumbnail on expand.
+                BoxArtTile(rememberLocalPainter(col.coverPath), col.name, focused = false, modifier = Modifier.collectionCoverSharedElement(col.id).fillMaxWidth())
                 Spacer(Modifier.height(16.dp))
                 PrimaryAction("Download All", Icons.Filled.Download) { app.downloadCollection(col) }
                 Spacer(Modifier.height(8.dp))
@@ -215,16 +235,20 @@ private fun CollectionTile(col: Collection, onOpen: () -> Unit, onPin: () -> Uni
     val cover = rememberLocalPainter(col.coverPath)
     Box(
         Modifier.padding(6.dp).scale(scale).fillMaxWidth().height(120.dp)
+            .focusGlow(interaction, RoundedCornerShape(Tokens.RadiusCard))
             .hoverBackdrop(col.coverPath?.let { BackdropSource(coverPath = it) })
             .clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (focused) colors.surfaceStrong else colors.surface)
-            .focusItem(interaction, onConfirm = onOpen, onContext = onPin)
+            .focusItem(interaction, onConfirm = onOpen, onSecondary = onPin)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            // Mosaic thumbnail tiled from up to four member covers (falls back to a blank tile).
+            // Mosaic thumbnail tiled from up to four member covers (falls back to a blank tile). Tagged
+            // as the morph source into the expanded collection view's cover.
             Box(
-                Modifier.fillMaxHeight().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(colors.base),
+                Modifier.fillMaxHeight().aspectRatio(2f / 3f)
+                    .collectionCoverSharedElement(col.id)
+                    .clip(RoundedCornerShape(8.dp)).background(colors.base),
             ) {
                 if (cover != null) {
                     androidx.compose.foundation.Image(

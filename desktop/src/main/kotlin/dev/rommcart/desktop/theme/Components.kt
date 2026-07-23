@@ -6,6 +6,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
@@ -15,9 +18,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
@@ -28,6 +36,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.rommcart.desktop.ui.LocalBoxArtInnerShadow
+import dev.rommcart.desktop.ui.boxArtInnerShadow
+import dev.rommcart.desktop.ui.rememberBoxArtInnerShadowAlpha
 import androidx.compose.ui.draw.paint
 
 /** Frosted glass panel: translucent fill + hairline border + rounded corners. */
@@ -46,6 +57,21 @@ fun GlassPanel(
             .border(1.dp, colors.panelBorder, RoundedCornerShape(cornerRadius)),
         content = content,
     )
+}
+
+/**
+ * A content list-row card — same glass treatment as [GlassPanel] but with the lighter 30% fill the nav
+ * rail and filter panel use, so the backdrop artwork reads through a list of rows. Modals and dialogs
+ * keep the opaque [GlassPanel] fill, where legibility matters more than depth.
+ */
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = Tokens.RadiusCard,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val colors = LocalRomMCartColors.current
+    GlassPanel(modifier, cornerRadius, containerColor = colors.panel.copy(alpha = 0.3f), content = content)
 }
 
 /**
@@ -85,7 +111,11 @@ fun ArtBackdrop(
     }
 }
 
-/** A 2:3 box-art tile with focus scale/glow and elevation shadow. */
+/**
+ * A box-art tile with focus scale/glow and elevation shadow. Defaults to a 2:3 tile that crops the art
+ * to fill. With [crop] = false it instead takes the art's own aspect ratio and fits it whole (no crop);
+ * the caller then anchors one dimension (e.g. a fixed height) and the other follows the cover's shape.
+ */
 @Composable
 fun BoxArtTile(
     painter: Painter?,
@@ -93,7 +123,19 @@ fun BoxArtTile(
     focused: Boolean,
     modifier: Modifier = Modifier,
     hovered: Boolean = false,
+    crop: Boolean = true,
+    // No-crop ratio (w/h) supplied by the caller, e.g. from the aspect cache, so the tile sizes
+    // deterministically before the art loads (no reflow). Falls back to the painter's intrinsic size.
+    aspectOverride: Float? = null,
     scaleOverride: Float? = null,
+    // The highlight border colour when [focused]; null follows the accent. Callers pass the configured
+    // border-highlight colour so the box-art highlight matches the rest of the app.
+    highlightColor: Color? = null,
+    // Highlight border thickness when [focused]; callers pass the configured thickness (0.dp = none).
+    highlightWidth: androidx.compose.ui.unit.Dp = 2.5.dp,
+    // Supply the card's interaction source to enable the box-art inner shadow, which needs the raw
+    // focus/hover state (the [focused] flag above is already gated by the border-highlight settings).
+    interactionSource: androidx.compose.foundation.interaction.MutableInteractionSource? = null,
 ) {
     val colors = LocalRomMCartColors.current
     // Mouse hover zooms the art like focus does (the highlight), but only focus draws the border.
@@ -106,22 +148,75 @@ fun BoxArtTile(
     )
     val scale = scaleOverride ?: animated
     val borderColor by animateColorAsState(
-        targetValue = if (focused) colors.primary else Color.Transparent,
+        targetValue = if (focused) (highlightColor ?: colors.primary) else Color.Transparent,
         label = "focusBorder",
     )
+    // In no-crop mode the tile takes the cover's own aspect ratio (falling back to 2:3 until the art has
+    // loaded and its intrinsic size is known), so the whole image shows and its width follows its shape.
+    val ratio = if (crop) {
+        Tokens.BoxArtRatio
+    } else {
+        aspectOverride
+            ?: painter?.intrinsicSize
+                ?.takeIf { it.isSpecified && it.width > 0f && it.height > 0f && it.width.isFinite() && it.height.isFinite() }
+                ?.let { it.width / it.height }
+            ?: Tokens.BoxArtRatio
+    }
+    // The inner shadow is hover/focus-gated, so it needs an interaction source to read. Callers that
+    // manage their own (e.g. GameCard, which also feeds it gamepad focus) pass one; for the rest we
+    // track hover locally so the effect still shows on covers like the game detail view, collections,
+    // and widgets — otherwise only GameCard-based art would ever show it. Local hover uses a direct
+    // pointerInput (not a fresh MutableInteractionSource), so the very first hover isn't dropped by the
+    // interaction SharedFlow subscription race — which showed the shadow only on the second hover.
+    // Hover/focus for the inner shadow are read here in the BODY (not inside a composed modifier), so the
+    // interaction collector subscribes immediately and the first hover counts. Callers that pass an
+    // interaction source (GameCard, feeding gamepad focus too) use it; the rest track hover via a local
+    // pointerInput below.
+    val ownSource = remember { MutableInteractionSource() }
+    val shadowSource = interactionSource ?: ownSource
+    var localHovered by remember { mutableStateOf(false) }
+    val srcHovered by shadowSource.collectIsHoveredAsState()
+    val srcFocused by shadowSource.collectIsFocusedAsState()
+    val shadowHovered = if (interactionSource == null) localHovered else srcHovered
+    val shadowFocused = if (interactionSource == null) false else srcFocused
+    val shadowCfg = LocalBoxArtInnerShadow.current
+    val shadowAlpha = rememberBoxArtInnerShadowAlpha(shadowHovered, shadowFocused)
+    val shadowTint = shadowCfg.color ?: colors.primary
+    val shadowStrength = shadowCfg.intensity.coerceIn(0.2f, 2f)
     Box(
         modifier = modifier
+            .then(
+                if (interactionSource == null) {
+                    Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                when (awaitPointerEvent().type) {
+                                    PointerEventType.Enter -> localHovered = true
+                                    PointerEventType.Exit -> localHovered = false
+                                    else -> {}
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .scale(scale)
-            .aspectRatio(Tokens.BoxArtRatio)
+            .aspectRatio(ratio)
             .clip(RoundedCornerShape(Tokens.RadiusArt))
             .background(colors.surfaceStrong)
-            .border(if (focused) 2.5.dp else 0.dp, borderColor, RoundedCornerShape(Tokens.RadiusArt)),
+            .border(if (focused) highlightWidth else 0.dp, borderColor, RoundedCornerShape(Tokens.RadiusArt))
+            // Last in the chain so the shadow overlays the art but sits under the accent border.
+            .boxArtInnerShadow(shadowAlpha, shadowTint, shadowStrength, RoundedCornerShape(Tokens.RadiusArt)),
     ) {
         if (painter != null) {
             androidx.compose.foundation.Image(
                 painter = painter,
                 contentDescription = title,
-                contentScale = ContentScale.Crop,
+                // The tile already matches the art's ratio in no-crop mode, so Fit shows it whole with no
+                // letterbox bars; crop mode fills the fixed 2:3 tile.
+                contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {

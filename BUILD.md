@@ -64,7 +64,7 @@ Current coverage:
 - `TextUtilsTest` — search normalization, sort-title article stripping, year
   extraction.
 - `DatabaseTest` — in-memory SQLite round-trips: platform/game upsert idempotency,
-  search, and orphan (dirty-row) deletion.
+  search, per-platform ROM id tracking, and per-platform deletion.
 
 An HTML report is written to `core/build/reports/tests/test/index.html`.
 

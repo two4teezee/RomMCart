@@ -87,14 +87,33 @@ class ImageCache(
     /**
      * Downloads an achievement badge into the game's badge folder and returns the local file (or null
      * on failure). Badges keep their original format (small PNGs), organised per platform/game.
+     *
+     * The filename is keyed on the URL as well as the achievement id: an achievement's art switches from
+     * the locked to the unlocked badge the moment it's earned, and keying on the id alone made the
+     * existing file a permanent cache hit — so the earned count would update while the icon stayed locked.
      */
     suspend fun cacheBadge(platformSlug: String, title: String, achievementRaId: Long, url: String): File? {
         val api = connection.api ?: return null
-        val file = File(assetDir("badges", platformSlug, title), "$achievementRaId${extOf(url).ifBlank { ".png" }}")
+        val dir = assetDir("badges", platformSlug, title)
+        val file = File(dir, "$achievementRaId-${Integer.toHexString(url.hashCode())}${extOf(url).ifBlank { ".png" }}")
         if (file.exists() && file.length() > 0) return file
         return runCatching { api.downloadAsset(url, file); file }
             .getOrNull()
             ?.takeIf { it.exists() && it.length() > 0 }
+            ?.also { pruneStaleBadges(dir, achievementRaId, keep = it.name) }
+    }
+
+    /**
+     * Removes this achievement's superseded art — the opposite lock state, and any file left by the
+     * older id-only naming — so flipping states doesn't accumulate copies.
+     */
+    private fun pruneStaleBadges(dir: File, achievementRaId: Long, keep: String) {
+        val prefix = "$achievementRaId-"
+        dir.listFiles()?.forEach { f ->
+            val superseded = f.name != keep &&
+                (f.name.startsWith(prefix) || f.nameWithoutExtension == achievementRaId.toString())
+            if (superseded) runCatching { f.delete() }
+        }
     }
 
     /** Enqueues covers + logos for anything not yet cached (called after sync). */

@@ -40,7 +40,8 @@ import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.rememberLocalPainter
 import dev.rommcart.desktop.ui.BackdropSource
-import dev.rommcart.desktop.ui.hoverButton
+import dev.rommcart.desktop.ui.isHovered
+import dev.rommcart.desktop.ui.rememberInteraction
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlin.random.Random
@@ -66,11 +67,15 @@ object RandomRecommenderWidget : HomeWidget {
         val game = remember(pool, rerolledId, daily) { pool.firstOrNull { it.id == rerolledId } ?: daily }
         val cover = rememberLocalPainter(game?.coverPath)
         val platformName = game?.let { app.platformById(it.platformId)?.displayName ?: it.platformSlug }
+        // Hoisted so the card can suppress its own highlight while the reroll button is hovered.
+        val rerollInteraction = rememberInteraction()
+        val rerollHovered = rerollInteraction.isHovered()
         WidgetCard(
             modifier = modifier,
             onClick = game?.let { g -> { app.openGame(g.id) } },
             backdrop = game?.let { BackdropSource(coverPath = it.backgroundPath ?: it.coverPath) },
             containerColor = colors.panel.copy(alpha = 0.4f),
+            suppressHighlight = rerollHovered,
         ) {
             Row(Modifier.fillMaxSize().padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 BoxArtTile(
@@ -105,17 +110,11 @@ object RandomRecommenderWidget : HomeWidget {
             // Reroll to another random game — lower-right dice button.
             if (pool.size > 1) {
                 Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-                    dev.rommcart.desktop.ui.Tooltip("Reroll") {
-                        Box(
-                            Modifier.size(28.dp).clip(CircleShape)
-                                .background(colors.surface)
-                                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), CircleShape)
-                                .hoverButton { rerolledId = pool.filter { it.id != game?.id }.randomOrNull()?.id ?: rerolledId },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(Icons.Filled.Casino, contentDescription = "Recommend another game", tint = colors.onMuted, modifier = Modifier.size(16.dp))
-                        }
-                    }
+                    WidgetIconButton(
+                        Icons.Filled.Casino,
+                        tooltip = "Reroll",
+                        interactionSource = rerollInteraction,
+                    ) { rerolledId = pool.filter { it.id != game?.id }.randomOrNull()?.id ?: rerolledId }
                 }
             }
         }

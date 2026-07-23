@@ -37,6 +37,11 @@ import dev.rommcart.desktop.theme.rememberPlatformIconPainter
 /** Full-screen grid of platform tiles — the same tiles the Home screen shows in its Platforms rail. */
 @Composable
 fun PlatformsScreen(app: AppState) {
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.B to "Back",
+        dev.rommcart.desktop.input.InputButton.A to "Open",
+    )
     val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     val platforms = library.browsablePlatforms

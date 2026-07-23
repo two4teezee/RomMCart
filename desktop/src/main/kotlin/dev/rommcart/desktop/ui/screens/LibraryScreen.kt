@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,26 +52,39 @@ import dev.rommcart.desktop.app.Screen
 import dev.rommcart.desktop.theme.ArtBackdrop
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
 import dev.rommcart.desktop.ui.hoverHighlight
-import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.highlightBorder
+import dev.rommcart.desktop.ui.highlightBorderColor
+import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.isHovered
 import dev.rommcart.desktop.ui.rememberInteraction
 
 @Composable
 fun LibraryScreen(app: AppState, platformId: Long?) {
-    val colors = LocalRomMCartColors.current
-    val library by app.library.collectAsState()
-    val title = platformId?.let { app.platformById(it)?.displayName } ?: "Library"
-    val visibleGames = remember(library, platformId) {
-        if (platformId != null) app.gamesForPlatform(platformId) else library.allGames
+    // A platform gets the richer detail layout (header + stats + tabs); the all-library view keeps the
+    // plain browser.
+    if (platformId != null) {
+        PlatformDetailScreen(app, platformId)
+        return
     }
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.LB_RB to "Section",
+        dev.rommcart.desktop.input.InputButton.Y to "Favorite",
+        dev.rommcart.desktop.input.InputButton.X to "Filters",
+        dev.rommcart.desktop.input.InputButton.B to "Back",
+        dev.rommcart.desktop.input.InputButton.A to "Open",
+    )
+    val library by app.library.collectAsState()
+    val visibleGames = remember(library) { library.allGames }
     LibraryBrowser(
         app = app,
-        title = title,
+        title = "Library",
         visibleGames = visibleGames,
-        showPlatformFacet = platformId == null,
-        hiddenGames = { app.hiddenGames(platformId) },
+        showPlatformFacet = true,
+        hiddenGames = { app.hiddenGames(null) },
         modifier = Modifier.fillMaxSize(),
     )
 }
@@ -89,6 +105,7 @@ fun LibraryBrowser(
     showPlatformFacet: Boolean,
     modifier: Modifier = Modifier,
     showBackdrop: Boolean = true,
+    showHeaderTitle: Boolean = true,
     hiddenGames: () -> List<Game> = { emptyList() },
 ) {
     val colors = LocalRomMCartColors.current
@@ -98,10 +115,18 @@ fun LibraryBrowser(
     // filter/sort/scroll state across navigation, so returning from a game restores this exact view.
     var filters by rememberSaveable(stateSaver = LibraryFilterStateSaver) { mutableStateOf(LibraryFilterState()) }
     var showFilters by rememberSaveable { mutableStateOf(false) }
+    // X (context) opens/closes the Filters panel — cards no longer claim context (favorite moved to Y).
+    dev.rommcart.desktop.input.ScreenInputHandler {
+        if (it == dev.rommcart.desktop.input.InputEvent.CONTEXT_MENU) { showFilters = !showFilters; true } else false
+    }
     var listView by rememberSaveable { mutableStateOf(false) }
     var listSort by rememberSaveable(stateSaver = ListSortStateSaver) { mutableStateOf(ListSortState()) }
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
+    val justifiedState = rememberLazyListState()
+    // When on, covers render whole at a common height with natural widths, so the grid becomes a
+    // justified, row-packed lazy layout instead of the uniform-cell IndexedGrid.
+    val noCrop = LocalDoNotCropBoxArt.current
 
     // Hidden games are normally excluded; they're only pulled into the pool when the Status filter
     // opts in to "Hidden" (so it can then match them).
@@ -124,19 +149,26 @@ fun LibraryBrowser(
         // height (top to bottom) rather than only the area below the header.
         Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        // An 18dp gap sits between the toolbar and the first box-art row: 8dp here plus the grid's 10dp
+        // top inset (headroom for the hover zoom). Under a header that already shows the name (the
+        // platform view) the top pad also shrinks so the toolbar tucks up close under the tab bar.
+        Row(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = if (showHeaderTitle) Tokens.RowPad else 14.dp, bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             // fill = false keeps short titles compact (chips stay grouped next to them); long platform
             // names are capped to the leftover space and truncate instead of pushing the chips off-screen.
-            Column(Modifier.weight(1f, fill = false).padding(end = 24.dp)) {
-                Text(
-                    title,
-                    color = colors.onBase,
-                    fontSize = Tokens.Font3xl,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                )
-                Text("${games.size} games", color = colors.onMuted, fontSize = Tokens.FontSm, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+            // The title is suppressed when a host screen (e.g. the platform detail view) already shows the
+            // name in its own header.
+            if (showHeaderTitle) {
+                Column(Modifier.weight(1f, fill = false).padding(end = 24.dp)) {
+                    Text(
+                        title,
+                        color = colors.onBase,
+                        fontSize = Tokens.Font3xl,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    Text("${games.size} games", color = colors.onMuted, fontSize = Tokens.FontSm, maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+                }
             }
             LibrarySearchField(filters.searchTerm, onValueChange = { filters = filters.copy(searchTerm = it) }, modifier = Modifier.width(220.dp).padding(end = 16.dp))
             // A–Z sort as a two-sided pill: ascending (A→Z) / descending (Z→A), selecting alpha sort.
@@ -180,11 +212,26 @@ fun LibraryBrowser(
                         else ListSortState(col, col.ascendingByDefault)
                     },
                 )
+            } else if (noCrop) {
+                JustifiedGameGrid(
+                    games = games,
+                    listState = justifiedState,
+                    showAlphabet = filters.sort == LibrarySort.ALPHA,
+                    descending = !filters.sortAscending,
+                    onOpen = { app.openGame(it.id, games.map { g -> g.id }) },
+                    onSecondary = { if (it.isHidden) app.toggleHidden(it) else app.toggleFavorite(it) },
+                    modifier = Modifier.weight(1f).fillMaxSize(),
+                )
             } else {
                 dev.rommcart.desktop.ui.IndexedGrid(
                     gridState = gridState,
                     sortKeys = games.map { it.sortTitle },
-                    columns = GridCells.Adaptive(minSize = 150.dp),
+                    // Cell floor is exactly the card width — a GameCard's 6dp padding sits *inside* that
+                    // width, so the card occupies cardWidth flat. This packs the grid at the same density
+                    // as the home rails (which lay the same cards out edge-to-edge), keeping box art the
+                    // same visual size in both. Adding padding here would spread the cards and read as a
+                    // size mismatch.
+                    columns = GridCells.Adaptive(minSize = LocalBoxArtWidth.current),
                     modifier = Modifier.weight(1f).fillMaxSize().padding(start = Tokens.RowPad - 6.dp),
                     showAlphabet = filters.sort == LibrarySort.ALPHA,
                     descending = !filters.sortAscending,
@@ -192,10 +239,12 @@ fun LibraryBrowser(
                     items(games, key = { it.id }) { game ->
                         GameCard(
                             game,
+                            morphSourceId = "grid-${game.id}",
                             onOpen = { app.openGame(game.id, games.map { it.id }) },
-                            // For a hidden game (shown via the Status=Hidden filter) the useful quick
-                            // action is unhiding it; otherwise favorite/unfavorite.
-                            onContext = { if (game.isHidden) app.toggleHidden(game) else app.toggleFavorite(game) },
+                            // Y (secondary): for a hidden game (shown via the Status=Hidden filter) the useful
+                            // quick action is unhiding it; otherwise favorite/unfavorite. X (context) is left
+                            // free so it opens the Filters panel at the screen level.
+                            onSecondary = { if (game.isHidden) app.toggleHidden(game) else app.toggleFavorite(game) },
                         )
                     }
                 }
@@ -203,13 +252,123 @@ fun LibraryBrowser(
         }
         }
         if (showFilters) {
-            // Tell the shell a right panel is open so it hides the nav arrows behind us.
-            androidx.compose.runtime.DisposableEffect(Unit) {
-                app.setRightPanelOpen(true)
-                onDispose { app.setRightPanelOpen(false) }
-            }
             LibraryFilterPanel(options, filters, onChange = { filters = it }, onClose = { showFilters = false })
         }
+        }
+    }
+}
+
+/**
+ * The "Do not crop box art" grid: covers keep their natural width at a shared height. Uniform-cell lazy
+ * grids can't express variable widths, so this packs games into rows (justified-gallery style) using each
+ * cover's cached aspect ratio, then renders the rows in a [LazyColumn] — so it virtualizes (only visible
+ * rows compose) and scales to large libraries. The A–Z fast-scroll index is preserved by mapping a
+ * letter's first game to the row that holds it.
+ */
+@Composable
+private fun JustifiedGameGrid(
+    games: List<Game>,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    showAlphabet: Boolean,
+    descending: Boolean,
+    onOpen: (Game) -> Unit,
+    onSecondary: (Game) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val cardWidth = LocalBoxArtWidth.current
+    // The shared art height every cover is normalised to (a 2:3 cover of this size would be this tall).
+    val artHeightPx = with(density) { ((cardWidth - 12.dp) / Tokens.BoxArtRatio).toPx() }
+    val cardPadPx = with(density) { 12.dp.toPx() }
+    val startPadPx = with(density) { (Tokens.RowPad - 6.dp).toPx() }
+    val endPadPx = with(density) { 14.dp.toPx() }
+
+    // Read cover aspect ratios (cheap header reads, globally cached) so rows pack to real widths without
+    // decoding every cover. Bumping the version after each chunk re-packs with the newly-known ratios.
+    var aspectVersion by remember { mutableStateOf(0) }
+    LaunchedEffect(games) {
+        games.chunked(150).forEach { chunk ->
+            chunk.forEach { g -> g.coverPath?.let { dev.rommcart.desktop.theme.CoverAspectCache.load(it) } }
+            aspectVersion++
+        }
+    }
+    fun aspectOf(game: Game): Float =
+        dev.rommcart.desktop.theme.CoverAspectCache.cached(game.coverPath) ?: dev.rommcart.desktop.theme.DefaultCoverAspect
+
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        // Width the packed rows get to fill: the box minus the start/scrollbar pads and the A–Z bar.
+        val barPx = if (showAlphabet) with(density) { 36.dp.toPx() } else 0f
+        val availPx = constraints.maxWidth - startPadPx - endPadPx - barPx
+        // Greedily pack games into rows that fit [availPx] at the shared height. rowOfGame maps a game's
+        // global index to its row, so an alphabet jump can scroll to the right row.
+        val packed = remember(games, aspectVersion, availPx, artHeightPx) {
+            val rows = ArrayList<List<Int>>()
+            val rowOfGame = IntArray(games.size)
+            var cur = ArrayList<Int>()
+            var curW = 0f
+            games.forEachIndexed { i, g ->
+                val w = artHeightPx * aspectOf(g) + cardPadPx
+                if (cur.isNotEmpty() && curW + w > availPx) { rows.add(cur); cur = ArrayList(); curW = 0f }
+                rowOfGame[i] = rows.size
+                cur.add(i); curW += w
+            }
+            if (cur.isNotEmpty()) rows.add(cur)
+            rows to rowOfGame
+        }
+        val rows = packed.first
+        val rowOfGame = packed.second
+
+        androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().padding(start = Tokens.RowPad - 6.dp, end = 14.dp),
+                    contentPadding = PaddingValues(bottom = 48.dp),
+                ) {
+                    // `item {}` per row (in a plain loop) registers virtualized intervals without pulling in
+                    // the list `items(...)` overload, which would clash with the grid `items` import above.
+                    rows.forEach { row ->
+                        item(key = games[row.first()].id) {
+                            androidx.compose.foundation.layout.Row {
+                                row.forEach { gi ->
+                                    val game = games[gi]
+                                    GameCard(
+                                        game,
+                                        coverAspect = aspectOf(game),
+                                        morphSourceId = "grid-${game.id}",
+                                        onOpen = { onOpen(game) },
+                                        onSecondary = { onSecondary(game) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                androidx.compose.foundation.VerticalScrollbar(
+                    adapter = androidx.compose.foundation.rememberScrollbarAdapter(listState),
+                    modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                )
+            }
+
+            if (showAlphabet) {
+                val sortKeys = remember(games) { games.map { it.sortTitle } }
+                // The highlighted letter is the bucket of the first game in the top visible row.
+                val current by remember(rows, sortKeys) {
+                    derivedStateOf {
+                        val top = listState.layoutInfo.visibleItemsInfo.firstOrNull() ?: return@derivedStateOf null
+                        val gi = rows.getOrNull(top.index)?.firstOrNull() ?: return@derivedStateOf null
+                        sortKeys.getOrNull(gi)?.let { dev.rommcart.desktop.ui.indexLetterOf(it) }
+                    }
+                }
+                dev.rommcart.desktop.ui.AlphabetIndexBar(
+                    sortKeys = sortKeys,
+                    currentLetter = { current },
+                    isScrolling = { listState.isScrollInProgress },
+                    // The bar hands back a game index; scroll to the row that game sits in.
+                    jumpTo = { gi -> listState.animateScrollToItem(rowOfGame.getOrElse(gi) { 0 }) },
+                    reverseLetters = descending,
+                )
+            }
         }
     }
 }
@@ -320,17 +479,25 @@ private fun ViewModeButton(icon: androidx.compose.ui.graphics.vector.ImageVector
 }
 
 @Composable
-fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, outlined: Boolean = false, onClick: () -> Unit) {
+fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, outlined: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
-    val focused = enabled && interaction.isFocused()
+    // Highlight on controller/keyboard focus, or on mouse hover when the user opted into hover
+    // highlighting — same treatment as the Prev/Next game buttons.
+    val focused = enabled && interaction.isHighlighted()
     val hovered = enabled && interaction.isHovered()
     Box(
-        Modifier.padding(end = 8.dp)
+        modifier.padding(end = 8.dp)
+            .focusGlow(interaction, RoundedCornerShape(Tokens.RadiusPill))
             .clip(RoundedCornerShape(Tokens.RadiusPill))
             .background(if (active && enabled) colors.primary else if (focused) colors.surfaceStrong else colors.surface)
             .hoverHighlight(hovered && !(active && enabled) && !focused)
-            .then(if (outlined) Modifier.border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill)) else Modifier)
+            .highlightBorder(
+                focused,
+                RoundedCornerShape(Tokens.RadiusPill),
+                idleColor = if (outlined) colors.onMuted.copy(alpha = 0.4f) else Color.Transparent,
+                idleWidth = if (outlined) 1.dp else 0.dp,
+            )
             .focusItem(interaction, onConfirm = { if (enabled) onClick() })
             .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {

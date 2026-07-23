@@ -40,7 +40,8 @@ import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.rememberLocalPainter
 import dev.rommcart.desktop.ui.BackdropSource
-import dev.rommcart.desktop.ui.hoverButton
+import dev.rommcart.desktop.ui.isHovered
+import dev.rommcart.desktop.ui.rememberInteraction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -71,11 +72,15 @@ object LatestAchievementWidget : HomeWidget {
         }
 
         val badge = rememberLocalPainter(achievement?.badgePath)
+        // Hoisted so the card can suppress its own highlight while the refresh button is hovered.
+        val refreshInteraction = rememberInteraction()
+        val refreshHovered = refreshInteraction.isHovered()
         WidgetCard(
             modifier = modifier,
             onClick = game?.let { g -> { app.openGame(g.id) } },
             backdrop = game?.let { BackdropSource(coverPath = it.backgroundPath ?: it.coverPath) },
             containerColor = colors.panel.copy(alpha = 0.4f),
+            suppressHighlight = refreshHovered,
         ) {
             Column(Modifier.fillMaxSize().padding(10.dp)) {
                 Eyebrow("Latest Achievement")
@@ -123,17 +128,11 @@ object LatestAchievementWidget : HomeWidget {
             }
             // Re-read the latest achievement — lower-right refresh button.
             Box(Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
-                dev.rommcart.desktop.ui.Tooltip("Refresh") {
-                    Box(
-                        Modifier.width(28.dp).aspectRatio(1f).clip(CircleShape)
-                            .background(colors.surface)
-                            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), CircleShape)
-                            .hoverButton { refreshKey++ },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = colors.onMuted, modifier = Modifier.width(16.dp).aspectRatio(1f))
-                    }
-                }
+                WidgetIconButton(
+                    Icons.Filled.Refresh,
+                    tooltip = "Refresh",
+                    interactionSource = refreshInteraction,
+                ) { refreshKey++ }
             }
         }
     }

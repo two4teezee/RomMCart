@@ -25,6 +25,7 @@ import dev.rommcart.desktop.input.LocalInputDispatcher
 import dev.rommcart.desktop.input.LocalModality
 import dev.rommcart.desktop.input.ModalityTracker
 import dev.rommcart.desktop.theme.RomMCartTheme
+import dev.rommcart.desktop.theme.rememberWindowIconPainter
 import dev.rommcart.desktop.theme.toColorOrNull
 import dev.rommcart.desktop.ui.RootShell
 import dev.rommcart.desktop.util.SingleInstance
@@ -56,8 +57,17 @@ fun main() = application {
     val dispatcher = remember { koin.get<InputDispatcher>() }
     val appScope = remember { koin.get<CoroutineScope>(named("appScope")) }
 
+    // Set from the window's focus state below; read from the gamepad poll thread, so it's atomic.
+    val windowFocused = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     val gamepad = remember {
-        GamepadService(modality = modality, onEvent = { dispatcher.dispatch(it) }, scope = appScope)
+        // Gamepad polling runs on a background thread, but dispatching drives Compose focus/state, which
+        // MUST happen on the UI thread (AWT EDT) — otherwise gamepad input corrupts/crashes composition.
+        GamepadService(
+            modality = modality,
+            onEvent = { e -> java.awt.EventQueue.invokeLater { dispatcher.dispatch(e) } },
+            scope = appScope,
+            isActive = { windowFocused.get() },
+        )
     }
 
     LaunchedEffect(Unit) {
@@ -71,8 +81,11 @@ fun main() = application {
     // Keep running in the tray so downloads/sync continue when the window closes.
     var windowVisible by remember { mutableStateOf(true) }
 
+    // Square brand icon for the OS window/taskbar and tray; falls back to a glyph until it decodes.
+    val brandIcon = rememberWindowIconPainter() ?: rememberVectorPainter(Icons.Filled.SportsEsports)
+
     Tray(
-        icon = rememberVectorPainter(Icons.Filled.SportsEsports),
+        icon = brandIcon,
         tooltip = "RomMCart",
         menu = {
             Item("Show RomMCart", onClick = { windowVisible = true })
@@ -85,10 +98,16 @@ fun main() = application {
         state = windowState,
         visible = windowVisible,
         title = "RomMCart",
+        icon = brandIcon,
     ) {
+        // Only let the gamepad drive the app while this window actually holds focus.
+        val focused = androidx.compose.ui.platform.LocalWindowInfo.current.isWindowFocused
+        LaunchedEffect(focused) { windowFocused.set(focused) }
+
         CompositionLocalProvider(
             LocalModality provides modality,
             LocalInputDispatcher provides dispatcher,
+            dev.rommcart.desktop.input.LocalGamepadConnected provides gamepad.connected,
         ) {
             RomMCartTheme(themeMode = settings.theme, highlightColor = settings.highlightColor?.toColorOrNull()) {
                 RootShell(appState)
