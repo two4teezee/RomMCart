@@ -28,6 +28,37 @@ class DatabaseTest {
     }
 
     @Test
+    fun platformOverrideColumnsRoundTripAndSurviveResync() {
+        val db = newDb()
+        val dao = PlatformDao(db)
+        val id = dao.upsert(Platform(0, rommId = 20, slug = "psx", fsSlug = "psx", name = "PSX", displayName = "PlayStation"))
+
+        dao.setCustomRomPath(id, "/roms/psx")
+        dao.setCustomSavesPath(id, "/saves/psx")
+        dao.setCustomStatesPath(id, "/states/psx")
+        dao.setPreferredExtension(id, "chd")
+
+        dao.getById(id)!!.let { p ->
+            assertEquals("/roms/psx", p.customRomPath)
+            assertEquals("/saves/psx", p.customSavesPath)
+            assertEquals("/states/psx", p.customStatesPath)
+            assertEquals("chd", p.preferredExtension)
+        }
+
+        // A re-sync (upsert on the same rommId) must not wipe the user's local-only overrides.
+        dao.upsert(Platform(0, rommId = 20, slug = "psx", fsSlug = "psx", name = "PSX", displayName = "Sony PlayStation", romCount = 42))
+        dao.getById(id)!!.let { p ->
+            assertEquals("Sony PlayStation", p.displayName)
+            assertEquals(42, p.romCount)
+            assertEquals("/roms/psx", p.customRomPath)
+            assertEquals("/saves/psx", p.customSavesPath)
+            assertEquals("/states/psx", p.customStatesPath)
+            assertEquals("chd", p.preferredExtension)
+        }
+        db.close()
+    }
+
+    @Test
     fun gameUpsertAndSearchRoundTrip() {
         val db = newDb()
         val platformDao = PlatformDao(db)
@@ -52,6 +83,26 @@ class DatabaseTest {
 
         assertTrue(gameDao.search("ocarina").any { it.rommId == 100L })
         assertTrue(gameDao.getByPlatform(pid).isNotEmpty())
+        db.close()
+    }
+
+    @Test
+    fun gameCustomSavesPathSurvivesResync() {
+        val db = newDb()
+        val platformDao = PlatformDao(db)
+        val gameDao = GameDao(db)
+        val pid = platformDao.upsert(Platform(0, rommId = 5, slug = "ps2", fsSlug = "ps2", name = "PS2", displayName = "PlayStation 2"))
+        val id = gameDao.upsertByRommId(Game(rommId = 500, platformId = pid, platformSlug = "ps2", title = "ICO", sortTitle = "ico", searchTitle = "ico"))
+
+        gameDao.setCustomSavesPath(id, "/saves/ico")
+        assertEquals("/saves/ico", gameDao.getById(id)?.customSavesPath)
+
+        // A metadata re-sync (upsert on the same rommId) must not wipe the local save-path override.
+        gameDao.upsertByRommId(Game(rommId = 500, platformId = pid, platformSlug = "ps2", title = "ICO (USA)", sortTitle = "ico usa", searchTitle = "ico usa"))
+        gameDao.getById(id)!!.let {
+            assertEquals("ICO (USA)", it.title)
+            assertEquals("/saves/ico", it.customSavesPath)
+        }
         db.close()
     }
 

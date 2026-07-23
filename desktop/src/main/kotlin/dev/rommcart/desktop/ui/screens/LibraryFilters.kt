@@ -551,7 +551,7 @@ private fun <T> FacetDropdown(
                             text = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Checkbox(checked = key in selected, onCheckedChange = null)
-                                    Text(optLabel, modifier = Modifier.padding(start = 4.dp))
+                                    Text(optLabel, fontSize = Tokens.FontSm, modifier = Modifier.padding(start = 4.dp))
                                 }
                             },
                             // Toggle without dismissing, so multiple values can be picked in one open.

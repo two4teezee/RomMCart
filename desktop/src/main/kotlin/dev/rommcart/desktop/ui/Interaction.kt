@@ -184,10 +184,12 @@ fun Modifier.focusGlow(
         (hovered && modality == InputModality.MOUSE && cfg.onHover)
     val active = cfg.enabled && highlighted
     val alpha by animateFloatAsState(if (active) 1f else 0f, tween(150), label = "focusGlow")
-    if (alpha <= 0.001f) return@composed this
     val tint = color ?: cfg.color ?: colors.primary
     val strength = cfg.intensity.coerceIn(0.2f, 2f)
+    // Keep the draw node in the chain unconditionally and gate on [alpha] inside the draw phase, so the
+    // glow animates in reliably on the first hover (returning `this` while alpha≈0 dropped it).
     drawBehind {
+        if (alpha <= 0.001f) return@drawBehind
         val outline = shape.createOutline(size, layoutDirection, this)
         val path = androidx.compose.ui.graphics.Path().apply {
             when (outline) {
@@ -229,58 +231,65 @@ fun Modifier.focusGlow(
  * the spread and opacity.
  */
 fun Modifier.boxArtInnerShadow(
-    interactionSource: MutableInteractionSource,
+    alpha: Float,
+    tint: Color,
+    strength: Float,
     shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(Tokens.RadiusArt),
-    color: Color? = null,
-): Modifier = composed {
+): Modifier = drawWithContent {
+    // A pure draw modifier: all reactive state (hover/focus/modality/config/animation) is computed in
+    // the caller's composable BODY and passed in as [alpha]. This is deliberately NOT a `composed {}`
+    // modifier — a composed block's interaction collector subscribes a beat late and dropped the very
+    // first hover, so the shadow only appeared on the second hover.
+    drawContent()
+    if (alpha <= 0.001f) return@drawWithContent
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val path = androidx.compose.ui.graphics.Path().apply {
+        when (outline) {
+            is androidx.compose.ui.graphics.Outline.Rectangle -> addRect(outline.rect)
+            is androidx.compose.ui.graphics.Outline.Rounded -> addRoundRect(outline.roundRect)
+            is androidx.compose.ui.graphics.Outline.Generic -> addPath(outline.path)
+        }
+    }
+    val skiaPath = path.asSkiaPath()
+    drawIntoCanvas { canvas ->
+        val native = canvas.nativeCanvas
+        native.save()
+        // Clip to the art so the stroke's outer half is discarded, leaving an inward-only falloff.
+        native.clipPath(skiaPath, true)
+        fun edge(blurDp: Float, a: Float, widthDp: Float) {
+            val paint = org.jetbrains.skia.Paint().apply {
+                this.color = tint.copy(alpha = (a * alpha * strength).coerceIn(0f, 1f)).toArgb()
+                mode = org.jetbrains.skia.PaintMode.STROKE
+                // Doubled because the outer half of the stroke falls outside the clip.
+                strokeWidth = (widthDp * strength).dp.toPx() * 2f
+                isAntiAlias = true
+                maskFilter = org.jetbrains.skia.MaskFilter.makeBlur(
+                    org.jetbrains.skia.FilterBlurMode.NORMAL,
+                    (blurDp * strength).dp.toPx().coerceAtLeast(0.1f),
+                )
+            }
+            native.drawPath(skiaPath, paint)
+        }
+        edge(blurDp = 10f, a = 0.55f, widthDp = 10f) // broad falloff reaching into the art
+        edge(blurDp = 4f, a = 0.45f, widthDp = 3f) // denser darkening right at the edge
+        native.restore()
+    }
+}
+
+/**
+ * Resolves the box-art inner-shadow config into an animated [alpha] for the current hover/focus state,
+ * to be handed to the pure [boxArtInnerShadow] draw modifier. Computed in the composable BODY (not a
+ * `composed {}` modifier) so the interaction collector subscribes immediately and the first hover counts.
+ */
+@Composable
+fun rememberBoxArtInnerShadowAlpha(hovered: Boolean, focused: Boolean): Float {
     val cfg = LocalBoxArtInnerShadow.current
-    val colors = LocalRomMCartColors.current
     val modality by LocalModality.current.modality.collectAsState()
-    val focused by interactionSource.collectIsFocusedAsState()
-    val hovered by interactionSource.collectIsHoveredAsState()
-    // Same gating as the glow: gamepad/keyboard focus or mouse hover, each behind its own toggle.
     val highlighted = (focused && modality != InputModality.MOUSE && cfg.onGamepad) ||
         (hovered && modality == InputModality.MOUSE && cfg.onHover)
     val active = cfg.enabled && highlighted
     val alpha by animateFloatAsState(if (active) 1f else 0f, tween(150), label = "boxArtInnerShadow")
-    if (alpha <= 0.001f) return@composed this
-    val tint = color ?: cfg.color ?: colors.primary
-    val strength = cfg.intensity.coerceIn(0.2f, 2f)
-    drawWithContent {
-        drawContent()
-        val outline = shape.createOutline(size, layoutDirection, this)
-        val path = androidx.compose.ui.graphics.Path().apply {
-            when (outline) {
-                is androidx.compose.ui.graphics.Outline.Rectangle -> addRect(outline.rect)
-                is androidx.compose.ui.graphics.Outline.Rounded -> addRoundRect(outline.roundRect)
-                is androidx.compose.ui.graphics.Outline.Generic -> addPath(outline.path)
-            }
-        }
-        val skiaPath = path.asSkiaPath()
-        drawIntoCanvas { canvas ->
-            val native = canvas.nativeCanvas
-            native.save()
-            // Clip to the art so the stroke's outer half is discarded, leaving an inward-only falloff.
-            native.clipPath(skiaPath, true)
-            fun edge(blurDp: Float, a: Float, widthDp: Float) {
-                val paint = org.jetbrains.skia.Paint().apply {
-                    this.color = tint.copy(alpha = (a * alpha * strength).coerceIn(0f, 1f)).toArgb()
-                    mode = org.jetbrains.skia.PaintMode.STROKE
-                    // Doubled because the outer half of the stroke falls outside the clip.
-                    strokeWidth = (widthDp * strength).dp.toPx() * 2f
-                    isAntiAlias = true
-                    maskFilter = org.jetbrains.skia.MaskFilter.makeBlur(
-                        org.jetbrains.skia.FilterBlurMode.NORMAL,
-                        (blurDp * strength).dp.toPx().coerceAtLeast(0.1f),
-                    )
-                }
-                native.drawPath(skiaPath, paint)
-            }
-            edge(blurDp = 10f, a = 0.55f, widthDp = 10f) // broad falloff reaching into the art
-            edge(blurDp = 4f, a = 0.45f, widthDp = 3f) // denser darkening right at the edge
-            native.restore()
-        }
-    }
+    return alpha
 }
 
 @Composable

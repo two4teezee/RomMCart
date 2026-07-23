@@ -3,6 +3,8 @@ package dev.rommcart.desktop.ui.screens
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
@@ -41,6 +43,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -90,7 +94,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private enum class SettingsSection(val label: String) {
-    SERVER("Server"), STORAGE("Storage"), DISPLAY("Theme"), INTERFACE("Interface"), WIDGETS("Widgets"), EMULATORS("Emulators"), APP_SYNC("App Sync Options"), PLATFORM_SYNC("Platform Sync Options")
+    SERVER("Server"), STORAGE("Storage"), DISPLAY("Theme"), INTERFACE("Interface"), WIDGETS("Widgets"), EMULATORS("Emulators"), PLATFORM("Platform Settings"), APP_SYNC("App Sync Options")
 }
 
 @Composable
@@ -120,8 +124,8 @@ fun SettingsScreen(app: AppState) {
                     SettingsSection.INTERFACE -> InterfaceSection(app)
                     SettingsSection.WIDGETS -> WidgetsSection(app)
                     SettingsSection.EMULATORS -> EmulatorsSection(app)
+                    SettingsSection.PLATFORM -> PlatformSettingsSection(app)
                     SettingsSection.APP_SYNC -> AppSyncSection(app)
-                    SettingsSection.PLATFORM_SYNC -> PlatformSyncSection(app)
                 }
             }
         }
@@ -152,45 +156,105 @@ private fun SidebarItem(label: String, active: Boolean, onClick: () -> Unit) {
 private fun ServerSection(app: AppState) {
     val settings by app.settingsFlow.collectAsState()
     val conn by app.connectionState.collectAsState()
+    val progress by app.syncProgress.collectAsState()
+    val library by app.library.collectAsState()
+    val connected = conn is ConnectionState.Connected
     var showReEnterCredentials by remember { mutableStateOf(false) }
 
-    LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
-        item { SectionTitle("Server") }
+    // Platform sync options (folded in below the connection details, from the former dedicated tab).
+    val syncPlatforms = library.platforms.filter { it.romCount > 0 }
+    var collections by remember { mutableStateOf<List<dev.rommcart.core.api.RomMCollection>>(emptyList()) }
+    var loadingCatalog by remember { mutableStateOf(false) }
+    // The platform sync selection is STAGED locally: toggles update [pending] only. Nothing is
+    // persisted until "Sync Now", so navigating away or closing the app discards the pending changes
+    // and the saved selection stays as it was on entry ([initialSelection], also used by Reset).
+    var initialSelection by remember { mutableStateOf<Map<Long, Boolean>?>(null) }
+    val pending = remember { mutableStateMapOf<Long, Boolean>() }
+    LaunchedEffect(connected, syncPlatforms.size) {
+        if (connected && initialSelection == null && syncPlatforms.isNotEmpty()) {
+            val snapshot = syncPlatforms.associate { it.id to it.syncEnabled }
+            initialSelection = snapshot
+            pending.putAll(snapshot)
+        }
+    }
+    fun pendingEnabled(id: Long, saved: Boolean) = pending[id] ?: saved
+    val pendingEnabledCount = syncPlatforms.count { pendingEnabled(it.id, it.syncEnabled) }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg),
+    ) {
+        SectionTitle("Server")
+
         if (conn is ConnectionState.SessionExpired) {
-            item {
-                GlassPanel(Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            "Your session expired and couldn't be refreshed. Sign in again to restore server access.",
-                            color = Tokens.Warning,
-                            fontSize = Tokens.FontSm,
-                            modifier = Modifier.weight(1f),
-                        )
-                        FilterChip("Sign in again", false) { showReEnterCredentials = true }
-                    }
+            GlassPanel(Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Your session expired and couldn't be refreshed. Sign in again to restore server access.",
+                        color = Tokens.Warning,
+                        fontSize = Tokens.FontSm,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilterChip("Sign in again", false) { showReEnterCredentials = true }
                 }
             }
         }
-        item {
-            SettingsGroup("RomM Server") {
-                SettingRow("Server URL", settings.serverUrl ?: "Not configured")
-                SettingsDivider()
-                SettingRow("Signed in as", settings.username ?: "—")
-                SettingsDivider()
-                SettingRow("Status", connectionLabel(conn))
-                SettingsDivider()
-                SettingRow("Device ID", settings.deviceId?.take(24) ?: "—")
+        SettingsGroup("RomM Server") {
+            SettingRow("Server URL", settings.serverUrl ?: "Not configured")
+            SettingsDivider()
+            SettingRow("Signed in as", settings.username ?: "—")
+            SettingsDivider()
+            SettingRow("Status", connectionLabel(conn))
+            SettingsDivider()
+            SettingRow("Device ID", settings.deviceId?.take(24) ?: "—")
+            SettingsDivider()
+            SettingRow("Manage connection", "Sync your library, re-authenticate, or point at a different server") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip("Sync Library", false) { app.syncLibrary() }
+                    FilterChip("Re-Enter Credentials", false) { showReEnterCredentials = true }
+                    FilterChip("Reconfigure", false) { app.navigate(Screen.FirstRun) }
+                }
             }
         }
-        item {
-            SettingsGroup {
-                SettingRow("Manage connection", "Sync your library, re-authenticate, or point at a different server") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip("Sync Library", false) { app.syncLibrary() }
-                        FilterChip("Re-Enter Credentials", false) { showReEnterCredentials = true }
-                        FilterChip("Reconfigure", false) { app.navigate(Screen.FirstRun) }
+
+        SettingsGroup("Platform Sync Options") {
+            if (!connected) {
+                SettingRow("Not connected", "Connect to a server to choose which platforms to keep in sync.")
+            } else {
+                SettingRow("Sync $pendingEnabledCount/${syncPlatforms.size} Platforms from Server") {
+                    FilterChip(if (loadingCatalog) "Loading..." else "Refresh", false, outlined = true) {
+                        if (!loadingCatalog) {
+                            loadingCatalog = true
+                            app.scope.launch {
+                                app.fetchServerCatalog().onSuccess { collections = it.collections }
+                                loadingCatalog = false
+                            }
+                        }
+                    }
+                    FilterChip("Select All", false) { syncPlatforms.forEach { pending[it.id] = true } }
+                    FilterChip("Select None", false) { syncPlatforms.forEach { pending[it.id] = false } }
+                    FilterChip("Reset", false) { initialSelection?.let { pending.clear(); pending.putAll(it) } }
+                    FilterChip(if (progress.running) "Syncing..." else "Sync Now", false) {
+                        if (!progress.running) {
+                            // Commit the staged selection, then sync. This is the only path that persists it.
+                            app.setPlatformsSyncSelection(pending.toMap())
+                            initialSelection = pending.toMap()
+                            app.syncLibrary()
+                        }
                     }
                 }
+                SettingsDivider()
+                // Flat mode: rows sit directly inside this group's card (no nested GlassCards). The
+                // panel's own header is dropped since the row above already carries the count + actions.
+                // Platform toggles are staged into [pending]; only "Sync Now" persists them.
+                dev.rommcart.desktop.ui.screens.SyncSelectionPanel(
+                    app,
+                    collections,
+                    showHeader = false,
+                    flat = true,
+                    platformChecked = { p -> pendingEnabled(p.id, p.syncEnabled) },
+                    onPlatformToggle = { id, enabled -> pending[id] = enabled },
+                )
             }
         }
     }
@@ -226,6 +290,17 @@ private fun StorageSection(app: AppState) {
                 SettingRow("BIOS directory", settings.effectiveBiosDir) { FilterChip("Change", false) { choose(StorageDir.BIOS, settings.effectiveBiosDir) } }
                 SettingsDivider()
                 SettingRow("Image cache", settings.effectiveImageCacheDir) { FilterChip("Change", false) { choose(StorageDir.IMAGES, settings.effectiveImageCacheDir) } }
+            }
+        }
+        item {
+            SettingsGroup("Local files") {
+                SettingRow(
+                    "Scan for existing files",
+                    "Match games and BIOS already in the RomMCart folders (e.g. a fresh install or after a desync) and mark them installed",
+                )
+                Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
+                    FilterChip("Scan RomMCart Directories for Games and BIOS Files", false, outlined = true) { app.scanRomDirectories() }
+                }
             }
         }
         item {
@@ -717,6 +792,12 @@ private fun InterfaceSection(app: AppState) {
                         app.settings.update { s -> s.copy(defaultGameDetailTab = choice) }
                     }
                 }
+                SettingsDivider()
+                SettingToggle(
+                    "Sticky Tab View",
+                    "Opening another game (Next/Previous, etc.) keeps the tab you were on instead of the default",
+                    settings.stickyGameDetailTab,
+                ) { app.settings.update { it.copy(stickyGameDetailTab = !it.stickyGameDetailTab) } }
             }
         }
     }
@@ -757,7 +838,6 @@ private fun EmulatorsSection(app: AppState) {
     val library by app.library.collectAsState()
     var selectedId by remember { mutableStateOf<String?>(null) }
     var showAdd by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<dev.rommcart.core.model.Emulator?>(null) }
 
     var confirmRemove by remember { mutableStateOf(false) }
 
@@ -767,20 +847,19 @@ private fun EmulatorsSection(app: AppState) {
     Column(Modifier.fillMaxSize()) {
         SectionTitle("Emulators")
         Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
-            // Left: the emulators list (one panel, divider-separated) + actions beneath.
+            // Left: the emulators list (one card each) + actions beneath.
             Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 GroupCaption("Emulators")
-                GlassPanel(Modifier.weight(1f).fillMaxWidth()) {
-                    if (emulators.isEmpty()) {
+                if (emulators.isEmpty()) {
+                    GlassPanel(Modifier.weight(1f).fillMaxWidth()) {
                         Box(Modifier.fillMaxSize().padding(16.dp)) {
                             Text("No emulators yet. Rescan to auto-detect, or add one manually.", color = colors.onMuted, fontSize = Tokens.FontSm)
                         }
-                    } else {
-                        LazyColumn(Modifier.fillMaxSize()) {
-                            itemsIndexed(emulators, key = { _, e -> e.id }) { i, emu ->
-                                if (i > 0) SettingsDivider()
-                                EmulatorRow(emu, selected?.id == emu.id, onClick = { selectedId = emu.id }, onEdit = { editing = emu })
-                            }
+                    }
+                } else {
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(emulators, key = { it.id }) { emu ->
+                            EmulatorCard(emu, selected?.id == emu.id, onClick = { selectedId = emu.id })
                         }
                     }
                 }
@@ -790,29 +869,24 @@ private fun EmulatorsSection(app: AppState) {
                     if (selected != null) FilterChip("Remove", false) { confirmRemove = true }
                 }
             }
-            // Right: platform assignments for the selected emulator (one panel, divider-separated).
+            // Right: inline settings for the selected emulator (executable, type, dir overrides).
+            // Platform-to-emulator assignment now lives on the Platform Settings tab.
             Column(Modifier.weight(1.3f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                GroupCaption(if (selected == null) "Platform assignments" else "Platforms for ${selected.name}")
-                GlassPanel(Modifier.weight(1f).fillMaxWidth()) {
-                    if (selected == null) {
+                GroupCaption(if (selected == null) "Emulator settings" else "Settings for ${selected.name}")
+                if (selected == null) {
+                    GlassPanel(Modifier.weight(1f).fillMaxWidth()) {
                         Box(Modifier.fillMaxSize().padding(16.dp)) {
-                            Text("Select an emulator to assign platforms.", color = colors.onMuted, fontSize = Tokens.FontSm)
-                        }
-                    } else {
-                        LazyColumn(Modifier.fillMaxSize()) {
-                            itemsIndexed(library.browsablePlatforms, key = { _, p -> p.id }) { i, platform ->
-                                if (i > 0) SettingsDivider()
-                                PlatformAssignmentRow(app, platform, selected, library.platformConfigs[platform.id])
-                            }
+                            Text("Select an emulator to edit its settings.", color = colors.onMuted, fontSize = Tokens.FontSm)
                         }
                     }
+                } else {
+                    EmulatorSettingsPanel(app, selected, Modifier.weight(1f).fillMaxWidth())
                 }
             }
         }
     }
 
-    if (showAdd) EmulatorFormDialog(app, initial = null, onDismiss = { showAdd = false })
-    editing?.let { EmulatorFormDialog(app, initial = it, onDismiss = { editing = null }) }
+    if (showAdd) EmulatorFormDialog(app, onDismiss = { showAdd = false })
 
     if (confirmRemove && selected != null) {
         ConfirmDialog(
@@ -849,20 +923,26 @@ private fun ConfirmDialog(
 }
 
 @Composable
-private fun EmulatorRow(emu: dev.rommcart.core.model.Emulator, selected: Boolean, onClick: () -> Unit, onEdit: () -> Unit) {
+private fun EmulatorCard(emu: dev.rommcart.core.model.Emulator, selected: Boolean, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isHighlighted()
     val hovered = interaction.isHovered()
+    val shape = RoundedCornerShape(Tokens.RadiusCard)
     Row(
         Modifier.fillMaxWidth()
-            .background(if (selected) colors.surfaceStrong else Color.Transparent)
+            // An individual glass card per emulator (like the file/save rows on the game detail view).
+            // Selection swaps the resting border for the same accent border + glow as our buttons.
+            .focusGlow(interaction, shape)
+            .clip(shape)
+            .background(colors.panel.copy(alpha = 0.3f))
             .hoverHighlight(hovered && !selected && !focused)
-            .focusItem(interaction, onConfirm = onClick, onContext = onEdit)
+            .highlightBorder(selected || focused, shape, idleColor = colors.panelBorder, idleWidth = 1.dp)
+            .focusItem(interaction, onConfirm = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+        Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(emu.name, color = if (selected) colors.primary else colors.onBase, fontSize = Tokens.FontMd, fontWeight = FontWeight.SemiBold)
                 if (emu.manuallyAdded) Text("  ·  manual", color = colors.onFaint, fontSize = Tokens.FontXs)
@@ -870,199 +950,151 @@ private fun EmulatorRow(emu: dev.rommcart.core.model.Emulator, selected: Boolean
             Text(emu.executablePath, color = colors.onFaint, fontSize = Tokens.FontXs, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
             Text(emu.kind.name, color = colors.accent, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 2.dp))
         }
-        Icon(
-            Icons.Filled.Edit,
-            contentDescription = "Edit ${emu.name}",
-            tint = if (hovered || focused) colors.onMuted else colors.onFaint.copy(alpha = 0.5f),
-            modifier = Modifier.size(28.dp).clip(CircleShape).hoverButton(onClick = onEdit).padding(5.dp),
-        )
     }
 }
 
-@Composable
-private fun PlatformAssignmentRow(
-    app: AppState,
-    platform: dev.rommcart.core.model.Platform,
-    emulator: dev.rommcart.core.model.Emulator,
-    config: dev.rommcart.core.model.EmulatorConfig?,
-) {
-    val colors = LocalRomMCartColors.current
-    val assignedHere = config?.emulatorId == emulator.id
-    val assignedElsewhere = config != null && config.emulatorId != emulator.id
-    val elsewhereName = if (assignedElsewhere) app.library.value.emulators.firstOrNull { it.id == config!!.emulatorId }?.name else null
+/** Local, editable copy of an emulator's fields, shared by the Add dialog and the inline settings panel. */
+private class EmulatorFieldState(initial: dev.rommcart.core.model.Emulator?) {
+    var name by mutableStateOf(initial?.name ?: "")
+    var exePath by mutableStateOf(initial?.executablePath ?: "")
+    var isRetroArch by mutableStateOf(initial?.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH)
+    var coresDir by mutableStateOf(initial?.coresDir ?: "")
+    var savesDir by mutableStateOf(initial?.savesDir ?: "")
+    var statesDir by mutableStateOf(initial?.statesDir ?: "")
+    var systemDir by mutableStateOf(initial?.systemDir ?: "")
+    var error by mutableStateOf<String?>(null)
+}
 
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(platform.displayName, color = colors.onBase, fontSize = Tokens.FontMd)
-            when {
-                assignedHere && emulator.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH ->
-                    CoreSelector(app, platform, emulator, config?.coreId)
-                assignedElsewhere ->
-                    Text("Assigned to ${elsewhereName ?: "another emulator"}", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 3.dp))
+/**
+ * Builds an [dev.rommcart.core.model.Emulator] from edited [state], filling blank directory fields with
+ * kind-appropriate defaults. When [initial] is non-null its id / manual flag / sort order are preserved
+ * (an edit); otherwise a new id is minted (an add).
+ */
+private fun buildEmulator(initial: dev.rommcart.core.model.Emulator?, state: EmulatorFieldState): dev.rommcart.core.model.Emulator {
+    val exeFile = File(state.exePath)
+    val installDir = exeFile.parentFile
+    val isMacBundle = dev.rommcart.core.emulator.MacAppBundle.isBundle(state.exePath)
+    val macDocs = if (isMacBundle) dev.rommcart.core.emulator.MacAppBundle.retroArchDocumentsDir() else null
+    val id = initial?.id
+        ?: ("custom-" + state.name.lowercase().replace(Regex("[^a-z0-9]"), "-") + "-" + (System.currentTimeMillis() % 100000))
+
+    val defaultCores = if (isMacBundle) {
+        File(dev.rommcart.core.emulator.MacAppBundle.retroArchSupportDir(), "cores")
+    } else {
+        File(installDir, "cores")
+    }
+    // Saves/states defaults differ by kind: RetroArch uses its own (mac-aware) convention; standalone
+    // emulators use a per-emulator guess (memcards, savestates, etc.) — see StandaloneSaveConventions.
+    val defaultSaves = if (state.isRetroArch) {
+        macDocs?.resolve("saves") ?: File(installDir, "saves")
+    } else {
+        dev.rommcart.core.savesync.StandaloneSaveConventions.defaultSavesDir(id, installDir)
+    }
+    val defaultStates = if (state.isRetroArch) {
+        macDocs?.resolve("states") ?: File(installDir, "states")
+    } else {
+        dev.rommcart.core.savesync.StandaloneSaveConventions.defaultStatesDir(id, installDir)
+    }
+
+    return dev.rommcart.core.model.Emulator(
+        id = id,
+        name = state.name.trim(),
+        executablePath = exeFile.absolutePath,
+        kind = if (state.isRetroArch) dev.rommcart.core.model.EmulatorKind.RETROARCH else dev.rommcart.core.model.EmulatorKind.STANDALONE,
+        coresDir = if (state.isRetroArch) state.coresDir.ifBlank { defaultCores.absolutePath } else null,
+        savesDir = state.savesDir.ifBlank { defaultSaves.absolutePath },
+        statesDir = state.statesDir.ifBlank { defaultStates.absolutePath },
+        systemDir = if (state.isRetroArch) state.systemDir.ifBlank { (macDocs?.resolve("system") ?: File(installDir, "system")).absolutePath } else null,
+        manuallyAdded = initial?.manuallyAdded ?: true,
+        sortOrder = initial?.sortOrder ?: 0,
+    )
+}
+
+/** Returns a validation error for [state], or null when it's ready to persist. */
+private fun validateEmulator(state: EmulatorFieldState): String? = when {
+    state.name.isBlank() -> "Name is required"
+    state.exePath.isBlank() || !dev.rommcart.core.emulator.MacAppBundle.isValidExecutable(state.exePath) -> "Choose a valid executable"
+    else -> null
+}
+
+/**
+ * The shared editable field layout (name, executable, type, and directory overrides) for an emulator.
+ * When [showDividers] is set, a hairline separates each option (used by the inline settings panel; the
+ * compact Add modal leaves them off).
+ */
+@Composable
+private fun EmulatorFieldEditors(state: EmulatorFieldState, showDividers: Boolean = false) {
+    val colors = LocalRomMCartColors.current
+
+    @Composable
+    fun divider() { if (showDividers) FieldDivider() }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LabeledField("Name") {
+            SmallTextField(state.name, "e.g. RetroArch") { state.name = it }
+        }
+        divider()
+
+        LabeledField("Executable") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(state.exePath.ifBlank { "No file selected" }, color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.weight(1f))
+                FilterChip("Browse", false) {
+                    dev.rommcart.desktop.util.FilePicker.pick("Select emulator executable", state.exePath.ifBlank { null })?.let {
+                        state.exePath = it
+                        if (state.name.isBlank()) state.name = File(it).nameWithoutExtension
+                    }
+                }
             }
         }
-        if (assignedHere) {
-            FilterChip("Assigned", true) { app.clearPlatformEmulator(platform.id) }
-        } else {
-            FilterChip("Assign", false) {
-                val core = if (emulator.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH) EmulatorRegistry.defaultCore(platform.slug) else null
-                app.setPlatformEmulator(platform.id, emulator.id, core)
+        divider()
+
+        LabeledField("Type") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip("Standalone", !state.isRetroArch) { state.isRetroArch = false }
+                FilterChip("RetroArch (libretro)", state.isRetroArch) { state.isRetroArch = true }
             }
         }
+        divider()
+
+        if (state.isRetroArch) {
+            DirectoryFieldRow("Cores folder", state.coresDir, "Defaults based on the executable") { state.coresDir = it }
+            divider()
+        }
+        // Saves/states locations apply to every emulator kind — standalone emulators
+        // (memcards, savestates, etc.) need per-emulator overrides just as much as RetroArch.
+        DirectoryFieldRow("Saves folder", state.savesDir, "Defaults based on the emulator") { state.savesDir = it }
+        divider()
+        DirectoryFieldRow("States folder", state.statesDir, "Defaults based on the emulator") { state.statesDir = it }
+        if (state.isRetroArch) {
+            divider()
+            DirectoryFieldRow("System/BIOS folder", state.systemDir, "Defaults based on the executable") { state.systemDir = it }
+        }
+
+        state.error?.let { Text(it, color = Tokens.Danger, fontSize = Tokens.FontSm) }
     }
 }
 
+/** Modal for adding a new emulator. Editing an existing emulator happens inline in [EmulatorSettingsPanel]. */
 @Composable
-private fun CoreSelector(
-    app: AppState,
-    platform: dev.rommcart.core.model.Platform,
-    emulator: dev.rommcart.core.model.Emulator,
-    currentCore: String?,
-) {
+private fun EmulatorFormDialog(app: AppState, onDismiss: () -> Unit) {
     val colors = LocalRomMCartColors.current
-    var expanded by remember { mutableStateOf(false) }
-    val installed = remember(emulator.id) { app.installedCores(emulator.id) }
-    val suggested = EmulatorRegistry.defaultCore(platform.slug)
-    val options = (listOfNotNull(suggested) + installed).distinct()
-    val label = currentCore ?: suggested ?: "select core"
-
-    val density = LocalDensity.current
-    var anchorWidth by remember { mutableStateOf(0) }
-    Box {
-        Row(
-            Modifier.padding(top = 4.dp).onSizeChanged { anchorWidth = it.width }
-                .clip(RoundedCornerShape(Tokens.RadiusSm)).background(colors.surface)
-                .clickableSimple { expanded = true }.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Core: $label", color = colors.onMuted, fontSize = Tokens.FontXs)
-        }
-        androidx.compose.material3.DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = anchorWidthModifier(anchorWidth, density),
-        ) {
-            if (options.isEmpty()) {
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text("No cores found in cores dir") },
-                    onClick = { expanded = false },
-                )
-            }
-            options.forEach { core ->
-                androidx.compose.material3.DropdownMenuItem(
-                    text = { Text(core) },
-                    onClick = {
-                        app.setPlatformEmulator(platform.id, emulator.id, core)
-                        expanded = false
-                    },
-                )
-            }
-        }
-    }
-}
-
-/** Shared form for both adding a new emulator and editing an existing one ([initial] non-null). */
-@Composable
-private fun EmulatorFormDialog(app: AppState, initial: dev.rommcart.core.model.Emulator?, onDismiss: () -> Unit) {
-    val colors = LocalRomMCartColors.current
-    var name by remember { mutableStateOf(initial?.name ?: "") }
-    var exePath by remember { mutableStateOf(initial?.executablePath ?: "") }
-    var isRetroArch by remember { mutableStateOf(initial?.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH) }
-    var coresDir by remember { mutableStateOf(initial?.coresDir ?: "") }
-    var savesDir by remember { mutableStateOf(initial?.savesDir ?: "") }
-    var statesDir by remember { mutableStateOf(initial?.statesDir ?: "") }
-    var systemDir by remember { mutableStateOf(initial?.systemDir ?: "") }
-    var error by remember { mutableStateOf<String?>(null) }
+    val state = remember { EmulatorFieldState(null) }
 
     Box(Modifier.fillMaxSize().background(colors.scrim), contentAlignment = Alignment.Center) {
         GlassPanel(Modifier.width(520.dp)) {
             Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (initial == null) "Add Emulator" else "Edit ${initial.name}", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold)
+                Text("Add Emulator", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold)
 
-                Text("Name", color = colors.onMuted, fontSize = Tokens.FontXs)
-                SmallTextField(name, "e.g. RetroArch") { name = it }
-
-                Text("Executable", color = colors.onMuted, fontSize = Tokens.FontXs)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(exePath.ifBlank { "No file selected" }, color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.weight(1f))
-                    FilterChip("Browse", false) {
-                        dev.rommcart.desktop.util.FilePicker.pick("Select emulator executable", exePath.ifBlank { null })?.let {
-                            exePath = it
-                            if (name.isBlank()) name = File(it).nameWithoutExtension
-                        }
-                    }
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Type", color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(end = 8.dp))
-                    FilterChip("Standalone", !isRetroArch) { isRetroArch = false }
-                    Box(Modifier.padding(start = 6.dp)) { FilterChip("RetroArch (libretro)", isRetroArch) { isRetroArch = true } }
-                }
-
-                if (isRetroArch) {
-                    DirectoryFieldRow("Cores folder", coresDir, "Defaults based on the executable") { coresDir = it }
-                }
-                // Saves/states locations apply to every emulator kind — standalone emulators
-                // (memcards, savestates, etc.) need per-emulator overrides just as much as RetroArch.
-                DirectoryFieldRow("Saves folder", savesDir, "Defaults based on the emulator") { savesDir = it }
-                DirectoryFieldRow("States folder", statesDir, "Defaults based on the emulator") { statesDir = it }
-                if (isRetroArch) {
-                    DirectoryFieldRow("System/BIOS folder", systemDir, "Defaults based on the executable") { systemDir = it }
-                }
-
-                error?.let { Text(it, color = Tokens.Danger, fontSize = Tokens.FontSm) }
+                EmulatorFieldEditors(state)
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                    FilterChip(if (initial == null) "Add" else "Save", false) {
-                        when {
-                            name.isBlank() -> error = "Name is required"
-                            exePath.isBlank() || !dev.rommcart.core.emulator.MacAppBundle.isValidExecutable(exePath) -> error = "Choose a valid executable"
-                            else -> {
-                                val exeFile = File(exePath)
-                                val installDir = exeFile.parentFile
-                                val isMacBundle = dev.rommcart.core.emulator.MacAppBundle.isBundle(exePath)
-                                val macDocs = if (isMacBundle) dev.rommcart.core.emulator.MacAppBundle.retroArchDocumentsDir() else null
-                                val id = initial?.id
-                                    ?: ("custom-" + name.lowercase().replace(Regex("[^a-z0-9]"), "-") + "-" + (System.currentTimeMillis() % 100000))
-
-                                val defaultCores = if (isMacBundle) {
-                                    File(dev.rommcart.core.emulator.MacAppBundle.retroArchSupportDir(), "cores")
-                                } else {
-                                    File(installDir, "cores")
-                                }
-                                // Saves/states defaults differ by kind: RetroArch uses its own
-                                // (mac-aware) convention; standalone emulators use a per-emulator
-                                // guess (memcards, savestates, etc.) — see StandaloneSaveConventions.
-                                val defaultSaves = if (isRetroArch) {
-                                    macDocs?.resolve("saves") ?: File(installDir, "saves")
-                                } else {
-                                    dev.rommcart.core.savesync.StandaloneSaveConventions.defaultSavesDir(id, installDir)
-                                }
-                                val defaultStates = if (isRetroArch) {
-                                    macDocs?.resolve("states") ?: File(installDir, "states")
-                                } else {
-                                    dev.rommcart.core.savesync.StandaloneSaveConventions.defaultStatesDir(id, installDir)
-                                }
-
-                                app.addEmulatorManually(
-                                    dev.rommcart.core.model.Emulator(
-                                        id = id,
-                                        name = name.trim(),
-                                        executablePath = exeFile.absolutePath,
-                                        kind = if (isRetroArch) dev.rommcart.core.model.EmulatorKind.RETROARCH else dev.rommcart.core.model.EmulatorKind.STANDALONE,
-                                        coresDir = if (isRetroArch) coresDir.ifBlank { defaultCores.absolutePath } else null,
-                                        savesDir = savesDir.ifBlank { defaultSaves.absolutePath },
-                                        statesDir = statesDir.ifBlank { defaultStates.absolutePath },
-                                        systemDir = if (isRetroArch) systemDir.ifBlank { (macDocs?.resolve("system") ?: File(installDir, "system")).absolutePath } else null,
-                                        manuallyAdded = initial?.manuallyAdded ?: true,
-                                        sortOrder = initial?.sortOrder ?: 0,
-                                    ),
-                                )
-                                onDismiss()
-                            }
+                    FilterChip("Add", false) {
+                        val err = validateEmulator(state)
+                        if (err != null) {
+                            state.error = err
+                        } else {
+                            app.addEmulatorManually(buildEmulator(null, state))
+                            onDismiss()
                         }
                     }
                     FilterChip("Cancel", false, onClick = onDismiss)
@@ -1072,11 +1104,256 @@ private fun EmulatorFormDialog(app: AppState, initial: dev.rommcart.core.model.E
     }
 }
 
+/** Inline editor for the selected emulator's settings (right panel of the Emulators tab). */
+@Composable
+private fun EmulatorSettingsPanel(app: AppState, emu: dev.rommcart.core.model.Emulator, modifier: Modifier = Modifier) {
+    val colors = LocalRomMCartColors.current
+    // Re-init the editable copy whenever the selected emulator changes.
+    val state = remember(emu.id) { EmulatorFieldState(emu) }
+
+    GlassPanel(modifier) {
+        LazyColumn(Modifier.fillMaxSize().padding(20.dp)) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    EmulatorFieldEditors(state, showDividers = true)
+                    FieldDivider()
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip("Save changes", false) {
+                            val err = validateEmulator(state)
+                            if (err != null) {
+                                state.error = err
+                            } else {
+                                state.error = null
+                                app.updateEmulator(buildEmulator(emu, state))
+                            }
+                        }
+                        FilterChip("Reset", false) {
+                            state.name = emu.name
+                            state.exePath = emu.executablePath
+                            state.isRetroArch = emu.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH
+                            state.coresDir = emu.coresDir ?: ""
+                            state.savesDir = emu.savesDir ?: ""
+                            state.statesDir = emu.statesDir ?: ""
+                            state.systemDir = emu.systemDir ?: ""
+                            state.error = null
+                        }
+                        Text(if (emu.manuallyAdded) "· manually added" else "· auto-detected", color = colors.onFaint, fontSize = Tokens.FontXs)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ————————————————————————————————————————————————————————————————————————————————————————————————
+// Platform Settings tab: platforms on the left, per-platform configuration on the right (emulator +
+// core assignment, directory overrides, preferred extension, launch args, BIOS/firmware, sync).
+// ————————————————————————————————————————————————————————————————————————————————————————————————
+
+@Composable
+private fun PlatformSettingsSection(app: AppState) {
+    val colors = LocalRomMCartColors.current
+    val library by app.library.collectAsState()
+    var selectedId by remember { mutableStateOf<Long?>(null) }
+
+    val platforms = library.browsablePlatforms
+    val selected = platforms.firstOrNull { it.id == selectedId } ?: platforms.firstOrNull()
+
+    Column(Modifier.fillMaxSize()) {
+        SectionTitle("Platform Settings")
+        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
+            // Left: the platform list (one card each).
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GroupCaption("Platforms")
+                if (platforms.isEmpty()) {
+                    GlassPanel(Modifier.weight(1f).fillMaxWidth()) {
+                        Box(Modifier.fillMaxSize().padding(16.dp)) {
+                            Text("No platforms yet. Sync your library first.", color = colors.onMuted, fontSize = Tokens.FontSm)
+                        }
+                    }
+                } else {
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(platforms, key = { it.id }) { platform ->
+                            PlatformCard(platform, selected?.id == platform.id, library.platformConfigs[platform.id], library.emulators) { selectedId = platform.id }
+                        }
+                    }
+                }
+            }
+            // Right: settings for the selected platform.
+            Column(Modifier.weight(1.6f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                GroupCaption(if (selected == null) "Platform settings" else "Settings for ${selected.displayName}")
+                if (selected == null) {
+                    GlassPanel(Modifier.weight(1f).fillMaxWidth()) {
+                        Box(Modifier.fillMaxSize().padding(16.dp)) {
+                            Text("Select a platform to configure it.", color = colors.onMuted, fontSize = Tokens.FontSm)
+                        }
+                    }
+                } else {
+                    PlatformSettingsPanel(app, selected, library, Modifier.weight(1f).fillMaxWidth())
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlatformCard(
+    platform: dev.rommcart.core.model.Platform,
+    selected: Boolean,
+    config: dev.rommcart.core.model.EmulatorConfig?,
+    emulators: List<dev.rommcart.core.model.Emulator>,
+    onClick: () -> Unit,
+) {
+    val colors = LocalRomMCartColors.current
+    val interaction = rememberInteraction()
+    val focused = interaction.isHighlighted()
+    val hovered = interaction.isHovered()
+    val assignedName = config?.let { c -> emulators.firstOrNull { it.id == c.emulatorId }?.name }
+    val shape = RoundedCornerShape(Tokens.RadiusCard)
+    Row(
+        Modifier.fillMaxWidth()
+            // An individual glass card per platform (like the file/save rows on the game detail view).
+            // Selection swaps the resting border for the same accent border + glow as our buttons.
+            .focusGlow(interaction, shape)
+            .clip(shape)
+            .background(colors.panel.copy(alpha = 0.3f))
+            .hoverHighlight(hovered && !selected && !focused)
+            .highlightBorder(selected || focused, shape, idleColor = colors.panelBorder, idleWidth = 1.dp)
+            .focusItem(interaction, onConfirm = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(platform.displayName, color = if (selected) colors.primary else colors.onBase, fontSize = Tokens.FontMd, fontWeight = FontWeight.SemiBold)
+            Text(
+                assignedName?.let { "$it · ${platform.romCount} games" } ?: "Auto-detect · ${platform.romCount} games",
+                color = colors.onFaint,
+                fontSize = Tokens.FontXs,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+    }
+}
+
+/** The per-platform settings editor. Used both by the Platform Settings tab and the platform detail view. */
+@Composable
+internal fun PlatformSettingsPanel(
+    app: AppState,
+    platform: dev.rommcart.core.model.Platform,
+    library: dev.rommcart.desktop.app.LibraryState,
+    modifier: Modifier = Modifier,
+) {
+    val config = library.platformConfigs[platform.id]
+    val assignedEmu = config?.let { c -> library.emulators.firstOrNull { it.id == c.emulatorId } }
+    val emuOptions = remember(library.emulators) {
+        listOf("" to "None (auto-detect)") + library.emulators.map { it.id to it.name }
+    }
+
+    // Deferred fields committed together via the Save button (avoids a DB write + reload per keystroke).
+    var romDir by remember(platform.id) { mutableStateOf(platform.customRomPath ?: "") }
+    var savesDir by remember(platform.id) { mutableStateOf(platform.customSavesPath ?: "") }
+    var statesDir by remember(platform.id) { mutableStateOf(platform.customStatesPath ?: "") }
+    var ext by remember(platform.id) { mutableStateOf(platform.preferredExtension ?: "") }
+    var args by remember(platform.id, config?.customArgs) { mutableStateOf(config?.customArgs ?: "") }
+
+    // Re-read on download-queue changes too, so a completed BIOS download flips localPath and the
+    // "N of M downloaded" tally updates without needing to reselect the platform.
+    val downloadQueue by app.downloadQueue.collectAsState()
+    val firmware = remember(platform.id, library, downloadQueue) { app.firmwareForPlatform(platform.id) }
+    val firmwareOnDisk = firmware.count { it.localPath != null }
+
+    LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
+        item {
+            SettingsGroup("Emulator") {
+                SettingRow("Assigned emulator", "Which installed emulator runs this platform's games") {
+                    SettingsDropdown(config?.emulatorId ?: "", emuOptions) { id ->
+                        if (id.isBlank()) {
+                            app.clearPlatformEmulator(platform.id)
+                        } else {
+                            val emu = library.emulators.firstOrNull { it.id == id } ?: return@SettingsDropdown
+                            val core = if (emu.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH) EmulatorRegistry.defaultCore(platform.slug) else null
+                            app.setPlatformEmulator(platform.id, id, core)
+                        }
+                    }
+                }
+                if (assignedEmu != null && assignedEmu.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH) {
+                    SettingsDivider()
+                    SettingRow("RetroArch core", "The libretro core used for this platform") {
+                        val installed = remember(assignedEmu.id) { app.installedCores(assignedEmu.id) }
+                        val suggested = EmulatorRegistry.defaultCore(platform.slug)
+                        val coreOptions = (listOfNotNull(suggested) + installed).distinct()
+                        if (coreOptions.isEmpty()) {
+                            Text("No cores found", color = LocalRomMCartColors.current.onFaint, fontSize = Tokens.FontSm)
+                        } else {
+                            SettingsDropdown(config?.coreId ?: suggested ?: coreOptions.first(), coreOptions.map { it to it }) { core ->
+                                app.setPlatformEmulator(platform.id, assignedEmu.id, core)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsGroup("Directories & launch") {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    DirectoryFieldRow("ROM directory", romDir, "Defaults to the global ROMs folder") { romDir = it }
+                    FieldDivider()
+                    DirectoryFieldRow("Save directory", savesDir, "Defaults to the assigned emulator's saves folder") { savesDir = it }
+                    FieldDivider()
+                    DirectoryFieldRow("Save-state directory", statesDir, "Defaults to the assigned emulator's states folder") { statesDir = it }
+                    FieldDivider()
+                    LabeledField("Preferred file extension") {
+                        SmallTextField(ext, "e.g. chd (blank = automatic)") { ext = it }
+                    }
+                    FieldDivider()
+                    LabeledField("Custom launch arguments") {
+                        SmallTextField(args, if (config == null) "Assign an emulator first" else "Extra args appended at launch") { args = it }
+                    }
+                    FieldDivider()
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip("Save", false) {
+                            app.setPlatformOverrides(platform.id, romDir, savesDir, statesDir, ext, args)
+                        }
+                        FilterChip("Reset", false) {
+                            romDir = platform.customRomPath ?: ""
+                            savesDir = platform.customSavesPath ?: ""
+                            statesDir = platform.customStatesPath ?: ""
+                            ext = platform.preferredExtension ?: ""
+                            args = config?.customArgs ?: ""
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsGroup("BIOS / Firmware") {
+                if (firmware.isEmpty()) {
+                    SettingRow("No firmware on the server", "RomM has no BIOS/firmware files for this platform")
+                } else {
+                    SettingRow("BIOS / Firmware files", "$firmwareOnDisk of ${firmware.size} downloaded to the BIOS folder") {
+                        FilterChip("Download missing", false, enabled = firmwareOnDisk < firmware.size, outlined = true) {
+                            app.downloadFirmware(firmware.filter { it.localPath == null }, platform.slug)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsGroup("Library") {
+                SettingToggle(
+                    "Sync this platform",
+                    "Include this platform when syncing your library from RomM",
+                    platform.syncEnabled,
+                ) { app.setPlatformSyncEnabled(platform.id, !platform.syncEnabled) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DirectoryFieldRow(label: String, value: String, placeholder: String, onChange: (String) -> Unit) {
-    val colors = LocalRomMCartColors.current
-    Column {
-        Text(label, color = colors.onMuted, fontSize = Tokens.FontXs)
+    LabeledField(label) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 SmallTextField(value, placeholder, onChange)
@@ -1105,9 +1382,6 @@ private fun SmallTextField(value: String, placeholder: String, onChange: (String
         )
     }
 }
-
-private fun Modifier.clickableSimple(onClick: () -> Unit): Modifier =
-    this.hoverButton(onClick = onClick)
 
 @Composable
 private fun AppSyncSection(app: AppState) {
@@ -1157,46 +1431,6 @@ private fun AppSyncSection(app: AppState) {
             },
             onCancel = { showSyncMediaWarning = false },
         )
-    }
-}
-
-@Composable
-private fun PlatformSyncSection(app: AppState) {
-    val colors = LocalRomMCartColors.current
-    val progress by app.syncProgress.collectAsState()
-    val conn by app.connectionState.collectAsState()
-    val connected = conn is ConnectionState.Connected
-
-    var collections by remember { mutableStateOf<List<dev.rommcart.core.api.RomMCollection>>(emptyList()) }
-    var loadingCatalog by remember { mutableStateOf(false) }
-
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
-        SectionTitle("Platforms Sync Options")
-
-        if (!connected) {
-            Text("Connect to a server (Server tab) to choose platforms.", color = colors.onMuted)
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Toggle which platforms to keep in sync.", color = colors.onMuted, fontSize = Tokens.FontSm)
-                Box(Modifier.weight(1f))
-                FilterChip(if (loadingCatalog) "Loading..." else "Refresh from server", false) {
-                    if (!loadingCatalog) {
-                        loadingCatalog = true
-                        app.scope.launch {
-                            app.fetchServerCatalog().onSuccess { collections = it.collections }
-                            loadingCatalog = false
-                        }
-                    }
-                }
-                Box(Modifier.padding(start = 8.dp)) {
-                    FilterChip(if (progress.running) "Syncing..." else "Sync now", false) { if (!progress.running) app.syncLibrary() }
-                }
-            }
-            // Fills the rest of the view.
-            Box(Modifier.fillMaxWidth().weight(1f)) {
-                dev.rommcart.desktop.ui.screens.SyncSelectionPanel(app, collections, showHeader = true)
-            }
-        }
     }
 }
 
@@ -1251,6 +1485,25 @@ private fun SettingsDivider() {
     Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(1.dp).background(LocalRomMCartColors.current.onFaint.copy(alpha = 0.15f)))
 }
 
+/**
+ * A full-width hairline that lines up with field content. Unlike [SettingsDivider] it adds no inset of
+ * its own, so it aligns correctly when placed inside an already-padded field column (the emulator and
+ * platform settings panels).
+ */
+@Composable
+internal fun FieldDivider() {
+    Box(Modifier.fillMaxWidth().height(1.dp).background(LocalRomMCartColors.current.onFaint.copy(alpha = 0.15f)))
+}
+
+/** A field label sitting tightly above its full-width control — the stacked equivalent of a [SettingRow]. */
+@Composable
+private fun LabeledField(label: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, color = LocalRomMCartColors.current.onMuted, fontSize = Tokens.FontXs)
+        content()
+    }
+}
+
 /** A [SettingRow] whose control is a toggle switch. */
 @Composable
 private fun SettingToggle(title: String, description: String? = null, checked: Boolean, onToggle: () -> Unit) {
@@ -1262,7 +1515,7 @@ private fun SettingToggle(title: String, description: String? = null, checked: B
  * can also step values with Left/Right while the control is focused.
  */
 @Composable
-private fun <T> SettingsDropdown(selected: T, options: List<Pair<T, String>>, onSelect: (T) -> Unit) {
+internal fun <T> SettingsDropdown(selected: T, options: List<Pair<T, String>>, onSelect: (T) -> Unit) {
     val colors = LocalRomMCartColors.current
     var expanded by remember { mutableStateOf(false) }
     val label = options.firstOrNull { it.first == selected }?.second ?: selected.toString()
@@ -1312,7 +1565,7 @@ private fun <T> SettingsDropdown(selected: T, options: List<Pair<T, String>>, on
             modifier = anchorWidthModifier(anchorWidth, density),
         ) {
             options.forEach { (value, text) ->
-                DropdownMenuItem(text = { Text(text) }, onClick = { onSelect(value); expanded = false })
+                DropdownMenuItem(text = { Text(text, fontSize = Tokens.FontSm) }, onClick = { onSelect(value); expanded = false })
             }
         }
     }

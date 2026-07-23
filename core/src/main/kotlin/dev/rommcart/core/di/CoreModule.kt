@@ -66,10 +66,10 @@ val coreModule = module {
     single { LibrarySync(get(), get(), get(), get(), get(), get(), get()) }
     single { DownloadManager(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(named("appScope"))) }
     single { EmulatorDetector(get()) }
-    single { GameLauncher(get(), get(), get(), get()) }
+    single { GameLauncher(get(), get(), get(), get(), get()) }
     single { PlaySessionTracker(get(), get(), get(), get(), get(named("appScope"))) }
     single { AchievementService(get(), get(), get(), get()) }
-    single { SaveSyncEngine(get(), get(), get(), get(), get(), get(), get()) }
+    single { SaveSyncEngine(get(), get(), get(), get(), get(), get(), get(), get()) }
     single { SaveWatcher(get(), get(named("appScope"))) }
     single { BackgroundScheduler(get(), get(), get(), get(named("appScope"))) }
     single { StorageManager(get(), get()) }

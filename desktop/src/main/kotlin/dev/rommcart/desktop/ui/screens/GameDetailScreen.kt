@@ -31,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Adjust
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.DoNotDisturb
 import androidx.compose.material.icons.filled.EmojiEvents
@@ -93,6 +94,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,13 +127,13 @@ import dev.rommcart.desktop.ui.isFocused
 import dev.rommcart.desktop.ui.isHovered
 import dev.rommcart.desktop.ui.rememberInteraction
 
-private enum class DetailTab { OVERVIEW, FILES, MEDIA, ACHIEVEMENTS, SAVES, PERSONAL }
+private enum class DetailTab { OVERVIEW, FILES, MEDIA, ACHIEVEMENTS, SAVES, PERSONAL, SETTINGS }
 
 // Visual left-to-right order of the tab bar (matches DetailTabBar's specs, which differs from the
 // enum declaration order); trigger cycling walks this and clamps at the ends.
 private val DetailTabOrder = listOf(
     DetailTab.OVERVIEW, DetailTab.FILES, DetailTab.MEDIA,
-    DetailTab.PERSONAL, DetailTab.ACHIEVEMENTS, DetailTab.SAVES,
+    DetailTab.PERSONAL, DetailTab.ACHIEVEMENTS, DetailTab.SAVES, DetailTab.SETTINGS,
 )
 
 private fun DetailTab.step(delta: Int): DetailTab {
@@ -171,9 +173,17 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
         Text("Game not found", color = colors.onMuted, modifier = Modifier.padding(Tokens.RowPad)); return
     }
     // Opens on the tab chosen in Settings > Interface. Read once on entry so changing the preference
-    // doesn't yank the user off the tab they're currently reading.
+    // doesn't yank the user off the tab they're currently reading. With "Sticky Tab View" on, it instead
+    // reopens on the tab last viewed (carried across the key(gameId) that recreates this screen on
+    // Next/Previous) so game→game navigation stays on the same tab type.
     val settings by app.settingsFlow.collectAsState()
-    var tab by remember { mutableStateOf(settings.defaultGameDetailTab.toDetailTab()) }
+    var tab by remember {
+        val sticky = settings.stickyGameDetailTab
+        val remembered = if (sticky) app.lastGameDetailTabIndex?.let { DetailTab.entries.getOrNull(it) } else null
+        mutableStateOf(remembered ?: settings.defaultGameDetailTab.toDetailTab())
+    }
+    // Track the current tab so a later game (a fresh screen instance) can restore it when sticky is on.
+    androidx.compose.runtime.LaunchedEffect(tab) { app.lastGameDetailTabIndex = tab.ordinal }
     // After a trigger changes the tab, move focus onto that tab's title (so DOWN drops into content).
     val tabFocus = remember(gameId) { androidx.compose.ui.focus.FocusRequester() }
     var pendingTabFocus by remember { mutableStateOf(false) }
@@ -282,6 +292,7 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
                     DetailTab.ACHIEVEMENTS -> AchievementsTab(achievements)
                     DetailTab.SAVES -> SavesTab(app, game)
                     DetailTab.PERSONAL -> NotesTab(app, game) { loadedNoteCount = it }
+                    DetailTab.SETTINGS -> GameSettingsTab(app, game)
                 }
             }
         }
@@ -1120,7 +1131,153 @@ fun androidx.compose.foundation.layout.RowScope.SecondaryAction(label: String, i
     }
 }
 
-/** A tab spec: [tab] is null for not-yet-implemented (inactive) tabs, which render greyed & unclickable. */
+/**
+ * Per-game launch/save overrides. Everything defaults to (is inherited from) the platform's settings;
+ * a link opens that platform's Settings so the defaults can be edited in one place.
+ */
+@Composable
+private fun GameSettingsTab(app: AppState, game: Game) {
+    val colors = LocalRomMCartColors.current
+    val library by app.library.collectAsState()
+    val emulators = library.emulators
+    // A per-game emulator/core config isn't part of LibraryState, so changing it doesn't re-emit the
+    // library flow (StateFlow dedups equal values) and the dropdowns would stay stale until you leave and
+    // return. Bump this locally after an edit to force an immediate re-read.
+    var configRefresh by remember(game.id) { mutableStateOf(0) }
+    val gameConfig = remember(library, game.id, configRefresh) { app.gameConfig(game.id) }
+    val platformConfig = library.platformConfigs[game.platformId]
+    val platform = remember(library, game.platformId) { app.platformById(game.platformId) }
+
+    val inheritedEmu = platformConfig?.let { pc -> emulators.firstOrNull { it.id == pc.emulatorId } }
+    val inheritedEmuLabel = inheritedEmu?.name ?: "Auto-detect"
+    val assignedEmu = gameConfig?.let { gc -> emulators.firstOrNull { it.id == gc.emulatorId } }
+    // The emulator that actually runs this game: the game's own override, else the platform's default.
+    val effectiveEmu = assignedEmu ?: inheritedEmu
+    val emuOptions = remember(emulators, inheritedEmuLabel) {
+        listOf("" to "Inherit from platform ($inheritedEmuLabel)") + emulators.map { it.id to it.name }
+    }
+
+    // Locally re-read the game so a save-path change reflects immediately (like the emulator/core edits),
+    // keeping the Reset button and the (inherited) tag in sync without waiting on the async library reload.
+    val g = remember(library, game.id, configRefresh) { app.gameById(game.id) ?: game }
+    val savesInherited = g.customSavesPath.isNullOrBlank()
+    val effectiveSaveDir = g.customSavesPath?.takeIf { it.isNotBlank() }
+        ?: platform?.customSavesPath?.takeIf { it.isNotBlank() }
+        ?: effectiveEmu?.savesDir
+
+    // Any per-game override — emulator/core or save dir — enables Reset.
+    val hasOverride = gameConfig != null || !g.customSavesPath.isNullOrBlank()
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(start = Tokens.RowPad, end = Tokens.RowPad, top = 14.dp, bottom = Tokens.RowPad),
+        verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg),
+    ) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Emulator", color = colors.onBase, fontSize = Tokens.FontMd)
+                        Text("Which emulator runs this game", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 3.dp))
+                    }
+                    SettingsDropdown(gameConfig?.emulatorId ?: "", emuOptions) { id ->
+                        if (id.isBlank()) {
+                            app.clearGameEmulator(game.id)
+                        } else {
+                            val emu = emulators.firstOrNull { it.id == id } ?: return@SettingsDropdown
+                            val core = if (emu.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH) {
+                                dev.rommcart.core.emulator.EmulatorRegistry.defaultCore(game.platformSlug)
+                            } else {
+                                null
+                            }
+                            app.setGameEmulator(game.id, game.platformId, id, core)
+                        }
+                        configRefresh++
+                    }
+                }
+                // The core is selectable whenever the *effective* emulator is RetroArch — even when the
+                // emulator is inherited from the platform. Picking a core here materialises a per-game
+                // override pinned to that emulator.
+                if (effectiveEmu != null && effectiveEmu.kind == dev.rommcart.core.model.EmulatorKind.RETROARCH) {
+                    dev.rommcart.desktop.ui.screens.FieldDivider()
+                    val installed = remember(effectiveEmu.id) { app.installedCores(effectiveEmu.id) }
+                    val suggested = dev.rommcart.core.emulator.EmulatorRegistry.defaultCore(game.platformSlug)
+                    val coreOptions = (listOfNotNull(suggested) + installed).distinct()
+                    val currentCore = gameConfig?.coreId ?: platformConfig?.coreId ?: suggested ?: coreOptions.firstOrNull() ?: ""
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("RetroArch core", color = colors.onBase, fontSize = Tokens.FontMd)
+                            Text(
+                                if (gameConfig?.coreId != null) "The libretro core for this game" else "Inherited from platform — pick to override",
+                                color = colors.onFaint,
+                                fontSize = Tokens.FontXs,
+                                modifier = Modifier.padding(top = 3.dp),
+                            )
+                        }
+                        if (coreOptions.isEmpty()) {
+                            Text("No cores found", color = colors.onFaint, fontSize = Tokens.FontSm)
+                        } else {
+                            SettingsDropdown(currentCore, coreOptions.map { it to it }) { core ->
+                                app.setGameEmulator(game.id, game.platformId, effectiveEmu.id, core)
+                                configRefresh++
+                            }
+                        }
+                    }
+                }
+                // Save directory — under the core (or the emulator when there's no core), above Reset.
+                dev.rommcart.desktop.ui.screens.FieldDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Save directory", color = colors.onBase, fontSize = Tokens.FontMd)
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 3.dp)) {
+                            Text(
+                                effectiveSaveDir ?: "The emulator's default save folder",
+                                color = colors.onFaint,
+                                fontSize = Tokens.FontXs,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (savesInherited) {
+                                Text("(inherited)", color = colors.accent, fontSize = Tokens.FontXs, modifier = Modifier.padding(start = 6.dp))
+                            }
+                        }
+                    }
+                    FilterChip("Choose folder", false, outlined = true) {
+                        dev.rommcart.desktop.util.DirectoryPicker.pick("Select save folder", g.customSavesPath)?.let {
+                            app.setGameSavesPath(game.id, it)
+                            configRefresh++
+                        }
+                    }
+                }
+                // Reset lives at the bottom of this panel — clears every per-game override at once.
+                dev.rommcart.desktop.ui.screens.FieldDivider()
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Reset to platform defaults", color = colors.onBase, fontSize = Tokens.FontMd)
+                        Text("Clear this game's emulator, core and save overrides", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 3.dp))
+                    }
+                    FilterChip("Reset to Platform Defaults", false, enabled = hasOverride) {
+                        app.resetGameToPlatformDefaults(game.id)
+                        configRefresh++
+                    }
+                }
+            }
+        }
+
+        // A full-width panel that navigates to this game's platform Settings (the defaults it inherits).
+        GlassCard(Modifier.fillMaxWidth().clickable { app.openPlatformSettings(game.platformId) }) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Open Platform Settings", color = colors.onBase, fontSize = Tokens.FontMd)
+                    Text("Edit the defaults this game inherits", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 3.dp))
+                }
+                Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = colors.onMuted)
+            }
+        }
+    }
+}
+
 private data class TabSpec(val label: String, val tab: DetailTab?, val badge: String? = null)
 
 /**
@@ -1147,7 +1304,7 @@ private fun DetailTabBar(
         TabSpec("Notes", DetailTab.PERSONAL, if (noteCount > 0) "$noteCount" else null),
         TabSpec("Achievements", DetailTab.ACHIEVEMENTS, "${game.earnedAchievementCount}/${game.achievementCount}"),
         TabSpec("Save Data", DetailTab.SAVES, if (saveCount > 0) "$saveCount" else null),
-        TabSpec("Settings", null),
+        TabSpec("Settings", DetailTab.SETTINGS),
     )
     // Each tab reports its left/width (relative to this Box) so the single underline can slide + resize
     // to the selected tab, instead of the highlight vanishing and reappearing in place.

@@ -90,6 +90,9 @@ private val SCHEMA = listOf(
         logoPath TEXT,
         urlLogo TEXT,
         customRomPath TEXT,
+        customSavesPath TEXT,
+        customStatesPath TEXT,
+        preferredExtension TEXT,
         syncEnabled INTEGER NOT NULL DEFAULT 1
     )
     """,
@@ -144,6 +147,7 @@ private val SCHEMA = listOf(
         achievementCount INTEGER NOT NULL DEFAULT 0,
         earnedAchievementCount INTEGER NOT NULL DEFAULT 0,
         achievementsFetchedAt INTEGER,
+        customSavesPath TEXT,
         FOREIGN KEY(platformId) REFERENCES platforms(id) ON DELETE CASCADE
     )
     """,
@@ -308,6 +312,10 @@ private val MIGRATIONS = listOf(
     "ALTER TABLE games ADD COLUMN hasheousId INTEGER",
     "ALTER TABLE firmware ADD COLUMN isVerified INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE achievements ADD COLUMN type TEXT",
+    "ALTER TABLE platforms ADD COLUMN customSavesPath TEXT",
+    "ALTER TABLE platforms ADD COLUMN customStatesPath TEXT",
+    "ALTER TABLE platforms ADD COLUMN preferredExtension TEXT",
+    "ALTER TABLE games ADD COLUMN customSavesPath TEXT",
     // Our old hashes were SHA-1 (40 hex chars); the server uses MD5 (32). Null the stale SHA-1
     // values so comparisons don't perpetually mismatch. Length-guarded so these are idempotent
     // (the MIGRATIONS list re-runs every launch) and can never touch a real MD5 value.

@@ -12,6 +12,11 @@ data class Platform(
     val logoPath: String? = null,
     val urlLogo: String? = null,
     val customRomPath: String? = null,
+    /** Per-platform saves/states dir overrides; blank/null falls back to the assigned emulator's dirs. */
+    val customSavesPath: String? = null,
+    val customStatesPath: String? = null,
+    /** Preferred ROM file extension for launch selection; null falls back to per-game [Game.fsExtension]. */
+    val preferredExtension: String? = null,
     val syncEnabled: Boolean = true,
 )
 
@@ -73,6 +78,8 @@ data class Game(
     val achievementCount: Int = 0,
     val earnedAchievementCount: Int = 0,
     val achievementsFetchedAt: Long? = null,
+    /** Per-game save dir override; blank/null inherits the platform's (then the emulator's) save dir. */
+    val customSavesPath: String? = null,
 ) {
     val isDownloaded: Boolean get() = localPath != null
     val genreList: List<String> get() = genres.toPipeList()

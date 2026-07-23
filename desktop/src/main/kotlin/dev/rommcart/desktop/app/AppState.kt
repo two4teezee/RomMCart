@@ -126,6 +126,13 @@ class AppState(
     private data class NavEntry(val screen: Screen, val tab: Screen)
     private val backStack = ArrayDeque<NavEntry>()
 
+    /**
+     * Session memory for the "Sticky Tab View" preference: the DetailTab index the user last viewed in a
+     * game's detail view. Survives the key(gameId) that recreates the screen on Next/Previous, so the next
+     * game can open on the same tab. In-memory only (not persisted across restarts).
+     */
+    var lastGameDetailTabIndex: Int? = null
+
     /** The top-level tab currently being browsed; drilling into a game/collection keeps this tab. */
     private var currentTab: Screen = Screen.Home
     private val _activeTab = MutableStateFlow<Screen>(Screen.Home)
@@ -943,6 +950,20 @@ class AppState(
         reloadLibrary()
     }
 
+    /** Applies a specific per-platform sync selection (id -> enabled) in one pass, reloading once. */
+    fun setPlatformsSyncSelection(selection: Map<Long, Boolean>) {
+        var changed = false
+        platformDao.getAll().forEach { platform ->
+            val target = selection[platform.id] ?: return@forEach
+            if (platform.syncEnabled == target) return@forEach
+            platformDao.setSyncEnabled(platform.id, target)
+            if (!target) gameDao.deleteByPlatform(platform.id)
+            if (target) platformMediaToScrub.remove(platform.slug) else platformMediaToScrub.add(platform.slug)
+            changed = true
+        }
+        if (changed) reloadLibrary()
+    }
+
     fun toggleFollowedCollection(rommId: Long) {
         settings.update {
             val set = it.followedCollectionRommIds.toMutableSet()
@@ -972,6 +993,12 @@ class AppState(
         reloadLibrary()
     }
 
+    /** Persists edits to an existing emulator (executable, kind, cores/saves/states/system dirs). */
+    fun updateEmulator(emulator: Emulator) {
+        emulatorDao.upsert(emulator)
+        reloadLibrary()
+    }
+
     fun removeEmulator(id: String) {
         emulatorConfigDao.clearForEmulator(id)
         emulatorDao.delete(id)
@@ -983,8 +1010,10 @@ class AppState(
         reloadLibrary()
     }
 
-    fun setPlatformEmulator(platformId: Long, emulatorId: String, coreId: String?) {
-        emulatorConfigDao.setForPlatform(platformId, emulatorId, coreId, null)
+    fun setPlatformEmulator(platformId: Long, emulatorId: String, coreId: String?, customArgs: String? = null) {
+        // Preserve any existing custom args unless the caller explicitly supplies new ones.
+        val args = customArgs ?: emulatorConfigDao.getForPlatform(platformId)?.customArgs
+        emulatorConfigDao.setForPlatform(platformId, emulatorId, coreId, args?.takeIf { it.isNotBlank() })
         reloadLibrary()
     }
 
@@ -993,10 +1022,85 @@ class AppState(
         reloadLibrary()
     }
 
+    /**
+     * Persists the per-platform directory/behaviour overrides in one shot (a single library reload):
+     * ROM/saves/states dir overrides, preferred file extension, and the custom launch args on the
+     * platform's existing emulator assignment (args are ignored when the platform is unassigned).
+     * Blank strings are stored as null (i.e. "fall back to the default").
+     */
+    fun setPlatformOverrides(
+        platformId: Long,
+        romPath: String?,
+        savesPath: String?,
+        statesPath: String?,
+        preferredExtension: String?,
+        customArgs: String?,
+    ) {
+        platformDao.setCustomRomPath(platformId, romPath?.takeIf { it.isNotBlank() })
+        platformDao.setCustomSavesPath(platformId, savesPath?.takeIf { it.isNotBlank() })
+        platformDao.setCustomStatesPath(platformId, statesPath?.takeIf { it.isNotBlank() })
+        platformDao.setPreferredExtension(platformId, preferredExtension?.takeIf { it.isNotBlank() })
+        emulatorConfigDao.getForPlatform(platformId)?.let { cfg ->
+            emulatorConfigDao.setForPlatform(platformId, cfg.emulatorId, cfg.coreId, customArgs?.takeIf { it.isNotBlank() })
+        }
+        reloadLibrary()
+    }
+
     fun platformConfig(platformId: Long): dev.rommcart.core.model.EmulatorConfig? =
         emulatorConfigDao.getForPlatform(platformId)
 
     fun installedCores(emulatorId: String): List<String> = gameLauncher.listInstalledCores(emulatorId)
+
+    // -- Per-game overrides (Game Detail > Settings) -------------------------
+
+    /** The game's explicit emulator/core assignment, or null when it inherits the platform's. */
+    fun gameConfig(gameId: Long): dev.rommcart.core.model.EmulatorConfig? =
+        emulatorConfigDao.getForGame(gameId)
+
+    /** Assigns an emulator (+ optional core) to a single game, overriding the platform default. */
+    fun setGameEmulator(gameId: Long, platformId: Long, emulatorId: String, coreId: String?) {
+        // Preserve any existing per-game custom args.
+        val args = emulatorConfigDao.getForGame(gameId)?.customArgs
+        emulatorConfigDao.setForGame(gameId, platformId, emulatorId, coreId, args?.takeIf { it.isNotBlank() })
+        reloadLibrary()
+    }
+
+    /** Clears the game's emulator override so it inherits the platform assignment again. */
+    fun clearGameEmulator(gameId: Long) {
+        emulatorConfigDao.clearForGame(gameId)
+        reloadLibrary()
+    }
+
+    /** Sets (blank = clear) the game-specific save dir override. */
+    fun setGameSavesPath(gameId: Long, path: String?) {
+        gameDao.setCustomSavesPath(gameId, path?.takeIf { it.isNotBlank() })
+        reloadLibrary()
+    }
+
+    /** Clears all per-game overrides (emulator/core + save dir) so the game inherits the platform again. */
+    fun resetGameToPlatformDefaults(gameId: Long) {
+        emulatorConfigDao.clearForGame(gameId)
+        gameDao.setCustomSavesPath(gameId, null)
+        reloadLibrary()
+    }
+
+    // Deep-link: one-shot signal that a platform's detail view should open on its Settings tab (used by
+    // the "Open Platform Settings" link on a game's Settings tab).
+    private var pendingPlatformSettingsId: Long? = null
+
+    fun openPlatformSettings(platformId: Long) {
+        pendingPlatformSettingsId = platformId
+        navigate(Screen.PlatformLibrary(platformId))
+    }
+
+    /** True (once) if the given platform was navigated to via [openPlatformSettings]; clears the signal. */
+    fun takePlatformSettingsRequest(platformId: Long): Boolean {
+        if (pendingPlatformSettingsId == platformId) {
+            pendingPlatformSettingsId = null
+            return true
+        }
+        return false
+    }
 
     fun resolveConflict(record: dev.rommcart.core.model.SaveSyncRecord, keepLocal: Boolean) {
         scope.launch { saveSyncEngine.resolveConflict(record, keepLocal) }
@@ -1021,6 +1125,30 @@ class AppState(
 
     fun setConcurrentDownloads(count: Int) {
         settings.update { it.copy(maxConcurrentDownloads = count.coerceIn(1, 8)) }
+    }
+
+    /**
+     * Scans the RomMCart ROM/BIOS directories for files already on disk and marks the matching library
+     * games/firmware as installed — for a fresh install or after a desync, where the files exist but
+     * weren't recorded. Never downloads or deletes anything.
+     */
+    fun scanRomDirectories() {
+        scope.launch(Dispatchers.IO) {
+            val result = downloadManager.scanInstalledFromDisk()
+            reloadLibrary()
+            val msg = if (result.gamesMatched == 0 && result.firmwareMatched == 0) {
+                "No unlinked games or BIOS files found on disk"
+            } else {
+                val games = "${result.gamesMatched} game" + (if (result.gamesMatched == 1) "" else "s")
+                val bios = if (result.firmwareMatched > 0) {
+                    " and ${result.firmwareMatched} BIOS file" + (if (result.firmwareMatched == 1) "" else "s")
+                } else {
+                    ""
+                }
+                "Matched $games$bios"
+            }
+            showToast(msg)
+        }
     }
 
     fun completeFirstRun() {

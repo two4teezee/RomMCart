@@ -4,6 +4,7 @@ import dev.rommcart.core.db.EmulatorConfigDao
 import dev.rommcart.core.db.EmulatorDao
 import dev.rommcart.core.db.GameDao
 import dev.rommcart.core.db.GameFileDao
+import dev.rommcart.core.db.PlatformDao
 import dev.rommcart.core.model.Emulator
 import dev.rommcart.core.model.EmulatorKind
 import dev.rommcart.core.model.Game
@@ -28,6 +29,7 @@ class GameLauncher(
     private val gameFileDao: GameFileDao,
     private val emulatorDao: EmulatorDao,
     private val configDao: EmulatorConfigDao,
+    private val platformDao: PlatformDao,
 ) {
     /** Launches [game], optionally with an explicit disc file already chosen. */
     fun launch(game: Game, chosenDiscPath: String? = null): LaunchResult {
@@ -65,8 +67,14 @@ class GameLauncher(
         if (chosenDiscPath != null) return chosenDiscPath
         game.m3uPath?.let { if (File(it).exists()) return it }
         game.localPath?.let { if (File(it).exists()) return it }
-        // Fall back to first available disc.
-        return gameFileDao.getByGame(game.id).firstOrNull { it.localPath != null && File(it.localPath!!).exists() }?.localPath
+        // Fall back to an available disc, preferring one that matches the platform's preferred extension.
+        val candidates = gameFileDao.getByGame(game.id).filter { it.localPath != null && File(it.localPath!!).exists() }
+        val preferred = platformDao.getById(game.platformId)?.preferredExtension
+            ?.takeIf { it.isNotBlank() }?.lowercase()?.removePrefix(".")
+        if (preferred != null) {
+            candidates.firstOrNull { File(it.localPath!!).extension.lowercase() == preferred }?.let { return it.localPath }
+        }
+        return candidates.firstOrNull()?.localPath
     }
 
     private fun autoSelectEmulator(platformSlug: String): Emulator? =

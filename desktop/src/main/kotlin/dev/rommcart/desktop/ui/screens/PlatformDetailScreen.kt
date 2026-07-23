@@ -101,7 +101,10 @@ fun PlatformDetailScreen(app: AppState, platformId: Long) {
     val onDiskBytes = remember(visibleGames) { visibleGames.sumOf { it.fileSizeBytes ?: 0L } }
     val firmwareCount = remember(library, platformId) { app.firmwareForPlatform(platformId).size }
 
-    var tab by remember(platformId) { mutableStateOf(PlatformTab.LIBRARY) }
+    // Opens on the Settings tab when arrived via a game's "Open Platform Settings" link, else Library.
+    var tab by remember(platformId) {
+        mutableStateOf(if (app.takePlatformSettingsRequest(platformId)) PlatformTab.SETTINGS else PlatformTab.LIBRARY)
+    }
     var confirmDownloadAll by remember(platformId) { mutableStateOf(false) }
     // Triggers step between tabs (matching the game detail view); left/right clamps at the ends.
     dev.rommcart.desktop.input.ScreenInputHandler {
@@ -171,7 +174,12 @@ fun PlatformDetailScreen(app: AppState, platformId: Long) {
                         modifier = Modifier.fillMaxSize(),
                     )
                     PlatformTab.FIRMWARE -> FirmwareTab(app, platform)
-                    PlatformTab.SETTINGS -> PlaceholderTab("Platform settings coming soon.")
+                    PlatformTab.SETTINGS -> PlatformSettingsPanel(
+                        app,
+                        platform,
+                        library,
+                        Modifier.fillMaxSize().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = 14.dp, bottom = Tokens.RowPad),
+                    )
                 }
             }
         }
@@ -471,14 +479,6 @@ private fun FirmwareBadge(text: String, tint: Color, icon: ImageVector? = null) 
     ) {
         if (icon != null) Icon(icon, null, tint = tint, modifier = Modifier.size(12.dp))
         Text(text, color = tint, fontSize = Tokens.FontXs)
-    }
-}
-
-@Composable
-private fun PlaceholderTab(text: String) {
-    val colors = LocalRomMCartColors.current
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text, color = colors.onMuted, fontSize = Tokens.FontMd)
     }
 }
 

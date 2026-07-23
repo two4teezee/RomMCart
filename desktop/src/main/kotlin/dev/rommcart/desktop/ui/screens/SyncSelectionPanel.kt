@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.rommcart.core.api.RomMCollection
+import dev.rommcart.core.model.Platform
 import dev.rommcart.desktop.app.AppState
 import dev.rommcart.desktop.theme.GlassCard
 import dev.rommcart.desktop.theme.LocalRomMCartColors
@@ -43,77 +44,122 @@ fun SyncSelectionPanel(
     collections: List<RomMCollection>,
     modifier: Modifier = Modifier,
     showHeader: Boolean = true,
+    // Flat mode renders the rows directly (no GlassCard wrapper, no internal scroll) so they sit inside
+    // an existing settings group/card and an outer scroll drives the page. The default is a
+    // self-contained scrollable card list (first-run).
+    flat: Boolean = false,
+    // Staged-selection hooks. When both are provided, platform checkboxes reflect [platformChecked]
+    // (a caller-held pending selection) and toggling calls [onPlatformToggle] instead of persisting
+    // immediately. When null, toggles apply straight to each platform's saved syncEnabled flag.
+    platformChecked: ((Platform) -> Boolean)? = null,
+    onPlatformToggle: ((Long, Boolean) -> Unit)? = null,
 ) {
-    val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     val settings by app.settingsFlow.collectAsState()
     val followed = settings.followedCollectionRommIds.toSet()
 
     val platforms = library.platforms.filter { it.romCount > 0 }
     val selectableCollections = collections.filter { it.id != null && it.romCount > 0 }
-    val listState = rememberLazyListState()
 
+    if (flat) {
+        Column(modifier.fillMaxWidth()) {
+            SyncSelectionContent(app, platforms, selectableCollections, followed, showHeader, flat = true, platformChecked, onPlatformToggle)
+        }
+        return
+    }
+
+    val listState = rememberLazyListState()
     Box(modifier.fillMaxWidth()) {
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(end = 14.dp),
             state = listState,
             verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd),
         ) {
-            if (showHeader) {
-                item {
-                    val enabledCount = platforms.count { it.syncEnabled }
-                    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Platforms ($enabledCount/${platforms.size})", color = colors.onBase, fontWeight = FontWeight.SemiBold)
-                        Box(Modifier.weight(1f))
-                        FilterChip("All", false) { app.setAllPlatformsSyncEnabled(true) }
-                        Box(Modifier.padding(start = 6.dp)) { FilterChip("None", false) { app.setAllPlatformsSyncEnabled(false) } }
-                    }
-                }
-            }
-
-            if (platforms.isEmpty()) {
-                item { Text("No platforms with games found on the server.", color = colors.onMuted) }
-            } else {
-                // All platforms in one panel, separated by dividers.
-                item {
-                    GlassCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.fillMaxWidth()) {
-                            platforms.forEachIndexed { i, platform ->
-                                if (i > 0) SyncDivider()
-                                SyncRow(platform.displayName, "${platform.romCount} games", platform.syncEnabled) { app.setPlatformSyncEnabled(platform.id, it) }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (selectableCollections.isNotEmpty()) {
-                item {
-                    Text(
-                        "Collections",
-                        color = colors.onBase,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-                    )
-                }
-                item {
-                    GlassCard(Modifier.fillMaxWidth()) {
-                        Column(Modifier.fillMaxWidth()) {
-                            selectableCollections.forEachIndexed { i, collection ->
-                                val id = collection.id!!
-                                if (i > 0) SyncDivider()
-                                SyncRow(collection.name, "${collection.romCount} games", id in followed) { app.toggleFollowedCollection(id) }
-                            }
-                        }
-                    }
+            item {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Tokens.SpaceMd)) {
+                    SyncSelectionContent(app, platforms, selectableCollections, followed, showHeader, flat = false, platformChecked, onPlatformToggle)
                 }
             }
         }
-
         VerticalScrollbar(
             adapter = rememberScrollbarAdapter(listState),
             modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
         )
+    }
+}
+
+/**
+ * The platform + collection selection rows. In card mode ([flat] = false) each list sits in its own
+ * [GlassCard]; in flat mode the rows are emitted directly (with dividers) to sit inside a caller's card,
+ * with the section headers padded to line up with [SyncRow]'s content.
+ */
+@Composable
+private fun SyncSelectionContent(
+    app: AppState,
+    platforms: List<Platform>,
+    selectableCollections: List<RomMCollection>,
+    followed: Set<Long>,
+    showHeader: Boolean,
+    flat: Boolean,
+    platformChecked: ((Platform) -> Boolean)?,
+    onPlatformToggle: ((Long, Boolean) -> Unit)?,
+) {
+    val colors = LocalRomMCartColors.current
+
+    fun isEnabled(platform: Platform) = platformChecked?.invoke(platform) ?: platform.syncEnabled
+
+    // Wraps a list of rows in a GlassCard (card mode) or emits them as-is (flat mode).
+    @Composable
+    fun rowList(rows: @Composable () -> Unit) {
+        if (flat) rows() else GlassCard(Modifier.fillMaxWidth()) { Column(Modifier.fillMaxWidth()) { rows() } }
+    }
+
+    if (showHeader) {
+        val enabledCount = platforms.count { isEnabled(it) }
+        Row(
+            Modifier.fillMaxWidth().padding(
+                horizontal = if (flat) 16.dp else 0.dp,
+                vertical = if (flat) 12.dp else 0.dp,
+            ).padding(bottom = if (flat) 0.dp else 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Platforms ($enabledCount/${platforms.size})", color = colors.onBase, fontWeight = FontWeight.SemiBold)
+            Box(Modifier.weight(1f))
+            FilterChip("All", false) { app.setAllPlatformsSyncEnabled(true) }
+            Box(Modifier.padding(start = 6.dp)) { FilterChip("None", false) { app.setAllPlatformsSyncEnabled(false) } }
+        }
+        if (flat) SyncDivider()
+    }
+
+    if (platforms.isEmpty()) {
+        Text("No platforms with games found on the server.", color = colors.onMuted, modifier = if (flat) Modifier.padding(16.dp) else Modifier)
+    } else {
+        rowList {
+            platforms.forEachIndexed { i, platform ->
+                if (i > 0) SyncDivider()
+                SyncRow(platform.displayName, "${platform.romCount} games", isEnabled(platform)) { enabled ->
+                    if (onPlatformToggle != null) onPlatformToggle(platform.id, enabled) else app.setPlatformSyncEnabled(platform.id, enabled)
+                }
+            }
+        }
+    }
+
+    if (selectableCollections.isNotEmpty()) {
+        if (flat) SyncDivider()
+        Text(
+            "Collections",
+            color = colors.onBase,
+            fontWeight = FontWeight.SemiBold,
+            modifier = if (flat) Modifier.padding(horizontal = 16.dp, vertical = 12.dp) else Modifier.padding(top = 8.dp, bottom = 4.dp),
+        )
+        if (flat) SyncDivider()
+        rowList {
+            selectableCollections.forEachIndexed { i, collection ->
+                val id = collection.id!!
+                if (i > 0) SyncDivider()
+                SyncRow(collection.name, "${collection.romCount} games", id in followed) { app.toggleFollowedCollection(id) }
+            }
+        }
     }
 }
 

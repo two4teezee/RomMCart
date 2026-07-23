@@ -11,6 +11,7 @@ import dev.rommcart.core.api.SyncNegotiateSave
 import dev.rommcart.core.db.EmulatorConfigDao
 import dev.rommcart.core.db.EmulatorDao
 import dev.rommcart.core.db.GameDao
+import dev.rommcart.core.db.PlatformDao
 import dev.rommcart.core.db.SaveSyncDao
 import dev.rommcart.core.emulator.EmulatorRegistry
 import dev.rommcart.core.model.Emulator
@@ -39,6 +40,7 @@ class SaveSyncEngine(
     private val gameDao: GameDao,
     private val emulatorDao: EmulatorDao,
     private val configDao: EmulatorConfigDao,
+    private val platformDao: PlatformDao,
     private val saveSyncDao: SaveSyncDao,
     private val activityLog: dev.rommcart.core.activity.ActivityLog,
 ) {
@@ -74,8 +76,24 @@ class SaveSyncEngine(
      */
     private fun emulatorFor(game: Game): Emulator? {
         val cfg = configDao.getForGame(game.id) ?: configDao.getForPlatform(game.platformId)
-        cfg?.let { c -> emulatorDao.getById(c.emulatorId)?.let { return it } }
-        return EmulatorRegistry.autoSelect(game.platformSlug, emulatorDao.getAll())
+        val base = cfg?.let { c -> emulatorDao.getById(c.emulatorId) }
+            ?: EmulatorRegistry.autoSelect(game.platformSlug, emulatorDao.getAll())
+        return base?.let { withSaveDirOverrides(game, it) }
+    }
+
+    /**
+     * Applies the effective saves/states dir overrides onto [emulator], so every handler lookup
+     * ([SaveHandler.findLocal] / [SaveHandler.targetDir], which read the emulator's dirs) honors them
+     * transparently. Precedence for saves: per-game override → per-platform override → the emulator's own
+     * dir. States use the per-platform override (there's no per-game states override).
+     */
+    private fun withSaveDirOverrides(game: Game, emulator: Emulator): Emulator {
+        val platform = platformDao.getById(game.platformId)
+        val saves = game.customSavesPath?.takeIf { it.isNotBlank() }
+            ?: platform?.customSavesPath?.takeIf { it.isNotBlank() }
+            ?: emulator.savesDir
+        val states = platform?.customStatesPath?.takeIf { it.isNotBlank() } ?: emulator.statesDir
+        return emulator.copy(savesDir = saves, statesDir = states)
     }
 
     /** True only when the user explicitly assigned an emulator (per-game or per-platform) — as opposed to [emulatorFor]'s auto-selected fallback. */

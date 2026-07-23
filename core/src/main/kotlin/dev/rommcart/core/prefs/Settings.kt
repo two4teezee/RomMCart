@@ -94,6 +94,8 @@ data class AppSettings(
     // Interface
     /** Which tab the detailed game view lands on when a game is opened. */
     val defaultGameDetailTab: GameDetailTab = GameDetailTab.OVERVIEW,
+    /** When on, opening another game (via Next/Previous, etc.) keeps whatever detail tab you were on. */
+    val stickyGameDetailTab: Boolean = false,
     /** Show the back/forward history arrows in the nav rail. */
     val navRailArrowsEnabled: Boolean = true,
     /** Relative size of game box art in the library grid and home rails. */
