@@ -134,7 +134,7 @@ fun WidgetIconButton(
                 .clip(CircleShape)
                 .background(if (focused) colors.surfaceStrong else colors.surface)
                 .hoverHighlight(hovered && !focused)
-                .highlightBorder(focused, CircleShape, colors.onMuted.copy(alpha = 0.4f))
+                .highlightBorder(focused, CircleShape, colors.outline)
                 .focusItem(interactionSource, onConfirm = onClick),
             contentAlignment = Alignment.Center,
         ) {

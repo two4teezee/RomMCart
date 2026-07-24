@@ -97,16 +97,32 @@ private enum class SettingsSection(val label: String) {
     SERVER("Server"), STORAGE("Storage"), DISPLAY("Theme"), INTERFACE("Interface"), WIDGETS("Widgets"), EMULATORS("Emulators"), PLATFORM("Platform Settings"), APP_SYNC("App Sync Options")
 }
 
+/** Step to the adjacent settings section (LT/RT), clamped at the ends — mirrors the game/platform tabs. */
+private fun SettingsSection.step(delta: Int): SettingsSection {
+    val order = SettingsSection.entries
+    return order[(ordinal + delta).coerceIn(0, order.lastIndex)]
+}
+
 @Composable
 fun SettingsScreen(app: AppState) {
     dev.rommcart.desktop.ui.hints.ScreenHints(
         dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.LB_RB to "Section",
+        dev.rommcart.desktop.input.InputButton.LT_RT to "Tabs",
         dev.rommcart.desktop.input.InputButton.B to "Back",
         dev.rommcart.desktop.input.InputButton.A to "Change",
     )
     val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     var section by remember { mutableStateOf(SettingsSection.SERVER) }
+    // Triggers (LT/RT) step between the settings tabs, matching the game/platform detail views.
+    dev.rommcart.desktop.input.ScreenInputHandler {
+        when (it) {
+            dev.rommcart.desktop.input.InputEvent.TRIGGER_LEFT -> { section = section.step(-1); true }
+            dev.rommcart.desktop.input.InputEvent.TRIGGER_RIGHT -> { section = section.step(1); true }
+            else -> false
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         // Backdrop (a random platform icon at 300%) is drawn by the window-level BackdropLayer.
@@ -140,7 +156,6 @@ private fun SidebarItem(label: String, active: Boolean, onClick: () -> Unit) {
     val hovered = interaction.isHovered()
     Box(
         Modifier.fillMaxWidth()
-            .focusGlow(interaction, RoundedCornerShape(Tokens.RadiusCard))
             .clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (active || focused) colors.surfaceStrong else Color.Transparent)
             // Subtle mouse-hover veil (mouse modality only), matching the nav rail items.
@@ -148,7 +163,13 @@ private fun SidebarItem(label: String, active: Boolean, onClick: () -> Unit) {
             .focusItem(interaction, onConfirm = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
-        Text(label, color = if (active) colors.primary else colors.onMuted)
+        // Selected uses onBase (always readable) + weight for emphasis, not `primary` — a custom accent
+        // can be near-white and would be unreadable on the light-theme surfaceStrong fill. Matches the nav rail.
+        Text(
+            label,
+            color = if (active) colors.onBase else colors.onMuted,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+        )
     }
 }
 
@@ -289,17 +310,16 @@ private fun StorageSection(app: AppState) {
                 SettingsDivider()
                 SettingRow("BIOS directory", settings.effectiveBiosDir) { FilterChip("Change", false) { choose(StorageDir.BIOS, settings.effectiveBiosDir) } }
                 SettingsDivider()
-                SettingRow("Image cache", settings.effectiveImageCacheDir) { FilterChip("Change", false) { choose(StorageDir.IMAGES, settings.effectiveImageCacheDir) } }
+                SettingRow("Media cache", settings.effectiveImageCacheDir) { FilterChip("Change", false) { choose(StorageDir.IMAGES, settings.effectiveImageCacheDir) } }
             }
         }
         item {
             SettingsGroup("Local files") {
                 SettingRow(
-                    "Scan for existing files",
+                    "Scan RomMCart Directories for Existing Games and BIOS Files",
                     "Match games and BIOS already in the RomMCart folders (e.g. a fresh install or after a desync) and mark them installed",
-                )
-                Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
-                    FilterChip("Scan RomMCart Directories for Games and BIOS Files", false, outlined = true) { app.scanRomDirectories() }
+                ) {
+                    FilterChip("Scan", false, outlined = true) { app.scanRomDirectories() }
                 }
             }
         }
@@ -536,7 +556,7 @@ private fun PreviewPill(label: String) {
             .clip(pill)
             .background(if (focused) colors.surfaceStrong else colors.surface)
             .hoverHighlight(hovered && !focused)
-            .highlightBorder(focused, pill, colors.onMuted.copy(alpha = 0.4f))
+            .highlightBorder(focused, pill, colors.outline)
             .focusItem(interaction, onConfirm = {})
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -560,7 +580,7 @@ private fun PreviewCircle(icon: ImageVector) {
             .clip(CircleShape)
             .background(if (focused) colors.surfaceStrong else colors.surface)
             .hoverHighlight(hovered && !focused)
-            .highlightBorder(focused, CircleShape, colors.onMuted.copy(alpha = 0.4f))
+            .highlightBorder(focused, CircleShape, colors.outline)
             .focusItem(interaction, onConfirm = {}),
         contentAlignment = Alignment.Center,
     ) {
@@ -650,7 +670,7 @@ private fun ColorSlider(label: String, colorHex: String?, resetLabel: String, on
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text(label, color = colors.onBase, fontSize = Tokens.FontMd)
             if (current != null) {
-                Box(Modifier.size(20.dp).clip(CircleShape).background(current).border(1.dp, colors.onMuted.copy(alpha = 0.4f), CircleShape))
+                Box(Modifier.size(20.dp).clip(CircleShape).background(current).border(1.dp, colors.outline, CircleShape))
             } else {
                 Text(resetLabel, color = colors.onFaint, fontSize = Tokens.FontSm)
             }
@@ -742,8 +762,8 @@ private fun ChannelSlider(
                 val x = (position.coerceIn(0f, 1f) * travel).roundToInt()
                 Box(
                     Modifier.offset { IntOffset(x, 0) }.size(thumbWidth, 28.dp)
-                        .background(Color.White, RoundedCornerShape(3.dp))
-                        .border(2.dp, Color.Black.copy(alpha = 0.35f), RoundedCornerShape(3.dp)),
+                        .background(Color.White, RoundedCornerShape(Tokens.RadiusBar))
+                        .border(2.dp, Color.Black.copy(alpha = 0.35f), RoundedCornerShape(Tokens.RadiusBar)),
                 )
             }
         }
@@ -770,7 +790,7 @@ private fun InterfaceSection(app: AppState) {
                 }
                 SettingsDivider()
                 SettingToggle(
-                    "Do Not Crop Box Art",
+                    "Show full box art",
                     "Show every cover whole at a shared height — covers keep their natural width instead of being cropped",
                     settings.doNotCropBoxArt,
                 ) { app.settings.update { it.copy(doNotCropBoxArt = !it.doNotCropBoxArt) } }
@@ -779,7 +799,7 @@ private fun InterfaceSection(app: AppState) {
         item {
             SettingsGroup("Navigation") {
                 SettingToggle(
-                    "Back / forward arrows",
+                    "Show navigation arrows",
                     "Show the history arrows in the navigation rail",
                     settings.navRailArrowsEnabled,
                 ) { app.settings.update { it.copy(navRailArrowsEnabled = !it.navRailArrowsEnabled) } }
@@ -794,7 +814,7 @@ private fun InterfaceSection(app: AppState) {
                 }
                 SettingsDivider()
                 SettingToggle(
-                    "Sticky Tab View",
+                    "Sticky tab view",
                     "Opening another game (Next/Previous, etc.) keeps the tab you were on instead of the default",
                     settings.stickyGameDetailTab,
                 ) { app.settings.update { it.copy(stickyGameDetailTab = !it.stickyGameDetailTab) } }
@@ -1265,7 +1285,7 @@ internal fun PlatformSettingsPanel(
 
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
         item {
-            SettingsGroup("Emulator") {
+            SettingsGroup() {
                 SettingRow("Assigned emulator", "Which installed emulator runs this platform's games") {
                     SettingsDropdown(config?.emulatorId ?: "", emuOptions) { id ->
                         if (id.isBlank()) {
@@ -1340,12 +1360,22 @@ internal fun PlatformSettingsPanel(
             }
         }
         item {
+            val syncProgress by app.syncProgress.collectAsState()
             SettingsGroup("Library") {
                 SettingToggle(
                     "Sync this platform",
                     "Include this platform when syncing your library from RomM",
                     platform.syncEnabled,
                 ) { app.setPlatformSyncEnabled(platform.id, !platform.syncEnabled) }
+                SettingsDivider()
+                SettingRow(
+                    "Sync now",
+                    "Pull this platform's games from RomM without syncing the rest of your library",
+                ) {
+                    FilterChip(if (syncProgress.running) "Syncing..." else "Sync", false) {
+                        if (!syncProgress.running) app.syncPlatform(platform.id)
+                    }
+                }
             }
         }
     }
@@ -1504,10 +1534,34 @@ private fun LabeledField(label: String, content: @Composable ColumnScope.() -> U
     }
 }
 
-/** A [SettingRow] whose control is a toggle switch. */
+/**
+ * A [SettingRow] whose control is a toggle switch. The switch sits inside a focusable pill that carries
+ * the same resting border + accent-on-focus + focus glow as the app's buttons, so it's clear when a
+ * controller/keyboard is on it. The [Switch] itself is display-only (`onCheckedChange = null`) — the pill
+ * owns the click/confirm, so a mouse tap doesn't double-toggle.
+ */
 @Composable
 private fun SettingToggle(title: String, description: String? = null, checked: Boolean, onToggle: () -> Unit) {
-    SettingRow(title, description) { Switch(checked = checked, onCheckedChange = { onToggle() }) }
+    val colors = LocalRomMCartColors.current
+    val interaction = rememberInteraction()
+    val focused = interaction.isHighlighted()
+    val shape = RoundedCornerShape(Tokens.RadiusPill)
+    SettingRow(title, description) {
+        Box(
+            Modifier
+                // Hug the ~52x32 Material3 track. Pinning the height also defeats the Switch's 48dp minimum
+                // touch target, which otherwise inflates this box and leaves the border floating well
+                // above/below the visible track (the source of the "not hugging" gap).
+                .height(34.dp)
+                .focusGlow(interaction, shape)
+                .clip(shape)
+                .highlightBorder(focused, shape, colors.outline)
+                .focusItem(interaction, onConfirm = onToggle),
+            contentAlignment = Alignment.Center,
+        ) {
+            Switch(checked = checked, onCheckedChange = null)
+        }
+    }
 }
 
 /**
@@ -1550,7 +1604,7 @@ internal fun <T> SettingsDropdown(selected: T, options: List<Pair<T, String>>, o
                 .clip(shape)
                 .background(if (focused) colors.surfaceStrong else colors.surface)
                 .hoverHighlight(hovered && !focused)
-                .highlightBorder(focused, shape, colors.onMuted.copy(alpha = 0.4f))
+                .highlightBorder(focused, shape, colors.outline)
                 .focusItem(interaction, onConfirm = { expanded = true })
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,

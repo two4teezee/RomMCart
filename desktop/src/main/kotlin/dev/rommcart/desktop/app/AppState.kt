@@ -418,6 +418,20 @@ class AppState(
         }
     }
 
+    /** Syncs a single platform's ROMs from the server, leaving the rest of the library untouched. */
+    fun syncPlatform(platformId: Long) {
+        scope.launch {
+            val name = platformById(platformId)?.displayName
+            librarySync.syncPlatform(platformId)
+                .onSuccess {
+                    imageCache.refreshMissing()
+                    reloadLibrary()
+                    showToast(if (name != null) "$name synced" else "Platform synced")
+                }
+                .onFailure { showToast("Sync failed: ${it.message}") }
+        }
+    }
+
     private val _syncingDownloaded = MutableStateFlow(false)
     val syncingDownloaded: StateFlow<Boolean> = _syncingDownloaded.asStateFlow()
 

@@ -37,10 +37,12 @@ import dev.rommcart.core.api.ConnectionState
 import dev.rommcart.core.api.DeviceAuthChallenge
 import dev.rommcart.core.storage.StorageDir
 import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.app.Screen
 import dev.rommcart.desktop.theme.GlassPanel
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.highlightBorder
 import dev.rommcart.desktop.ui.isFocused
 import dev.rommcart.desktop.ui.rememberInteraction
 import dev.rommcart.desktop.util.DirectoryPicker
@@ -52,9 +54,17 @@ private enum class WizardStep { STORAGE, CONNECT, SYNC }
 
 @Composable
 fun FirstRunScreen(app: AppState) {
+    // "Reconfigure" (Settings > Server) reuses this wizard once the app is already set up, so offer a way
+    // back out. A genuine first run (firstRunComplete == false) has nowhere to return to — no cancel then.
+    // Stable for this screen's lifetime: completeFirstRun() flips the flag and navigates away.
+    val canCancel = remember { app.settingsFlow.value.firstRunComplete }
+    val cancel = { if (!app.back()) app.goTop(Screen.Settings) }
     dev.rommcart.desktop.ui.hints.ScreenHints(
-        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
-        dev.rommcart.desktop.input.InputButton.A to "Select",
+        *buildList {
+            add(dev.rommcart.desktop.input.InputButton.DPAD to "Navigate")
+            if (canCancel) add(dev.rommcart.desktop.input.InputButton.B to "Cancel")
+            add(dev.rommcart.desktop.input.InputButton.A to "Select")
+        }.toTypedArray(),
     )
     val colors = LocalRomMCartColors.current
     val conn by app.connectionState.collectAsState()
@@ -68,6 +78,13 @@ fun FirstRunScreen(app: AppState) {
     Box(Modifier.fillMaxSize().background(colors.base), contentAlignment = Alignment.Center) {
         GlassPanel(Modifier.width(620.dp)) {
             Column(Modifier.padding(32.dp)) {
+                // Reconfigure-only escape hatch back to Settings (mouse); controller B already backs out.
+                if (canCancel) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        FilterChip("Cancel", false, onClick = cancel)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
                 StepHeader(step)
                 Spacer(Modifier.height(20.dp))
                 when (step) {
@@ -359,6 +376,8 @@ private fun GhostButton(label: String, modifier: Modifier = Modifier, onClick: (
     Box(
         modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
             .background(if (focused) colors.surfaceStrong else colors.surface)
+            // Standard resting hairline border (accent border on focus) — matches every other pill button.
+            .highlightBorder(focused, RoundedCornerShape(Tokens.RadiusPill), colors.outline)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 11.dp),
         contentAlignment = Alignment.Center,

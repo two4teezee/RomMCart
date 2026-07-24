@@ -74,6 +74,7 @@ private sealed interface DlRow {
 fun DownloadsScreen(app: AppState) {
     dev.rommcart.desktop.ui.hints.ScreenHints(
         dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.LB_RB to "Section",
         dev.rommcart.desktop.input.InputButton.B to "Back",
         dev.rommcart.desktop.input.InputButton.A to "Select",
     )
@@ -233,7 +234,7 @@ private fun FolderRevealButton(onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     Tooltip("Open file location") {
         Box(
-            Modifier.padding(start = 10.dp).size(26.dp).clip(RoundedCornerShape(6.dp)).hoverButton(onClick = onClick),
+            Modifier.padding(start = 10.dp).size(26.dp).clip(RoundedCornerShape(Tokens.RadiusChip)).hoverButton(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(Icons.Filled.FolderOpen, contentDescription = "Open file location", tint = colors.onMuted, modifier = Modifier.size(17.dp))

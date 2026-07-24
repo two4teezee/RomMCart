@@ -74,6 +74,10 @@ import dev.rommcart.desktop.ui.MarkdownText
 import dev.rommcart.desktop.ui.Tooltip
 import dev.rommcart.desktop.ui.hoverHighlight
 import dev.rommcart.desktop.ui.isHovered
+import dev.rommcart.desktop.ui.focusGlow
+import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.highlightBorder
+import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.rememberInteraction
 import kotlinx.coroutines.launch
 
@@ -325,7 +329,22 @@ private fun NoteEditorCard(initial: RomMNote?, saving: Boolean, onCancel: () -> 
                     Text("Public", color = colors.onBase, fontSize = Tokens.FontSm)
                     Text("Visible to other users on this server", color = colors.onFaint, fontSize = Tokens.FontXs)
                 }
-                Switch(checked = isPublic, onCheckedChange = { isPublic = it })
+                // Focusable pill treatment (resting border + accent/glow on focus), display-only Switch so
+                // the pill owns the toggle. Fixed height hugs the track past the 48dp min touch target.
+                val publicInteraction = rememberInteraction()
+                val publicFocused = publicInteraction.isHighlighted()
+                val publicShape = RoundedCornerShape(Tokens.RadiusPill)
+                Box(
+                    Modifier
+                        .height(34.dp)
+                        .focusGlow(publicInteraction, publicShape)
+                        .clip(publicShape)
+                        .highlightBorder(publicFocused, publicShape, colors.outline)
+                        .focusItem(publicInteraction, onConfirm = { isPublic = !isPublic }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Switch(checked = isPublic, onCheckedChange = null)
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

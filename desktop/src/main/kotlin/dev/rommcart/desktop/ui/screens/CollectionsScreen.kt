@@ -59,6 +59,8 @@ import dev.rommcart.desktop.ui.hoverBackdrop
 import dev.rommcart.desktop.ui.collectionCoverSharedElement
 import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.highlightBorder
+import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.isFocused
 import dev.rommcart.desktop.ui.isHovered
 import dev.rommcart.desktop.ui.rememberInteraction
@@ -81,6 +83,7 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
 
     dev.rommcart.desktop.ui.hints.ScreenHints(
         dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.LB_RB to "Section",
         dev.rommcart.desktop.input.InputButton.Y to "Pin",
         dev.rommcart.desktop.input.InputButton.B to "Back",
         dev.rommcart.desktop.input.InputButton.A to "Open",
@@ -227,18 +230,23 @@ private fun CollectionTile(col: Collection, onOpen: () -> Unit, onPin: () -> Uni
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
+    // Accent border on controller focus / mouse hover (per the highlight settings) — the glow was already
+    // here; this adds the matching border so collection tiles highlight like every other card.
+    val highlighted = interaction.isHighlighted()
     val scale by animateFloatAsState(
         targetValue = if (focused || hovered) Tokens.FocusScale else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
         label = "collectionScale",
     )
     val cover = rememberLocalPainter(col.coverPath)
+    val shape = RoundedCornerShape(Tokens.RadiusCard)
     Box(
         Modifier.padding(6.dp).scale(scale).fillMaxWidth().height(120.dp)
-            .focusGlow(interaction, RoundedCornerShape(Tokens.RadiusCard))
+            .focusGlow(interaction, shape)
             .hoverBackdrop(col.coverPath?.let { BackdropSource(coverPath = it) })
-            .clip(RoundedCornerShape(Tokens.RadiusCard))
+            .clip(shape)
             .background(if (focused) colors.surfaceStrong else colors.surface)
+            .highlightBorder(highlighted, shape, androidx.compose.ui.graphics.Color.Transparent, 0.dp)
             .focusItem(interaction, onConfirm = onOpen, onSecondary = onPin)
             .padding(16.dp),
     ) {

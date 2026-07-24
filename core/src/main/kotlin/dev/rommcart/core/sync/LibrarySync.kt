@@ -203,14 +203,29 @@ class LibrarySync(
         }
     }
 
-    /** Syncs a single platform's ROMs. */
+    /** Syncs a single platform's ROMs, reporting through [progress] so the UI dock reflects it. */
     suspend fun syncPlatform(localPlatformId: Long): Result<Unit> {
+        if (mutex.isLocked) return Result.failure(IllegalStateException("Sync already in progress"))
         val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
         val platform = platformDao.getById(localPlatformId) ?: return Result.failure(IllegalStateException("Unknown platform"))
-        return runCatching {
-            val remote = api.getPlatform(platform.rommId)
-            syncPlatformMetadata(remote)
-            syncPlatformRoms(platform.rommId, localPlatformId)
+        return mutex.withLock {
+            runCatching {
+                _lastError.value = null
+                _progress.value = SyncProgress(
+                    running = true,
+                    platformName = platform.displayName,
+                    platformsTotal = 1,
+                    gamesInPlatform = platform.romCount,
+                    message = "Syncing ${platform.displayName}",
+                )
+                val remote = api.getPlatform(platform.rommId)
+                syncPlatformMetadata(remote)
+                syncPlatformRoms(platform.rommId, localPlatformId)
+                _progress.value = SyncProgress(running = false, message = "Sync complete")
+            }.onFailure {
+                _lastError.value = it.message
+                _progress.value = SyncProgress(running = false, message = "Sync failed: ${it.message}")
+            }
         }
     }
 

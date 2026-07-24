@@ -264,7 +264,7 @@ private fun PlatformCircleButton(icon: ImageVector, desc: String, enabled: Boole
                 .clip(CircleShape)
                 .background(if (focused) colors.surfaceStrong else colors.surface)
                 .hoverHighlight(hovered && !focused)
-                .highlightBorder(focused, CircleShape, colors.onMuted.copy(alpha = 0.4f))
+                .highlightBorder(focused, CircleShape, colors.outline)
                 .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier),
             contentAlignment = Alignment.Center,
         ) {

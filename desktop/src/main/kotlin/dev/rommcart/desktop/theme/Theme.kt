@@ -25,6 +25,9 @@ data class RomMCartColors(
     val onBase: Color,
     val onMuted: Color,
     val onFaint: Color,
+    /** Resting hairline border for interactive controls (pills, chips, circle buttons) and notification
+     *  cards — a muted 40%-alpha outline. Use this instead of re-deriving `onMuted.copy(alpha = 0.4f)`. */
+    val outline: Color,
     val scrim: Color,
     val primary: Color,
     /** Lightened variant of [primary], for hover/focus states that previously used a fixed color. */
@@ -66,6 +69,7 @@ val LocalRomMCartColors = staticCompositionLocalOf {
         onBase = Tokens.Dark.OnBase,
         onMuted = Tokens.Dark.OnMuted,
         onFaint = Tokens.Dark.OnFaint,
+        outline = Tokens.Dark.OnMuted.copy(alpha = 0.4f),
         scrim = Tokens.Dark.Scrim,
         primary = Tokens.Primary,
         primaryHover = Tokens.PrimaryHover,
@@ -86,6 +90,7 @@ private fun darkColors(highlight: Color?): RomMCartColors {
         onBase = Tokens.Dark.OnBase,
         onMuted = Tokens.Dark.OnMuted,
         onFaint = Tokens.Dark.OnFaint,
+        outline = Tokens.Dark.OnMuted.copy(alpha = 0.4f),
         scrim = Tokens.Dark.Scrim,
         primary = primary,
         primaryHover = if (highlight != null) hoverOf(primary) else Tokens.PrimaryHover,
@@ -106,6 +111,7 @@ private fun lightColors(highlight: Color?): RomMCartColors {
         onBase = Tokens.Light.OnBase,
         onMuted = Tokens.Light.OnMuted,
         onFaint = Tokens.Light.OnFaint,
+        outline = Tokens.Light.OnMuted.copy(alpha = 0.4f),
         scrim = Tokens.Light.Scrim,
         primary = primary,
         primaryHover = hoverOf(primary),

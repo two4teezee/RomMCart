@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.rommcart.core.api.RomMCollection
@@ -29,6 +31,11 @@ import dev.rommcart.desktop.app.AppState
 import dev.rommcart.desktop.theme.GlassCard
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.focusGlow
+import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.highlightBorder
+import dev.rommcart.desktop.ui.isHighlighted
+import dev.rommcart.desktop.ui.rememberInteraction
 
 /**
  * Reusable selective-sync picker: choose which platforms and collections to sync.
@@ -167,6 +174,9 @@ private fun SyncSelectionContent(
 @Composable
 private fun SyncRow(title: String, subtitle: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
     val colors = LocalRomMCartColors.current
+    val interaction = rememberInteraction()
+    val focused = interaction.isHighlighted()
+    val shape = RoundedCornerShape(Tokens.RadiusPill)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -175,7 +185,20 @@ private fun SyncRow(title: String, subtitle: String, checked: Boolean, onToggle:
             Text(title, color = colors.onBase, fontSize = Tokens.FontMd)
             Text(subtitle, color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 3.dp))
         }
-        Switch(checked = checked, onCheckedChange = onToggle)
+        // Same focusable pill treatment as SettingToggle: resting border + accent/glow on focus, and a
+        // display-only Switch so the pill owns the click/confirm (no double-toggle). Fixed height hugs
+        // the track and defeats the Switch's 48dp min touch target.
+        Box(
+            Modifier
+                .height(34.dp)
+                .focusGlow(interaction, shape)
+                .clip(shape)
+                .highlightBorder(focused, shape, colors.outline)
+                .focusItem(interaction, onConfirm = { onToggle(!checked) }),
+            contentAlignment = Alignment.Center,
+        ) {
+            Switch(checked = checked, onCheckedChange = null)
+        }
     }
 }
 

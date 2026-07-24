@@ -39,6 +39,7 @@ import dev.rommcart.desktop.theme.rememberPlatformIconPainter
 fun PlatformsScreen(app: AppState) {
     dev.rommcart.desktop.ui.hints.ScreenHints(
         dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.LB_RB to "Section",
         dev.rommcart.desktop.input.InputButton.B to "Back",
         dev.rommcart.desktop.input.InputButton.A to "Open",
     )
