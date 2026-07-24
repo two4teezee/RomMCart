@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -94,7 +95,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private enum class SettingsSection(val label: String) {
-    SERVER("Server"), STORAGE("Storage"), DISPLAY("Theme"), INTERFACE("Interface"), WIDGETS("Widgets"), EMULATORS("Emulators"), PLATFORM("Platform Settings"), APP_SYNC("App Sync Options")
+    SERVER("Server"), STORAGE("Storage"), DISPLAY("Theme"), INTERFACE("Interface"), WIDGETS("Widgets"), EMULATORS("Emulators"), PLATFORM("Platform Settings"), APP_SYNC("App Sync Options"), ABOUT("About")
 }
 
 /** Step to the adjacent settings section (LT/RT), clamped at the ends — mirrors the game/platform tabs. */
@@ -142,6 +143,7 @@ fun SettingsScreen(app: AppState) {
                     SettingsSection.EMULATORS -> EmulatorsSection(app)
                     SettingsSection.PLATFORM -> PlatformSettingsSection(app)
                     SettingsSection.APP_SYNC -> AppSyncSection(app)
+                    SettingsSection.ABOUT -> AboutSection(app)
                 }
             }
         }
@@ -201,6 +203,18 @@ private fun ServerSection(app: AppState) {
     fun pendingEnabled(id: Long, saved: Boolean) = pending[id] ?: saved
     val pendingEnabledCount = syncPlatforms.count { pendingEnabled(it.id, it.syncEnabled) }
 
+    // Fetches the server catalog (platform + collection lists); shared by the two panels' Refresh buttons.
+    fun refreshCatalog() {
+        if (loadingCatalog) return
+        loadingCatalog = true
+        app.scope.launch {
+            app.fetchServerCatalog().onSuccess { collections = it.collections }
+            loadingCatalog = false
+        }
+    }
+    val selectableCollections = collections.filter { it.id != null && it.romCount > 0 }
+    val followedCount = selectableCollections.count { it.id in settings.followedCollectionRommIds }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg),
@@ -243,15 +257,7 @@ private fun ServerSection(app: AppState) {
                 SettingRow("Not connected", "Connect to a server to choose which platforms to keep in sync.")
             } else {
                 SettingRow("Sync $pendingEnabledCount/${syncPlatforms.size} Platforms from Server") {
-                    FilterChip(if (loadingCatalog) "Loading..." else "Refresh", false, outlined = true) {
-                        if (!loadingCatalog) {
-                            loadingCatalog = true
-                            app.scope.launch {
-                                app.fetchServerCatalog().onSuccess { collections = it.collections }
-                                loadingCatalog = false
-                            }
-                        }
-                    }
+                    FilterChip(if (loadingCatalog) "Loading..." else "Refresh", false, outlined = true) { refreshCatalog() }
                     FilterChip("Select All", false) { syncPlatforms.forEach { pending[it.id] = true } }
                     FilterChip("Select None", false) { syncPlatforms.forEach { pending[it.id] = false } }
                     FilterChip("Reset", false) { initialSelection?.let { pending.clear(); pending.putAll(it) } }
@@ -273,8 +279,35 @@ private fun ServerSection(app: AppState) {
                     collections,
                     showHeader = false,
                     flat = true,
+                    showPlatforms = true,
+                    showCollections = false,
                     platformChecked = { p -> pendingEnabled(p.id, p.syncEnabled) },
                     onPlatformToggle = { id, enabled -> pending[id] = enabled },
+                )
+            }
+        }
+
+        SettingsGroup("Collection Sync Options") {
+            if (!connected) {
+                SettingRow("Not connected", "Connect to a server to choose which collections to keep in sync.")
+            } else {
+                SettingRow("Sync $followedCount/${selectableCollections.size} Collections from Server") {
+                    FilterChip(if (loadingCatalog) "Loading..." else "Refresh", false, outlined = true) { refreshCatalog() }
+                    FilterChip("Select All", false) { app.setCollectionsFollowed(selectableCollections.mapNotNull { it.id }, true) }
+                    FilterChip("Select None", false) { app.setCollectionsFollowed(selectableCollections.mapNotNull { it.id }, false) }
+                    FilterChip(if (progress.running) "Syncing..." else "Sync Now", false) {
+                        if (!progress.running) app.syncCollections()
+                    }
+                }
+                SettingsDivider()
+                // Collection follows persist immediately (non-destructive); "Sync Now" pulls them in.
+                dev.rommcart.desktop.ui.screens.SyncSelectionPanel(
+                    app,
+                    collections,
+                    showHeader = false,
+                    flat = true,
+                    showPlatforms = false,
+                    showCollections = true,
                 )
             }
         }
@@ -1467,6 +1500,115 @@ private fun AppSyncSection(app: AppState) {
 @Composable
 private fun SectionTitle(text: String) {
     Text(text, color = LocalRomMCartColors.current.onBase, fontSize = Tokens.Font2xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 4.dp))
+}
+
+// ————————————————————————————————————————————————————————————————————————————————————————————————
+// About
+// ————————————————————————————————————————————————————————————————————————————————————————————————
+
+@Composable
+private fun AboutSection(app: AppState) {
+    var showReset by remember { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg),
+    ) {
+        SectionTitle("About")
+
+        // Placeholder info — fill in real details (version, links, credits) later.
+        SettingsGroup("RomMCart") {
+            SettingRow("Application", "RomMCart — a desktop client for RomM game libraries.")
+            SettingsDivider()
+            SettingRow("Version", "TBD")
+            SettingsDivider()
+            SettingRow("More", "Additional details coming soon.")
+        }
+
+        SettingsGroup("Danger Zone") {
+            SettingRow(
+                "Factory Reset",
+                "Erase all local data — the library database, your settings, and cached images — and return the app to a fresh install.",
+            ) {
+                DangerButton("Factory Reset") { showReset = true }
+            }
+        }
+    }
+
+    if (showReset) {
+        FactoryResetDialog(
+            onConfirm = { includeLibrary -> app.factoryReset(includeLibrary) },
+            onCancel = { showReset = false },
+        )
+    }
+}
+
+/** Destructive confirmation for [AboutSection]'s Factory Reset, with an opt-in to also wipe downloads. */
+@Composable
+private fun FactoryResetDialog(onConfirm: (Boolean) -> Unit, onCancel: () -> Unit) {
+    val colors = LocalRomMCartColors.current
+    var includeLibrary by remember { mutableStateOf(false) }
+    dev.rommcart.desktop.ui.hints.ScreenHints(
+        dev.rommcart.desktop.input.InputButton.A to "Confirm",
+        dev.rommcart.desktop.input.InputButton.B to "Cancel",
+    )
+    // Trap BACK to cancel and swallow paging/tab/menu input while the modal is up.
+    dev.rommcart.desktop.input.ScreenInputHandler(dev.rommcart.desktop.input.InputDispatcher.PRIORITY_MODAL) { e ->
+        when (e) {
+            dev.rommcart.desktop.input.InputEvent.BACK -> { onCancel(); true }
+            dev.rommcart.desktop.input.InputEvent.QUICK_MENU, dev.rommcart.desktop.input.InputEvent.START,
+            dev.rommcart.desktop.input.InputEvent.PAGE_LEFT, dev.rommcart.desktop.input.InputEvent.PAGE_RIGHT,
+            dev.rommcart.desktop.input.InputEvent.TRIGGER_LEFT, dev.rommcart.desktop.input.InputEvent.TRIGGER_RIGHT -> true
+            else -> false
+        }
+    }
+    Box(Modifier.fillMaxSize().background(colors.scrim), contentAlignment = Alignment.Center) {
+        GlassPanel(Modifier.width(460.dp)) {
+            Column(Modifier.padding(24.dp)) {
+                Text("Factory reset?", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold)
+                Text(
+                    "This erases all local RomMCart data — the library database, your settings, and cached " +
+                        "images — and closes the app. The next launch starts from the First-Run wizard. This " +
+                        "cannot be undone.",
+                    color = colors.onMuted,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 12.dp),
+                )
+                Row(
+                    Modifier.clickable { includeLibrary = !includeLibrary }.padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = includeLibrary, onCheckedChange = { includeLibrary = it })
+                    Spacer(Modifier.width(8.dp))
+                    Text("Also delete downloaded ROMs and BIOS files", color = colors.onBase, fontSize = Tokens.FontSm)
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DangerButton(if (includeLibrary) "Erase everything" else "Erase app data") { onConfirm(includeLibrary) }
+                    FilterChip("Cancel", false, onClick = onCancel)
+                }
+            }
+        }
+    }
+}
+
+/** A pill button styled for destructive actions: Danger-tinted at rest, filled Danger on hover/focus. */
+@Composable
+private fun DangerButton(label: String, onClick: () -> Unit) {
+    val interaction = rememberInteraction()
+    val focused = interaction.isHighlighted()
+    val hovered = interaction.isHovered()
+    val filled = focused || hovered
+    val shape = RoundedCornerShape(Tokens.RadiusPill)
+    Box(
+        Modifier
+            .focusGlow(interaction, shape)
+            .clip(shape)
+            .background(if (filled) Tokens.Danger else Tokens.Danger.copy(alpha = 0.16f))
+            .highlightBorder(focused, shape, Tokens.Danger.copy(alpha = 0.6f))
+            .focusItem(interaction, onConfirm = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Text(label, color = if (filled) Color.White else Tokens.Danger, fontSize = Tokens.FontSm, fontWeight = FontWeight.SemiBold)
+    }
 }
 
 // ————————————————————————————————————————————————————————————————————————————————————————————————

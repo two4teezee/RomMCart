@@ -397,8 +397,8 @@ fun AlphaSortToggle(active: Boolean, ascending: Boolean, enabled: Boolean = true
         Modifier.padding(end = 8.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
             .border(1.dp, colors.onMuted.copy(alpha = if (enabled) 0.4f else 0.15f), RoundedCornerShape(Tokens.RadiusPill)),
     ) {
-        ViewModeButton(Icons.Filled.ArrowUpward, "Sort A to Z", active = active && ascending, enabled = enabled, tooltip = "Sort Ascending") { onSelect(true) }
-        ViewModeButton(Icons.Filled.ArrowDownward, "Sort Z to A", active = active && !ascending, enabled = enabled, tooltip = "Sort Descending") { onSelect(false) }
+        SegmentIconButton(Icons.Filled.ArrowUpward, "Sort A to Z", active = active && ascending, enabled = enabled, tooltip = "Sort Ascending") { onSelect(true) }
+        SegmentIconButton(Icons.Filled.ArrowDownward, "Sort Z to A", active = active && !ascending, enabled = enabled, tooltip = "Sort Descending") { onSelect(false) }
     }
 }
 
@@ -410,8 +410,8 @@ fun ViewModeToggle(listView: Boolean, onChange: (Boolean) -> Unit) {
         Modifier.padding(end = 8.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
             .border(1.dp, colors.outline, RoundedCornerShape(Tokens.RadiusPill)),
     ) {
-        ViewModeButton(Icons.Filled.GridView, "Grid view", active = !listView, tooltip = "Grid View") { onChange(false) }
-        ViewModeButton(Icons.AutoMirrored.Filled.ViewList, "List view", active = listView, tooltip = "Table View") { onChange(true) }
+        SegmentIconButton(Icons.Filled.GridView, "Grid view", active = !listView, tooltip = "Grid View") { onChange(false) }
+        SegmentIconButton(Icons.AutoMirrored.Filled.ViewList, "List view", active = listView, tooltip = "Table View") { onChange(true) }
     }
 }
 
@@ -455,8 +455,9 @@ fun IconPillButton(
     }
 }
 
+/** One icon segment inside a bordered pill (the pill owns the border; the active segment fills primary). */
 @Composable
-private fun ViewModeButton(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, active: Boolean, enabled: Boolean = true, tooltip: String? = null, onClick: () -> Unit) {
+internal fun SegmentIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, active: Boolean, enabled: Boolean = true, tooltip: String? = null, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val hovered = enabled && interaction.isHovered()

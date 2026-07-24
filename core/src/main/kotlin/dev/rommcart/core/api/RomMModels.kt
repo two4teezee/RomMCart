@@ -148,6 +148,24 @@ data class RomMFirmware(
 )
 
 // ---------------------------------------------------------------------------
+// Stats
+// ---------------------------------------------------------------------------
+
+/**
+ * Server-wide library totals from `GET /api/stats`, counted across *all* platforms on the server
+ * (independent of what this client has synced). [totalFilesizeBytes] is the total ROM size in bytes.
+ */
+@Serializable
+data class RomMStats(
+    @SerialName("PLATFORMS") val platforms: Int = 0,
+    @SerialName("ROMS") val roms: Int = 0,
+    @SerialName("SAVES") val saves: Int = 0,
+    @SerialName("STATES") val states: Int = 0,
+    @SerialName("SCREENSHOTS") val screenshots: Int = 0,
+    @SerialName("TOTAL_FILESIZE_BYTES") val totalFilesizeBytes: Long = 0,
+)
+
+// ---------------------------------------------------------------------------
 // ROMs
 // ---------------------------------------------------------------------------
 

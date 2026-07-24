@@ -123,7 +123,7 @@ Reference-only, gitignored, **not part of the build**: `argosy-launcher/` (the A
 | [ui/Tooltip.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/Tooltip.kt), [Overlays.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/overlay/Overlays.kt) | Hover tooltips; Quick Menu / Quick Settings / launch dialogs. |
 | [ui/IndexedGrid.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/IndexedGrid.kt), [SharedTransition.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/SharedTransition.kt), [Markdown.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/Markdown.kt) | Alphabet fast-scroll grid; cover-morph transition scopes; Markdown renderer (notes/overviews). |
 | [ui/hints/](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/hints/) | Gamepad hint bar + footer-host registration. |
-| [ui/widgets/](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/widgets/) | Home-screen widgets: local files, latest achievement, random recommender. |
+| [ui/widgets/](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/widgets/) | Home-screen widgets: `HomeWidget` framework + card/button frame, local files, server storage, latest achievement, random recommender. How to build one: [widgets.md](widgets.md). |
 
 ### Screens (`ui/screens/`)
 Each maps to a `Screen` in `AppState`.

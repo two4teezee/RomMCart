@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -34,15 +36,27 @@ import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.rememberPlatformIconPainter
 
-/** Full-screen grid of platform tiles — the same tiles the Home screen shows in its Platforms rail. */
+private enum class PlatformsTab { PLATFORMS, SYNC }
+
+/** Full-screen grid of platform tiles, plus a "Sync Settings" tab for choosing which to keep synced. */
 @Composable
 fun PlatformsScreen(app: AppState) {
+    var tab by remember { mutableStateOf(PlatformsTab.PLATFORMS) }
     dev.rommcart.desktop.ui.hints.ScreenHints(
         dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.LT_RT to "Tabs",
         dev.rommcart.desktop.input.InputButton.LB_RB to "Section",
         dev.rommcart.desktop.input.InputButton.B to "Back",
         dev.rommcart.desktop.input.InputButton.A to "Open",
     )
+    // Triggers step between the two tabs, matching the platform detail view.
+    dev.rommcart.desktop.input.ScreenInputHandler {
+        when (it) {
+            dev.rommcart.desktop.input.InputEvent.TRIGGER_LEFT -> { tab = PlatformsTab.PLATFORMS; true }
+            dev.rommcart.desktop.input.InputEvent.TRIGGER_RIGHT -> { tab = PlatformsTab.SYNC; true }
+            else -> false
+        }
+    }
     val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
     val platforms = library.browsablePlatforms
@@ -52,28 +66,40 @@ fun PlatformsScreen(app: AppState) {
         // Backdrop (a random platform icon at 300%) is drawn by the window-level BackdropLayer.
         dev.rommcart.desktop.ui.RegisterBackdrop(rememberRandomPlatformIcon(platforms), zoom = 3f)
         Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(Tokens.RowPad), verticalAlignment = Alignment.CenterVertically) {
-            Column {
+            Column(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = 18.dp)) {
                 Text("Platforms", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
                 Text("${platforms.size} platforms", color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 2.dp))
+                Spacer(Modifier.height(12.dp))
+                dev.rommcart.desktop.ui.UnderlineTabBar(
+                    tabs = listOf(PlatformsTab.PLATFORMS to "Platforms", PlatformsTab.SYNC to "Sync Settings"),
+                    selected = tab,
+                    onSelect = { tab = it },
+                )
             }
-        }
-        if (platforms.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("No platforms in your library yet.", color = colors.onMuted)
-            }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 176.dp),
-                state = gridState,
-                modifier = Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp),
-                contentPadding = PaddingValues(bottom = 48.dp),
-            ) {
-                items(platforms, key = { it.id }) { platform ->
-                    PlatformTile(platform) { app.navigate(Screen.PlatformLibrary(platform.id)) }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    PlatformsTab.PLATFORMS -> if (platforms.isEmpty()) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text("No platforms in your library yet.", color = colors.onMuted)
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 176.dp),
+                            state = gridState,
+                            modifier = Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp, vertical = 14.dp),
+                            contentPadding = PaddingValues(bottom = 48.dp),
+                        ) {
+                            items(platforms, key = { it.id }) { platform ->
+                                PlatformTile(platform) { app.navigate(Screen.PlatformLibrary(platform.id)) }
+                            }
+                        }
+                    }
+                    PlatformsTab.SYNC -> PlatformSyncSettings(
+                        app,
+                        Modifier.fillMaxSize().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = 14.dp, bottom = Tokens.RowPad),
+                    )
                 }
             }
-        }
         }
     }
 }

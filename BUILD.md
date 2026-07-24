@@ -31,7 +31,12 @@ The build must be able to find a JDK 21:
   override with `-Dorg.gradle.java.home=...` if needed.
 
 > `gradlew.bat` itself needs a `java` on `PATH` (or `JAVA_HOME`) to launch —
-> `org.gradle.java.home` only affects the build JVM, not the launcher.
+> `org.gradle.java.home` only affects the build JVM, not the launcher. As a
+> convenience, `gradlew.bat` falls back to a bundled JDK at `.tools\jdk\jdk-*`
+> (gitignored) when `JAVA_HOME` is unset, so `.\gradlew.bat` works out of the box
+> on a machine that has one there. Drop a JDK 21 in `.tools\jdk\` (or set
+> `JAVA_HOME`) if you hit "JAVA_HOME is not set…". Note this fallback lives in the
+> wrapper script, so re-running `gradle wrapper` would overwrite it.
 
 ## 2. Common commands
 
@@ -167,6 +172,29 @@ docker instructions (see the cloned `../romm` repo or
 
 If no emulator is found for a platform, launching shows a "No emulator
 configured" dialog linking to Settings.
+
+### D. Fresh-install reset
+
+To retest onboarding (First-Run wizard, first sync) from a clean slate, wipe the
+local instance with the helper script. **Quit the app first** (tray → Quit) — the
+script refuses to run while it's open.
+
+```powershell
+# Preview what would be deleted (nothing is touched):
+.\scripts\reset-instance.ps1 -WhatIf
+
+# Reset app state (database, settings.json, image cache); keeps downloaded ROMs/BIOS:
+.\scripts\reset-instance.ps1
+
+# Full wipe including downloaded ROMs + BIOS, no prompt:
+.\scripts\reset-instance.ps1 -IncludeLibrary -Force
+```
+
+It resolves the same locations as
+[`AppPaths`](core/src/main/kotlin/dev/rommcart/core/util/AppPaths.kt) — the app
+data dir (`%APPDATA%\RomMCart`), the cache (`%LOCALAPPDATA%\RomMCart\cache`), and
+any custom ROM/BIOS/image paths recorded in `settings.json`. After it runs, the
+next launch starts at the First-Run wizard. (Windows only.)
 
 ## 6. Packaging
 

@@ -140,7 +140,12 @@ data class Collection(
 private fun String?.toPipeList(): List<String> =
     this?.split("|")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
 
-enum class CollectionType { USER, VIRTUAL, SMART, FAVORITE }
+/**
+ * How a collection was sourced. USER/SMART/FAVORITE are the user's own or server-shared collections;
+ * GENRE/GAME_MODE/FRANCHISE are locally derived from game metadata (grouped in the Collections view).
+ * VIRTUAL is the legacy catch-all for pre-split derived collections; kept so older DB rows still parse.
+ */
+enum class CollectionType { USER, VIRTUAL, SMART, FAVORITE, GENRE, GAME_MODE, FRANCHISE }
 
 /** BIOS/firmware file for a platform. */
 data class Firmware(

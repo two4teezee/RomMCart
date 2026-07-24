@@ -135,7 +135,7 @@ class LibrarySync(
                     step++
                 }
 
-                // Followed collections: pull their ROMs even if the platform is disabled.
+                // Followed collections: pull their ROMs, but only for platforms that are being synced.
                 if (followed.isNotEmpty()) {
                     val platformMap = platformDao.getAll().associateBy { it.rommId }
                     followed.forEach { collectionRommId ->
@@ -154,6 +154,48 @@ class LibrarySync(
                 syncVirtualCollections()
 
                 _progress.value = SyncProgress(running = false, message = "Sync complete")
+            }.onFailure {
+                _lastError.value = it.message
+                _progress.value = SyncProgress(running = false, message = "Sync failed: ${it.message}")
+            }
+        }
+    }
+
+    /**
+     * Syncs only the followed collections — their ROMs plus collection metadata — without paging every
+     * platform's library. Platform metadata is refreshed first so a collection's ROMs resolve to a local
+     * platform; ROMs on platforms that aren't being synced are skipped. No-op returns a message if
+     * already running or offline.
+     */
+    suspend fun syncCollectionsOnly(): Result<Unit> {
+        if (mutex.isLocked) return Result.failure(IllegalStateException("Sync already in progress"))
+        val api = connection.api ?: return Result.failure(IllegalStateException("Not connected"))
+        return mutex.withLock {
+            runCatching {
+                _lastError.value = null
+                val followed = settings.current.followedCollectionRommIds
+                _progress.value = SyncProgress(running = true, message = "Syncing collections...")
+
+                // Refresh platform metadata so each collection's ROMs map to a local platform.
+                api.getPlatforms().filter { it.romCount >= 0 }.forEach { syncPlatformMetadata(it) }
+
+                if (followed.isNotEmpty()) {
+                    val platformMap = platformDao.getAll().associateBy { it.rommId }
+                    followed.forEachIndexed { index, collectionRommId ->
+                        _progress.value = _progress.value.copy(
+                            platformName = "Collection",
+                            platformsDone = index,
+                            platformsTotal = followed.size,
+                            message = "Syncing collection",
+                        )
+                        syncCollectionRoms(collectionRommId, platformMap)
+                    }
+                }
+
+                syncCollections()
+                syncVirtualCollections()
+
+                _progress.value = SyncProgress(running = false, message = "Collections synced")
             }.onFailure {
                 _lastError.value = it.message
                 _progress.value = SyncProgress(running = false, message = "Sync failed: ${it.message}")
@@ -195,8 +237,10 @@ class LibrarySync(
             total = page.total
             if (page.items.isEmpty()) break
             page.items.forEach { rom ->
-                val localPlatformId = platformMap[rom.platformId]?.id ?: return@forEach
-                upsertRom(rom, localPlatformId)
+                // Only bring in games whose platform is being synced; a collection never resurrects
+                // games for a disabled platform (whose local games were deleted when it was disabled).
+                val platform = platformMap[rom.platformId]?.takeIf { it.syncEnabled } ?: return@forEach
+                upsertRom(rom, platform.id)
             }
             offset += page.items.size
             if (page.items.size < PAGE_SIZE) break
@@ -445,12 +489,27 @@ class LibrarySync(
         )
     }
 
-    /** Rebuilds locally-derived collections from genre/game-mode metadata. */
+    /**
+     * Rebuilds the derived genre/game-mode/series collections from the games already in the local DB
+     * when none exist yet — so an app update that added these groupings surfaces them without waiting
+     * for a full network resync. Local-only (no server call); safe to call on boot. No-op once built
+     * or when the library is empty; a subsequent full [sync] rebuilds them from scratch as usual.
+     */
+    fun populateDerivedCollectionsIfNeeded() {
+        val derived = listOf(CollectionType.GENRE, CollectionType.GAME_MODE, CollectionType.FRANCHISE)
+        if (derived.any { collectionDao.countByType(it) > 0 }) return
+        if (gameDao.getAllVisible().isEmpty()) return
+        syncVirtualCollections()
+    }
+
+    /** Rebuilds locally-derived collections, grouping games by genre, game mode, and franchise (series). */
     private fun syncVirtualCollections() {
-        collectionDao.deleteByType(CollectionType.VIRTUAL)
+        // Clear each derived type (plus the legacy VIRTUAL rows from before the split) before rebuilding.
+        listOf(CollectionType.GENRE, CollectionType.GAME_MODE, CollectionType.FRANCHISE, CollectionType.VIRTUAL)
+            .forEach { collectionDao.deleteByType(it) }
         val all = gameDao.getAllVisible()
 
-        fun build(name: String, selector: (Game) -> List<String>) {
+        fun build(type: CollectionType, selector: (Game) -> List<String>) {
             all.flatMap { g -> selector(g).map { it to g.id } }
                 .groupBy({ it.first }, { it.second })
                 .filter { it.key.isNotBlank() && it.value.size >= 2 }
@@ -459,13 +518,15 @@ class LibrarySync(
                         Collection(
                             rommId = null,
                             name = value,
-                            type = CollectionType.VIRTUAL,
+                            type = type,
                             gameIds = ids,
                         ),
                     )
                 }
         }
-        build("genre") { it.genreList }
+        build(CollectionType.GENRE) { it.genreList }
+        build(CollectionType.GAME_MODE) { it.gameModeList }
+        build(CollectionType.FRANCHISE) { it.franchiseList }
     }
 
     companion object {

@@ -260,6 +260,12 @@ class RomMApi(
     suspend fun getPlatform(id: Long): RomMPlatform =
         client.get(url("api/platforms/$id")) { auth() }.parse()
 
+    // -- Stats ---------------------------------------------------------------
+
+    /** Server-wide library totals across all platforms (counts + total ROM bytes). */
+    suspend fun getStats(): RomMStats =
+        client.get(url("api/stats")) { auth() }.parse()
+
     // -- ROMs ----------------------------------------------------------------
 
     suspend fun getRoms(

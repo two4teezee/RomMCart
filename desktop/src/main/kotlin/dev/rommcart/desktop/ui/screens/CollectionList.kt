@@ -72,7 +72,7 @@ val CollectionListSortSaver: Saver<CollectionListSort, Any> = listSaver(
     restore = { CollectionListSort(CollectionListColumn.valueOf(it[0] as String), it[1] as Boolean) },
 )
 
-/** Reorders collections for the list view per [sort]. */
+/** Reorders collections for the list view per [sort]; pinned collections always sort to the top. */
 fun List<Collection>.sortedForList(sort: CollectionListSort): List<Collection> {
     val cmp: Comparator<Collection> = when (sort.column) {
         CollectionListColumn.NAME -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }
@@ -80,7 +80,8 @@ fun List<Collection>.sortedForList(sort: CollectionListSort): List<Collection> {
         CollectionListColumn.TYPE -> compareBy(String.CASE_INSENSITIVE_ORDER) { collectionTypeLabel(it.type) }
         CollectionListColumn.ADDED -> compareBy { it.addedAt }
     }
-    return sortedWith(if (sort.ascending) cmp else cmp.reversed())
+    val directional = if (sort.ascending) cmp else cmp.reversed()
+    return sortedWith(compareByDescending<Collection> { it.isPinned }.then(directional))
 }
 
 fun collectionTypeLabel(type: CollectionType): String = when (type) {
@@ -88,6 +89,9 @@ fun collectionTypeLabel(type: CollectionType): String = when (type) {
     CollectionType.SMART -> "Smart"
     CollectionType.FAVORITE -> "Favorites"
     CollectionType.USER -> "Custom"
+    CollectionType.GENRE -> "Genre"
+    CollectionType.GAME_MODE -> "Game Mode"
+    CollectionType.FRANCHISE -> "Series"
 }
 
 /** Table-style collections view (cover, name, game count, type, added date, pin). */

@@ -12,6 +12,7 @@ Start here, then jump to whichever document matches what you're doing.
 | [architecture.md](architecture.md) | Understand the big picture: modules, DI, `AppState`, offline-first data flow, threading rules. |
 | [codebase-map.md](codebase-map.md) | Find the file that owns a feature. A file-by-file "where does X live" index. |
 | [design-system.md](design-system.md) | Build or restyle any UI. Tokens, semantic colors, radii, shared components, focus/input chrome, and the standardization conventions to follow. |
+| [widgets.md](widgets.md) | Create a Home-screen widget: the `HomeWidget` interface, sizing, the shared card/button frame, and how a widget reads data. |
 | [core-services.md](core-services.md) | Touch sync, downloads, save-sync, emulator launching, achievements, or the background scheduler. |
 | [data-and-api.md](data-and-api.md) | Change the DB schema, a DAO/model, the RomM API client, auth flows, or server-version gating. |
 

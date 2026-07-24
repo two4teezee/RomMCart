@@ -41,6 +41,7 @@ Keep these two layers distinct:
 
 - **Auth:** `login`, `refreshToken`, `exchangePairingCode`, `deviceAuthInit` / `deviceAuthToken`, `heartbeat`, `currentUser`.
 - **Library:** `getPlatforms`/`getPlatform`, `getRoms`/`getRom`, `updateRomStatus`, `updateRomProps`, ROM notes CRUD, `downloadRomContent` / `downloadRomFileContent`.
+- **Stats:** `getStats` — server-wide `RomMStats` (platform/ROM/save/state/screenshot counts + total ROM bytes) across all platforms, independent of what's synced.
 - **Collections:** get user/virtual/smart, create/update/delete, add/remove ROMs.
 - **Saves & states:** `getSaves`/`getStates`, download/upload/update/delete, `confirmSaveDownloaded`.
 - **Devices:** `registerDevice`, `updateDevice`.

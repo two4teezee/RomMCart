@@ -21,6 +21,7 @@ val desktopModule = module {
             firmwareDao = get(),
             emulatorDao = get(),
             emulatorConfigDao = get(),
+            database = get(),
             librarySync = get(),
             downloadManager = get(),
             imageCache = get(),

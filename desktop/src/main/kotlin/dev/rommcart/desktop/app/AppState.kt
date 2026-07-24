@@ -6,6 +6,7 @@ import dev.rommcart.core.api.DeviceAuthChallenge
 import dev.rommcart.core.api.RomMConnection
 import dev.rommcart.core.cache.ImageCache
 import dev.rommcart.core.db.CollectionDao
+import dev.rommcart.core.db.Database
 import dev.rommcart.core.db.EmulatorConfigDao
 import dev.rommcart.core.db.EmulatorDao
 import dev.rommcart.core.db.FirmwareDao
@@ -104,6 +105,7 @@ class AppState(
     private val firmwareDao: FirmwareDao,
     private val emulatorDao: EmulatorDao,
     private val emulatorConfigDao: EmulatorConfigDao,
+    private val database: Database,
     val librarySync: LibrarySync,
     val downloadManager: DownloadManager,
     val imageCache: ImageCache,
@@ -213,6 +215,12 @@ class AppState(
     fun boot() {
         _screen.value = if (settings.current.firstRunComplete) Screen.Home else Screen.FirstRun
         reloadLibrary()
+        scope.launch(Dispatchers.IO) {
+            // Build the genre/game-mode/series collections from the local library if a prior version
+            // never did (they're normally rebuilt by a full sync). Local-only, so it also works offline.
+            librarySync.populateDerivedCollectionsIfNeeded()
+            reloadLibrary()
+        }
         scope.launch {
             connection.reconnectFromStored()
             if (connection.isConnected) {
@@ -393,6 +401,9 @@ class AppState(
     fun platformById(id: Long): Platform? = platformDao.getById(id)
     fun firmwareForPlatform(id: Long) = firmwareDao.getByPlatform(id)
 
+    /** All firmware/BIOS files across every platform (a DB read; call off the UI thread). */
+    fun allFirmware() = firmwareDao.getAll()
+
     // -- Actions -------------------------------------------------------------
 
     fun syncLibrary() {
@@ -415,6 +426,25 @@ class AppState(
                     }
                 }
             }.onFailure { showToast("Sync failed: ${it.message}") }
+        }
+    }
+
+    /** Syncs only the followed collections (their ROMs + collection metadata), not the whole library. */
+    fun syncCollections() {
+        scope.launch {
+            librarySync.syncCollectionsOnly()
+                .onSuccess {
+                    imageCache.refreshMissing()
+                    reloadLibrary()
+                    showToast("Collections synced")
+                    // Once covers finish caching, rebuild each collection's mosaic thumbnail.
+                    scope.launch(Dispatchers.IO) {
+                        withTimeoutOrNull(60_000) { imageCache.pending.first { it == 0 } }
+                        collectionCovers.regenerateAll()
+                        reloadLibrary()
+                    }
+                }
+                .onFailure { showToast("Sync failed: ${it.message}") }
         }
     }
 
@@ -596,6 +626,15 @@ class AppState(
     suspend fun fetchMediaTemp(pathOrUrl: String): String? {
         if (!connection.isConnected) return null
         return mediaStore.fetchToTemp(pathOrUrl)?.path
+    }
+
+    /**
+     * Server-wide library stats across all platforms (counts + total ROM bytes), or null when
+     * offline or on error. A network call — invoke from a coroutine, and cache the last good value.
+     */
+    suspend fun fetchServerStats(): dev.rommcart.core.api.RomMStats? {
+        val api = connection.api?.takeIf { connection.isConnected } ?: return null
+        return runCatching { api.getStats() }.getOrNull()
     }
 
     /** Opens an external URL (e.g. a YouTube watch link) in the system browser. */
@@ -986,6 +1025,15 @@ class AppState(
         }
     }
 
+    /** Follows or unfollows the given collections in one settings update (for Select All / Select None). */
+    fun setCollectionsFollowed(rommIds: List<Long>, followed: Boolean) {
+        settings.update {
+            val set = it.followedCollectionRommIds.toMutableSet()
+            if (followed) set.addAll(rommIds) else set.removeAll(rommIds.toSet())
+            it.copy(followedCollectionRommIds = set.toList())
+        }
+    }
+
     fun isCollectionFollowed(rommId: Long): Boolean =
         rommId in settings.current.followedCollectionRommIds
 
@@ -1134,6 +1182,31 @@ class AppState(
                     showToast(if (moveContents) "Moved to new location" else "Location updated")
                 }
                 .onFailure { showToast("Couldn't change location: ${it.message}") }
+        }
+    }
+
+    /**
+     * Factory reset: wipes all local state (SQLite DB, settings, cached images — and, when
+     * [includeLibrary], the downloaded ROM and BIOS folders) and exits. The next launch starts fresh at
+     * the First-Run wizard. Resolves library paths before wiping, stops background work, and closes the
+     * DB so its file lock releases before the data dir is deleted.
+     */
+    fun factoryReset(includeLibrary: Boolean) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                val roms = java.io.File(settings.current.effectiveRomsDir)
+                val bios = java.io.File(settings.current.effectiveBiosDir)
+                val image = java.io.File(settings.current.effectiveImageCacheDir)
+                backgroundScheduler.stop()
+                database.close()
+                buildList {
+                    add(dev.rommcart.core.util.AppPaths.dataDir)
+                    add(dev.rommcart.core.util.AppPaths.cacheDir)
+                    add(image)
+                    if (includeLibrary) { add(roms); add(bios) }
+                }.forEach { runCatching { it.deleteRecursively() } }
+            }
+            kotlin.system.exitProcess(0)
         }
     }
 

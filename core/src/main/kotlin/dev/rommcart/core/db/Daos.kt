@@ -602,6 +602,13 @@ class CollectionDao(private val db: Database) {
     fun deleteByType(type: CollectionType) = db.write { c ->
         c.prepareStatement("DELETE FROM collections WHERE type=?").use { it.setString(1, type.name); it.executeUpdate() }
     }
+
+    fun countByType(type: CollectionType): Int = db.read { c ->
+        c.prepareStatement("SELECT COUNT(*) FROM collections WHERE type=?").use { ps ->
+            ps.setString(1, type.name)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -623,6 +630,12 @@ class FirmwareDao(private val db: Database) {
     fun getByPlatform(platformId: Long): List<Firmware> = db.read { c ->
         c.prepareStatement("SELECT * FROM firmware WHERE platformId=? ORDER BY fileName").use { ps ->
             ps.setLong(1, platformId); ps.executeQuery().use { rs -> buildList { while (rs.next()) add(map(rs)) } }
+        }
+    }
+
+    fun getAll(): List<Firmware> = db.read { c ->
+        c.prepareStatement("SELECT * FROM firmware ORDER BY fileName").use { ps ->
+            ps.executeQuery().use { rs -> buildList { while (rs.next()) add(map(rs)) } }
         }
     }
 

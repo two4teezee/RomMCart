@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -25,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.rommcart.desktop.app.AppState
@@ -72,7 +76,7 @@ interface HomeWidget {
 }
 
 /** Every known widget. Registering here is all it takes to surface a new widget. */
-val AllWidgets: List<HomeWidget> = listOf(RandomRecommenderWidget, LocalFilesWidget, LatestAchievementWidget)
+val AllWidgets: List<HomeWidget> = listOf(RandomRecommenderWidget, LocalFilesWidget, ServerStorageWidget, LatestAchievementWidget)
 
 /**
  * Standard widget frame: a translucent glass card that (optionally) is clickable + gamepad/keyboard
@@ -161,4 +165,39 @@ fun WidgetRow(app: AppState) {
             }
         }
     }
+}
+
+/**
+ * A label with a right-aligned value, shared by the storage widgets ([LocalFilesWidget],
+ * [ServerStorageWidget]).
+ */
+@Composable
+fun StatLine(label: String, value: String) {
+    val colors = LocalRomMCartColors.current
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            label,
+            color = colors.onBase,
+            fontWeight = FontWeight.Bold,
+            fontSize = Tokens.FontXs,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(value, color = colors.onMuted, fontSize = Tokens.FontXs, maxLines = 1)
+    }
+}
+
+/** Byte-size variant: a null [bytes] renders as "…" while a size is still being computed. */
+@Composable
+fun StatLine(label: String, bytes: Long?) = StatLine(label, formatBytes(bytes))
+
+/** Human-readable byte size (B / KB / MB / GB / TB); a null value renders as "…". */
+fun formatBytes(bytes: Long?): String {
+    if (bytes == null) return "…"
+    if (bytes <= 0) return "0 B"
+    val units = listOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes.toDouble(); var unit = 0
+    while (value >= 1024 && unit < units.lastIndex) { value /= 1024; unit++ }
+    return if (unit == 0) "$bytes B" else "%.1f %s".format(value, units[unit])
 }
