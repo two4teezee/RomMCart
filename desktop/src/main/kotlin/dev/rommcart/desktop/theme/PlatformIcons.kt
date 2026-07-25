@@ -69,7 +69,7 @@ private fun rememberIconPainter(resource: String): Painter? {
 
 /** The circular in-app badge shown in the nav rail. */
 @Composable
-fun rememberAppIconPainter(): Painter? = rememberIconPainter("/icon/icon.png")
+fun rememberNavRailBadgePainter(): Painter? = rememberIconPainter("/icon/navrailbadge.png")
 
 /** The full-bleed square icon used for the OS window and system-tray icon. */
 @Composable

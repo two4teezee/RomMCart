@@ -53,7 +53,7 @@ import dev.rommcart.desktop.app.AppState
 import dev.rommcart.desktop.app.Screen
 import androidx.compose.ui.layout.ContentScale
 import dev.rommcart.desktop.theme.LocalRomMCartColors
-import dev.rommcart.desktop.theme.rememberAppIconPainter
+import dev.rommcart.desktop.theme.rememberNavRailBadgePainter
 import dev.rommcart.desktop.theme.Tokens
 
 private data class NavItem(val label: String, val icon: ImageVector, val screen: Screen)
@@ -82,7 +82,7 @@ fun NavRail(app: AppState) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val appIcon = rememberAppIconPainter()
+        val appIcon = rememberNavRailBadgePainter()
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
