@@ -230,6 +230,10 @@ class LibrarySync(
 
     private suspend fun syncCollectionRoms(collectionRommId: Long, platformMap: Map<Long, dev.rommcart.core.model.Platform>) {
         val api = connection.api ?: return
+        // When ON, bring in a collection's games even from platforms that aren't being synced; when
+        // OFF, a collection never resurrects games for a disabled platform (whose local games were
+        // deleted when it was disabled).
+        val includeUnsynced = settings.current.showAllCollectionGames
         var offset = 0
         var total = Int.MAX_VALUE
         while (offset < total) {
@@ -237,9 +241,8 @@ class LibrarySync(
             total = page.total
             if (page.items.isEmpty()) break
             page.items.forEach { rom ->
-                // Only bring in games whose platform is being synced; a collection never resurrects
-                // games for a disabled platform (whose local games were deleted when it was disabled).
-                val platform = platformMap[rom.platformId]?.takeIf { it.syncEnabled } ?: return@forEach
+                val platform = platformMap[rom.platformId] ?: return@forEach
+                if (!platform.syncEnabled && !includeUnsynced) return@forEach
                 upsertRom(rom, platform.id)
             }
             offset += page.items.size
@@ -469,6 +472,9 @@ class LibrarySync(
             val favRommIds = favCollections.flatMap { it.romIds }.toSet()
             favRommIds.forEach { rommId -> gameDao.getByRommId(rommId)?.let { gameDao.setFavorite(it.id, true) } }
         }
+        // "Show all collection games" reconciliation: now that membership has been rebuilt above, drop
+        // non-synced games that no longer belong to any server collection so stale entries don't linger.
+        if (settings.current.showAllCollectionGames) gameDao.deleteUnsyncedOrphanGames()
     }
 
     private fun upsertRemoteCollection(

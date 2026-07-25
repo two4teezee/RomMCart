@@ -1103,10 +1103,13 @@ fun PrimaryAction(label: String, icon: ImageVector, color: Color? = null, onClic
     // Filled button: hover shifts to the subtler primaryHover shade (matching the Play button), since
     // the 5% white veil used on surface buttons is invisible over a filled colour.
     val base = color ?: colors.primary
+    val shape = RoundedCornerShape(Tokens.RadiusPill)
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(Tokens.RadiusPill))
+            .focusGlow(interaction, shape)
+            .clip(shape)
             .background(if (focused) Tokens.OverlayEmphasis else if (hovered) colors.primaryHover else base)
+            .highlightBorder(focused, shape, Color.Transparent)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -1118,25 +1121,39 @@ fun PrimaryAction(label: String, icon: ImageVector, color: Color? = null, onClic
     }
 }
 
+/**
+ * Neutral secondary button. Pass [selected] to render it filled in the theme colour (like the primary
+ * button) when it represents an active/on state — e.g. a pinned collection.
+ */
 @Composable
-fun androidx.compose.foundation.layout.RowScope.SecondaryAction(label: String, icon: ImageVector, onClick: () -> Unit) {
+fun androidx.compose.foundation.layout.RowScope.SecondaryAction(label: String, icon: ImageVector, selected: Boolean = false, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isHighlighted()
     val hovered = interaction.isHovered()
+    val shape = RoundedCornerShape(Tokens.RadiusPill)
+    val background = when {
+        focused && selected -> colors.primaryHover
+        selected -> colors.primary
+        focused -> colors.surfaceStrong
+        else -> colors.surface
+    }
+    val content = if (selected) Color.White else colors.onMuted
     Row(
         Modifier.weight(1f)
-            .clip(RoundedCornerShape(Tokens.RadiusPill))
-            .background(if (focused) colors.surfaceStrong else colors.surface)
-            .hoverHighlight(hovered && !focused)
+            .focusGlow(interaction, shape)
+            .clip(shape)
+            .background(background)
+            .highlightBorder(focused, shape, Color.Transparent)
+            .hoverHighlight(hovered && !focused && !selected)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = colors.onMuted, modifier = Modifier.width(18.dp))
+        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.width(18.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, color = colors.onMuted, fontSize = Tokens.FontSm)
+        Text(label, color = content, fontSize = Tokens.FontSm)
     }
 }
 

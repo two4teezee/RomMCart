@@ -339,6 +339,16 @@ fun CollectionSyncSettings(app: AppState, modifier: Modifier = Modifier) {
         return
     }
     Column(modifier.fillMaxWidth()) {
+        GlassCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth()) {
+                SyncRow(
+                    "Show all games in Collection regardless of platform sync status",
+                    "View and download every game in a followed collection, even from platforms you aren't syncing",
+                    settings.showAllCollectionGames,
+                ) { app.setShowAllCollectionGames(it) }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         SyncActionHeader(
             title = "Sync $followedCount/${selectable.size} Collections from Server",
             loading = loadingCatalog,

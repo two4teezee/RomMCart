@@ -373,9 +373,11 @@ class AppState(
                 browsablePlatforms = browsable,
                 continuePlaying = gameDao.getContinuePlaying(),
                 recentlyAdded = gameDao.getRecentlyAdded(),
-                pinnedCollections = collectionDao.getPinned(),
+                // Collections with no (locally-present) games are hidden from every browse surface;
+                // a direct link via collectionById still resolves them.
+                pinnedCollections = collectionDao.getPinned().filter { it.gameIds.isNotEmpty() },
                 allGames = gameDao.getAllVisible(),
-                collections = collectionDao.getAll(),
+                collections = collectionDao.getAll().filter { it.gameIds.isNotEmpty() },
                 emulators = emulatorDao.getAll(),
                 platformConfigs = emulatorConfigDao.allPlatformConfigs(),
             )
@@ -984,12 +986,25 @@ class AppState(
         return result
     }
 
+    /**
+     * Removes a desynced platform's games. When "show all collection games" is on, games that belong
+     * to a server-backed collection are kept so the collection still shows them; otherwise every game
+     * on the platform is removed. Downloaded files on disk are left untouched either way.
+     */
+    private fun purgePlatformGames(platformId: Long) {
+        if (settings.current.showAllCollectionGames) {
+            gameDao.deleteByPlatformKeepingCollectionMembers(platformId)
+        } else {
+            gameDao.deleteByPlatform(platformId)
+        }
+    }
+
     fun setPlatformSyncEnabled(platformId: Long, enabled: Boolean) {
         val slug = platformById(platformId)?.slug
         platformDao.setSyncEnabled(platformId, enabled)
         // Disabling a platform removes its synced games so it stops appearing in
         // the library. Downloaded files on disk are left untouched; its cached media is scrubbed on close.
-        if (!enabled) gameDao.deleteByPlatform(platformId)
+        if (!enabled) purgePlatformGames(platformId)
         slug?.let { if (enabled) platformMediaToScrub.remove(it) else platformMediaToScrub.add(it) }
         reloadLibrary()
     }
@@ -997,7 +1012,7 @@ class AppState(
     fun setAllPlatformsSyncEnabled(enabled: Boolean) {
         platformDao.getAll().forEach {
             platformDao.setSyncEnabled(it.id, enabled)
-            if (!enabled) gameDao.deleteByPlatform(it.id)
+            if (!enabled) purgePlatformGames(it.id)
             if (enabled) platformMediaToScrub.remove(it.slug) else platformMediaToScrub.add(it.slug)
         }
         reloadLibrary()
@@ -1010,11 +1025,26 @@ class AppState(
             val target = selection[platform.id] ?: return@forEach
             if (platform.syncEnabled == target) return@forEach
             platformDao.setSyncEnabled(platform.id, target)
-            if (!target) gameDao.deleteByPlatform(platform.id)
+            if (!target) purgePlatformGames(platform.id)
             if (target) platformMediaToScrub.remove(platform.slug) else platformMediaToScrub.add(platform.slug)
             changed = true
         }
         if (changed) reloadLibrary()
+    }
+
+    /**
+     * Toggles whether followed collections show every member game regardless of platform sync status.
+     * Turning it on pulls the now-included games in via a collections sync; turning it off prunes the
+     * non-synced, non-downloaded games back out and reloads the library.
+     */
+    fun setShowAllCollectionGames(enabled: Boolean) {
+        settings.update { it.copy(showAllCollectionGames = enabled) }
+        if (enabled) {
+            syncCollections()
+        } else {
+            gameDao.deleteUnsyncedUndownloadedGames()
+            reloadLibrary()
+        }
     }
 
     fun toggleFollowedCollection(rommId: Long) {

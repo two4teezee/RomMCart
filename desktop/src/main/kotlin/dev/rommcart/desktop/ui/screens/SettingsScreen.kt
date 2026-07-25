@@ -1479,6 +1479,15 @@ private fun AppSyncSection(app: AppState) {
                 }
             }
         }
+        item {
+            SettingsGroup("Collections") {
+                SettingToggle(
+                    "Show all games in Collection regardless of platform sync status",
+                    "View and download every game in a followed collection, even from platforms you aren't syncing",
+                    settings.showAllCollectionGames,
+                ) { app.setShowAllCollectionGames(!settings.showAllCollectionGames) }
+            }
+        }
     }
 
     if (showSyncMediaWarning) {

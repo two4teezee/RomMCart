@@ -82,7 +82,9 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
             dev.rommcart.desktop.input.InputButton.B to "Back",
             dev.rommcart.desktop.input.InputButton.A to "Open",
         )
-        val col = app.collectionById(collectionId)
+        // Keyed on `library` so pin/hide toggles (which call reloadLibrary) re-read the fresh row and
+        // the detail actions reflect the new state immediately.
+        val col = remember(library) { app.collectionById(collectionId) }
         if (col != null) CollectionDetailScreen(app, col)
         return
     }
@@ -240,6 +242,11 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
                 PrimaryAction("Download All", Icons.Filled.Download) { app.downloadCollection(col) }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryAction(
+                        if (col.isPinned) "Unpin" else "Pin",
+                        Icons.Filled.PushPin,
+                        selected = col.isPinned,
+                    ) { app.pinCollection(col, !col.isPinned) }
                     SecondaryAction(
                         if (col.isHidden) "Unhide" else "Hide",
                         if (col.isHidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
