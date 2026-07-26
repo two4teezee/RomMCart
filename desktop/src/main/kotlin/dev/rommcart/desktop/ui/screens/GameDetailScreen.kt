@@ -260,7 +260,7 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
 
         Row(Modifier.fillMaxSize().padding(Tokens.RowPad), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             // Cover column
-            Column(Modifier.width(280.dp)) {
+            Column(Modifier.width(280.dp).fillMaxHeight()) {
                 // Clicking the cover opens it in the shared lightbox, which scales to fit — so the art is
                 // shown whole rather than cropped to the tile's aspect ratio.
                 val coverSource = game.coverPath ?: game.urlCover
@@ -278,7 +278,9 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
                             .then(if (coverSource != null) Modifier.clickable { lightbox = LightboxState(listOfNotNull(coverSource), 0) } else Modifier),
                     )
                 }
-                BrowseNav(app, game)
+                // Push the game widgets to the bottom of the cover column.
+                Spacer(Modifier.weight(1f))
+                dev.rommcart.desktop.ui.widgets.GameWidgetColumn(app, game)
             }
 
             // Detail column
@@ -469,43 +471,16 @@ private fun Dot() {
     Text("•", color = LocalRomMCartColors.current.onFaint, fontSize = Tokens.FontMd)
 }
 
-/** Previous/Next Game arrows under the box art — steps through the list the game was opened from. */
+/**
+ * Previous/Next Game arrow buttons — steps through the list the game was opened from. Always shown; each
+ * arrow is inactive at the ends of the list (or when the game isn't part of a browsable set).
+ */
 @Composable
-private fun BrowseNav(app: AppState, game: Game) {
+private fun BrowseGameButtons(app: AppState, game: Game) {
     val siblings by app.browseSiblings.collectAsState()
     val idx = remember(siblings, game.id) { siblings.indexOf(game.id) }
-    if (idx < 0 || siblings.size < 2) return
-    Spacer(Modifier.height(12.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        BrowseButton(Icons.Filled.ChevronLeft, "Previous Game", enabled = idx > 0, trailing = false, modifier = Modifier.weight(1f)) { app.browsePrevious(game.id) }
-        BrowseButton(Icons.Filled.ChevronRight, "Next Game", enabled = idx < siblings.lastIndex, trailing = true, modifier = Modifier.weight(1f)) { app.browseNext(game.id) }
-    }
-}
-
-@Composable
-private fun BrowseButton(icon: ImageVector, label: String, enabled: Boolean, trailing: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val colors = LocalRomMCartColors.current
-    val interaction = rememberInteraction()
-    val focused = enabled && interaction.isHighlighted()
-    val hovered = enabled && interaction.isHovered()
-    val fg = if (enabled) colors.onBase else colors.onFaint
-    val pill = RoundedCornerShape(Tokens.RadiusPill)
-    Row(
-        modifier.height(40.dp)
-            .then(if (enabled) Modifier.focusGlow(interaction, pill) else Modifier)
-            .clip(pill).background(colors.surface)
-            // Subtle mouse-hover veil so there's still feedback when the prominent hover highlight is off.
-            .hoverHighlight(hovered && !focused)
-            .highlightBorder(focused, pill, colors.outline)
-            .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        if (!trailing) { Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)) }
-        Text(label, color = fg, fontSize = Tokens.FontSm, maxLines = 1)
-        if (trailing) { Spacer(Modifier.width(4.dp)); Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp)) }
-    }
+    CircleAction(Icons.Filled.ChevronLeft, "Previous game", enabled = idx > 0, tooltip = "Previous game") { app.browsePrevious(game.id) }
+    CircleAction(Icons.Filled.ChevronRight, "Next game", enabled = idx in 0 until siblings.lastIndex, tooltip = "Next game") { app.browseNext(game.id) }
 }
 
 @Composable
@@ -551,6 +526,7 @@ private fun ActionRow(
         ) { app.toggleFavorite(game) }
         CircleAction(Icons.Filled.BookmarkBorder, "Add to collection", tooltip = "Manage Collections") { onAddToCollection() }
         StatusPicker(app, game)
+        BrowseGameButtons(app, game)
         Spacer(Modifier.weight(1f))
         CompletionPicker(game.completion) { app.setUserCompletion(game, it) }
         ValuePicker("Rating", Icons.Filled.Star, Icons.Filled.StarBorder, game.userRating, Tokens.RatingGold) { app.setUserRating(game, it) }

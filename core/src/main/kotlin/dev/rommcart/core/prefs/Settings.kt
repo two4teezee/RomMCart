@@ -134,6 +134,8 @@ data class AppSettings(
     val syncSelectionMade: Boolean = false,
     // Home-screen widgets the user has enabled (by widget id). Default: the daily recommender.
     val enabledWidgetIds: List<String> = listOf("random-recommender"),
+    // Detailed-game-view widgets the user has enabled (by widget id). Default: the game links widget.
+    val enabledGameWidgetIds: List<String> = listOf("game-links"),
     // True once cached art has been relocated into the per-platform/per-game folder layout.
     val cacheLayoutMigrated: Boolean = false,
     // True once already-cached covers/backgrounds have been re-encoded to WebP to shrink them.

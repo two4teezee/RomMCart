@@ -31,6 +31,7 @@ While RomMCart is intended to streamline all interactions with your RomM instanc
 - Unified mouse/keyboard/gamepad input, modality-aware focus, spatial navigation.
 - Runs in the system tray so downloads and sync continue with the window closed.
 - Customizable look with theme (system/light/dark), custom highlight color, focus glow, and box-art inner shadow, and more.
+- Collection of home screen and game widgets that can displayed or hidden according to user preference.
 
 ## Tech stack
 

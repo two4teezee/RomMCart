@@ -245,7 +245,6 @@ private fun ServerSection(app: AppState) {
             SettingsDivider()
             SettingRow("Manage connection", "Sync your library, re-authenticate, or point at a different server") {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip("Sync Library", false) { app.syncLibrary() }
                     FilterChip("Re-Enter Credentials", false) { showReEnterCredentials = true }
                     FilterChip("Reconfigure", false) { app.navigate(Screen.FirstRun) }
                 }
@@ -810,16 +809,12 @@ private fun InterfaceSection(app: AppState) {
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
         item { SectionTitle("Interface") }
         item {
-            SettingsGroup("Library") {
+            SettingsGroup("Box Art") {
                 SettingRow("Box art size", "How large game covers are drawn in the grid and home rails") {
                     SettingsDropdown(
                         settings.boxArtSize,
                         dev.rommcart.core.prefs.BoxArtSize.entries.map { it to it.label },
                     ) { choice -> app.settings.update { s -> s.copy(boxArtSize = choice) } }
-                }
-                SettingsDivider()
-                SettingRow("Box art style", "How game covers are rendered in the library") {
-                        SettingsDropdown(settings.boxArtStyle, listOf(BoxArtStyle.COVER to "Cover", BoxArtStyle.BOX_3D to "3D Box")) { app.settings.update { s -> s.copy(boxArtStyle = it) } }
                 }
                 SettingsDivider()
                 SettingToggle(
@@ -870,6 +865,20 @@ private fun WidgetsSection(app: AppState) {
                             val ids = it.enabledWidgetIds.toMutableList()
                             if (w.id in ids) ids.remove(w.id) else ids.add(w.id)
                             it.copy(enabledWidgetIds = ids)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SettingsGroup("Detailed game view widgets") {
+                dev.rommcart.desktop.ui.widgets.AllGameWidgets.forEachIndexed { i, w ->
+                    if (i > 0) SettingsDivider()
+                    SettingToggle(w.title, w.description, w.id in settings.enabledGameWidgetIds) {
+                        app.settings.update {
+                            val ids = it.enabledGameWidgetIds.toMutableList()
+                            if (w.id in ids) ids.remove(w.id) else ids.add(w.id)
+                            it.copy(enabledGameWidgetIds = ids)
                         }
                     }
                 }
@@ -1524,13 +1533,15 @@ private fun AboutSection(app: AppState) {
     ) {
         SectionTitle("About")
 
-        // Placeholder info — fill in real details (version, links, credits) later.
         SettingsGroup("RomMCart") {
             SettingRow("Application", "RomMCart — a desktop client for RomM game libraries.")
             SettingsDivider()
-            SettingRow("Version", "TBD")
-            SettingsDivider()
-            SettingRow("More", "Additional details coming soon.")
+            SettingRow(
+                if (dev.rommcart.desktop.app.BuildInfo.isDev) "Version (dev build)" else "Version",
+                dev.rommcart.desktop.app.BuildInfo.version,
+            ) {
+                UpdateControl(app)
+            }
         }
 
         SettingsGroup("Danger Zone") {
@@ -1548,6 +1559,34 @@ private fun AboutSection(app: AppState) {
             onConfirm = { includeLibrary -> app.factoryReset(includeLibrary) },
             onCancel = { showReset = false },
         )
+    }
+}
+
+/**
+ * The version row's trailing control: a status line plus the "Check for Updates" button. When a newer
+ * release is found, a "Download" chip opens its GitHub release page in the browser.
+ */
+@Composable
+private fun UpdateControl(app: AppState) {
+    val colors = LocalRomMCartColors.current
+    val status by app.updateStatus.collectAsState()
+    val checking = status is dev.rommcart.core.update.UpdateStatus.Checking
+
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        when (val s = status) {
+            is dev.rommcart.core.update.UpdateStatus.UpToDate ->
+                Text("You're up to date", color = colors.onMuted, fontSize = Tokens.FontSm)
+            is dev.rommcart.core.update.UpdateStatus.Available -> {
+                Text("Update available — ${s.version}", color = colors.accent, fontSize = Tokens.FontSm)
+                FilterChip("Download", false) { app.openUrl(s.url) }
+            }
+            is dev.rommcart.core.update.UpdateStatus.Failed ->
+                Text("Couldn't check", color = Tokens.Warning, fontSize = Tokens.FontSm)
+            else -> {}
+        }
+        FilterChip(if (checking) "Checking…" else "Check for Updates", false, outlined = true) {
+            if (!checking) app.checkForUpdates(dev.rommcart.desktop.app.BuildInfo.version)
+        }
     }
 }
 

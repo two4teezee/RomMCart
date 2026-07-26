@@ -119,13 +119,19 @@ class AppState(
     val achievementService: AchievementService,
     private val backgroundScheduler: BackgroundScheduler,
     private val storageManager: StorageManager,
+    private val updateChecker: dev.rommcart.core.update.UpdateChecker,
+    private val thisDayInGaming: dev.rommcart.core.gaming.ThisDayInGamingService,
     val scope: CoroutineScope,
 ) {
     private val _screen = MutableStateFlow<Screen>(Screen.Home)
     val screen: StateFlow<Screen> = _screen.asStateFlow()
 
-    /** A history entry: the screen plus the top-level tab it was viewed under (for the nav highlight). */
-    private data class NavEntry(val screen: Screen, val tab: Screen)
+    /**
+     * A history entry: the screen, the top-level tab it was viewed under (for the nav highlight), and the
+     * Previous/Next Game browse list active on it — so returning to a game restores the arrows it had,
+     * rather than inheriting whatever list a game opened from it (e.g. a related game) left behind.
+     */
+    private data class NavEntry(val screen: Screen, val tab: Screen, val siblings: List<Long> = emptyList())
     private val backStack = ArrayDeque<NavEntry>()
 
     /**
@@ -290,7 +296,7 @@ class AppState(
     /** Drill-in navigation within the current tab (open a game/collection/platform). */
     fun navigate(target: Screen) {
         if (_screen.value == target) return
-        backStack.addLast(NavEntry(_screen.value, currentTab))
+        backStack.addLast(NavEntry(_screen.value, currentTab, _browseSiblings.value))
         forwardStack.clear()
         setCurrent(target, currentTab)
     }
@@ -301,8 +307,10 @@ class AppState(
     val browseSiblings: StateFlow<List<Long>> = _browseSiblings.asStateFlow()
 
     fun openGame(gameId: Long, siblings: List<Long> = emptyList()) {
-        _browseSiblings.value = siblings
+        // Push the current screen (with the siblings it had) first, then adopt this game's own list — so
+        // the pushed history entry keeps the origin's arrows and back() can restore them.
         navigate(Screen.GameDetail(gameId))
+        _browseSiblings.value = siblings
     }
 
     fun openCollection(collectionId: Long) = navigate(Screen.CollectionView(collectionId))
@@ -330,14 +338,16 @@ class AppState(
 
     fun back(): Boolean {
         val prev = backStack.removeLastOrNull() ?: return false
-        forwardStack.addLast(NavEntry(_screen.value, currentTab))
+        forwardStack.addLast(NavEntry(_screen.value, currentTab, _browseSiblings.value))
+        _browseSiblings.value = prev.siblings
         setCurrent(prev.screen, prev.tab)
         return true
     }
 
     fun forward(): Boolean {
         val next = forwardStack.removeLastOrNull() ?: return false
-        backStack.addLast(NavEntry(_screen.value, currentTab))
+        backStack.addLast(NavEntry(_screen.value, currentTab, _browseSiblings.value))
+        _browseSiblings.value = next.siblings
         setCurrent(next.screen, next.tab)
         return true
     }
@@ -357,7 +367,7 @@ class AppState(
             else -> target
         }
         if (_screen.value == destination && currentTab == target) return
-        backStack.addLast(NavEntry(_screen.value, currentTab))
+        backStack.addLast(NavEntry(_screen.value, currentTab, _browseSiblings.value))
         forwardStack.clear()
         setCurrent(destination, target)
     }
@@ -638,6 +648,32 @@ class AppState(
         val api = connection.api?.takeIf { connection.isConnected } ?: return null
         return runCatching { api.getStats() }.getOrNull()
     }
+
+    // -- Update check --------------------------------------------------------
+
+    private val _updateStatus = MutableStateFlow<dev.rommcart.core.update.UpdateStatus>(dev.rommcart.core.update.UpdateStatus.Idle)
+    /** State of the About tab's "Check for Updates" flow. */
+    val updateStatus: StateFlow<dev.rommcart.core.update.UpdateStatus> = _updateStatus.asStateFlow()
+
+    /**
+     * Asks GitHub whether a newer release than [currentVersion] (the baked-in `BuildInfo.version`)
+     * exists. No-ops while a check is already running.
+     */
+    fun checkForUpdates(currentVersion: String) {
+        if (_updateStatus.value is dev.rommcart.core.update.UpdateStatus.Checking) return
+        _updateStatus.value = dev.rommcart.core.update.UpdateStatus.Checking
+        scope.launch {
+            _updateStatus.value = updateChecker.check(currentVersion)
+        }
+    }
+
+    /**
+     * MobyGames "This Day in Gaming" entries for the home widget (cached per day in the service). Wrapped
+     * in a [Result] because the feed is Cloudflare-gated and often unreachable — the widget shows a
+     * fallback link on failure.
+     */
+    suspend fun fetchGamingHistory(): Result<List<dev.rommcart.core.gaming.GamingHistoryEntry>> =
+        runCatching { thisDayInGaming.fetch() }
 
     /** Opens an external URL (e.g. a YouTube watch link) in the system browser. */
     fun openUrl(url: String) {

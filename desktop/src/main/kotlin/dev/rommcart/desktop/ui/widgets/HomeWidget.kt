@@ -76,7 +76,7 @@ interface HomeWidget {
 }
 
 /** Every known widget. Registering here is all it takes to surface a new widget. */
-val AllWidgets: List<HomeWidget> = listOf(RandomRecommenderWidget, LocalFilesWidget, ServerStorageWidget, LatestAchievementWidget)
+val AllWidgets: List<HomeWidget> = listOf(RandomRecommenderWidget, LocalFilesWidget, ServerStorageWidget, LatestAchievementWidget, TodayInGamingHistoryWidget)
 
 /**
  * Standard widget frame: a translucent glass card that (optionally) is clickable + gamepad/keyboard

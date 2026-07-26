@@ -35,6 +35,8 @@ val desktopModule = module {
             achievementService = get(),
             backgroundScheduler = get(),
             storageManager = get(),
+            updateChecker = get(),
+            thisDayInGaming = get(),
             scope = get<CoroutineScope>(named("appScope")),
         )
     }

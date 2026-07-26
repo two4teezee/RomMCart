@@ -75,22 +75,20 @@ fun FirstRunScreen(app: AppState) {
         if (conn is ConnectionState.Connected && step == WizardStep.CONNECT) step = WizardStep.SYNC
     }
 
+    // Reconfigure-only escape hatch back to Settings (mouse); controller B already backs out. Passed into
+    // each step so its Cancel sits on the bottom button row alongside Back/Next rather than floating above
+    // the header. Null on a genuine first run, where there's nowhere to cancel to.
+    val onCancel: (() -> Unit)? = if (canCancel) cancel else null
+
     Box(Modifier.fillMaxSize().background(colors.base), contentAlignment = Alignment.Center) {
         GlassPanel(Modifier.width(620.dp)) {
             Column(Modifier.padding(32.dp)) {
-                // Reconfigure-only escape hatch back to Settings (mouse); controller B already backs out.
-                if (canCancel) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        FilterChip("Cancel", false, onClick = cancel)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
                 StepHeader(step)
                 Spacer(Modifier.height(20.dp))
                 when (step) {
-                    WizardStep.STORAGE -> StorageCard(app, onNext = { step = WizardStep.CONNECT })
-                    WizardStep.CONNECT -> ConnectCard(app, onBack = { step = WizardStep.STORAGE })
-                    WizardStep.SYNC -> SyncCard(app, onBack = { step = WizardStep.CONNECT })
+                    WizardStep.STORAGE -> StorageCard(app, onNext = { step = WizardStep.CONNECT }, onCancel = onCancel)
+                    WizardStep.CONNECT -> ConnectCard(app, onBack = { step = WizardStep.STORAGE }, onCancel = onCancel)
+                    WizardStep.SYNC -> SyncCard(app, onBack = { step = WizardStep.CONNECT }, onCancel = onCancel)
                 }
             }
         }
@@ -132,14 +130,21 @@ private fun StepDots(active: Int) {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun StorageCard(app: AppState, onNext: () -> Unit) {
+private fun StorageCard(app: AppState, onNext: () -> Unit, onCancel: (() -> Unit)? = null) {
     val settings by app.settingsFlow.collectAsState()
     Column {
         StorageRow("ROMs", settings.effectiveRomsDir) { app.changeStorageDirectory(StorageDir.ROMS, it, moveContents = false) }
         StorageRow("BIOS", settings.effectiveBiosDir) { app.changeStorageDirectory(StorageDir.BIOS, it, moveContents = false) }
         StorageRow("Image cache", settings.effectiveImageCacheDir) { app.changeStorageDirectory(StorageDir.IMAGES, it, moveContents = false) }
         Spacer(Modifier.height(24.dp))
-        PrimaryButton("Next") { onNext() }
+        if (onCancel != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                GhostButton("Cancel", Modifier.weight(1f)) { onCancel() }
+                PrimaryButton("Next", Modifier.weight(2f)) { onNext() }
+            }
+        } else {
+            PrimaryButton("Next") { onNext() }
+        }
     }
 }
 
@@ -167,7 +172,7 @@ private fun StorageRow(label: String, value: String, onPick: (String) -> Unit) {
  * code without repeating storage setup and platform selection.
  */
 @Composable
-fun ConnectCard(app: AppState, onBack: () -> Unit, showOfflineOption: Boolean = true) {
+fun ConnectCard(app: AppState, onBack: () -> Unit, showOfflineOption: Boolean = true, onCancel: (() -> Unit)? = null) {
     val colors = LocalRomMCartColors.current
     val conn by app.connectionState.collectAsState()
 
@@ -241,6 +246,9 @@ fun ConnectCard(app: AppState, onBack: () -> Unit, showOfflineOption: Boolean = 
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             GhostButton(if (showOfflineOption) "Back" else "Close", Modifier.weight(1f)) { onBack() }
+            if (onCancel != null) {
+                GhostButton("Cancel", Modifier.weight(1f)) { onCancel() }
+            }
             if (showOfflineOption) {
                 GhostButton("Use offline (local only)", Modifier.weight(2f)) { app.completeFirstRun() }
             }
@@ -273,7 +281,7 @@ fun ReEnterCredentialsDialog(app: AppState, onDismiss: () -> Unit) {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun SyncCard(app: AppState, onBack: () -> Unit) {
+private fun SyncCard(app: AppState, onBack: () -> Unit, onCancel: (() -> Unit)? = null) {
     val colors = LocalRomMCartColors.current
     var loading by remember { mutableStateOf(true) }
     var collections by remember { mutableStateOf<List<dev.rommcart.core.api.RomMCollection>>(emptyList()) }
@@ -300,7 +308,14 @@ private fun SyncCard(app: AppState, onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        GhostButton("Back", Modifier.fillMaxWidth()) { onBack() }
+        if (onCancel != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                GhostButton("Back", Modifier.weight(1f)) { onBack() }
+                GhostButton("Cancel", Modifier.weight(1f)) { onCancel() }
+            }
+        } else {
+            GhostButton("Back", Modifier.fillMaxWidth()) { onBack() }
+        }
     }
 }
 
@@ -353,12 +368,12 @@ private fun LabeledField(label: String, value: String, placeholder: String, isPa
 }
 
 @Composable
-private fun PrimaryButton(label: String, onClick: () -> Unit) {
+private fun PrimaryButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusPill))
+        modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusPill))
             .background(if (focused) colors.primaryHover else colors.primary)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 12.dp),
