@@ -165,6 +165,7 @@ private fun NavButton(label: String, icon: ImageVector, selected: Boolean, onCli
     Column(
         Modifier
             .width(72.dp)
+            .focusGlow(interaction, RoundedCornerShape(Tokens.RadiusCard))
             .clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (selected || focused) colors.surfaceStrong else androidx.compose.ui.graphics.Color.Transparent)
             .hoverHighlight(hovered && !selected && !focused)
