@@ -63,11 +63,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.focusGroup
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
@@ -76,7 +83,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.rommcart.core.model.Game
 import dev.rommcart.core.util.TextUtils
+import dev.rommcart.desktop.input.InputDispatcher
+import dev.rommcart.desktop.input.InputEvent
 import dev.rommcart.desktop.input.LocalFocusActions
+import dev.rommcart.desktop.input.ScreenInputHandler
 import dev.rommcart.desktop.theme.GlassPanel
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
@@ -302,7 +312,7 @@ fun LibrarySearchField(
     Row(
         // heightIn(20) on the content + 8dp vertical padding matches the 36dp height of the header pills.
         modifier.clip(RoundedCornerShape(Tokens.RadiusPill)).background(colors.surface)
-            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+            .border(1.dp, colors.outline, RoundedCornerShape(Tokens.RadiusPill))
             .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -342,8 +352,28 @@ fun LibraryFilterPanel(
     onClose: () -> Unit,
 ) {
     val colors = LocalRomMCartColors.current
+    val focusManager = LocalFocusManager.current
+    // First control to receive focus when the drawer opens, so the first d-pad press acts inside it.
+    val firstFocus = remember { FocusRequester() }
+    // The open drawer OWNS input (PRIORITY_MODAL): d-pad moves focus within the panel, BACK / X close it,
+    // and paging/quick-menu/triggers are swallowed so the screen beneath never reacts. CONFIRM falls
+    // through to the focused control's own registered action (a toggle segment, dropdown, Reset, Close).
+    ScreenInputHandler(InputDispatcher.PRIORITY_MODAL) { e ->
+        when (e) {
+            InputEvent.UP -> { focusManager.moveFocus(FocusDirection.Up); true }
+            InputEvent.DOWN -> { focusManager.moveFocus(FocusDirection.Down); true }
+            InputEvent.LEFT -> { focusManager.moveFocus(FocusDirection.Left); true }
+            InputEvent.RIGHT -> { focusManager.moveFocus(FocusDirection.Right); true }
+            InputEvent.BACK, InputEvent.CONTEXT_MENU -> { onClose(); true }
+            InputEvent.QUICK_MENU, InputEvent.START, InputEvent.PAGE_LEFT, InputEvent.PAGE_RIGHT,
+            InputEvent.TRIGGER_LEFT, InputEvent.TRIGGER_RIGHT -> true
+            else -> false
+        }
+    }
+    LaunchedEffect(Unit) { withFrameNanos {}; runCatching { firstFocus.requestFocus() } }
     GlassPanel(Modifier.fillMaxHeight().width(360.dp), cornerRadius = 0.dp, containerColor = colors.panel.copy(alpha = 0.3f)) {
-        Column(Modifier.fillMaxSize()) {
+        // focusGroup keeps d-pad focus traversal inside the drawer rather than leaking to the grid behind it.
+        Column(Modifier.fillMaxSize().focusGroup()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -361,7 +391,7 @@ fun LibraryFilterPanel(
                 ) {
                     item { SectionHeader("Show") }
                     item {
-                        TriToggleRow("Show favorites", Icons.Filled.Star, filters.favorites, Icons.Filled.Star, Icons.Filled.StarBorder) {
+                        TriToggleRow("Show favorites", Icons.Filled.Star, filters.favorites, Icons.Filled.Star, Icons.Filled.StarBorder, firstFocus = firstFocus) {
                             onChange(filters.copy(favorites = it))
                         }
                     }
@@ -473,6 +503,7 @@ private fun TriToggleRow(
     value: TriToggle,
     onlyIcon: ImageVector,
     noneIcon: ImageVector,
+    firstFocus: FocusRequester? = null,
     onChange: (TriToggle) -> Unit,
 ) {
     val colors = LocalRomMCartColors.current
@@ -481,7 +512,7 @@ private fun TriToggleRow(
         Spacer(Modifier.width(12.dp))
         Text(label, color = colors.onBase, fontSize = Tokens.FontMd, modifier = Modifier.weight(1f))
         SegmentedPill {
-            Segment(Icons.Filled.AllInclusive, value == TriToggle.ALL, "Show all") { onChange(TriToggle.ALL) }
+            Segment(Icons.Filled.AllInclusive, value == TriToggle.ALL, "Show all", focusRequester = firstFocus) { onChange(TriToggle.ALL) }
             Segment(onlyIcon, value == TriToggle.ONLY, "Only") { onChange(TriToggle.ONLY) }
             Segment(noneIcon, value == TriToggle.NONE, "None") { onChange(TriToggle.NONE) }
         }
@@ -583,7 +614,7 @@ private fun SegmentedPill(content: @Composable RowScope.() -> Unit) {
 
 /** One circular segment of a [SegmentedPill]: filled when selected. */
 @Composable
-private fun Segment(icon: ImageVector, selected: Boolean, description: String, onClick: () -> Unit) {
+private fun Segment(icon: ImageVector, selected: Boolean, description: String, focusRequester: FocusRequester? = null, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isHighlighted()
@@ -594,6 +625,7 @@ private fun Segment(icon: ImageVector, selected: Boolean, description: String, o
             .clip(CircleShape)
             .background(if (selected) colors.onBase else Color.Transparent)
             .highlightBorder(focused, CircleShape, Color.Transparent, 0.dp)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .focusItem(interaction, onConfirm = onClick),
         contentAlignment = Alignment.Center,
     ) {

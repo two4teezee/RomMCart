@@ -74,11 +74,18 @@ import dev.rommcart.desktop.ui.MarkdownText
 import dev.rommcart.desktop.ui.Tooltip
 import dev.rommcart.desktop.ui.hoverHighlight
 import dev.rommcart.desktop.ui.isHovered
+import dev.rommcart.desktop.ui.focusGlow
+import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.highlightBorder
+import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.rememberInteraction
 import kotlinx.coroutines.launch
 
 /** Which note the tab is currently editing. [NEW_NOTE_ID] is the unsaved compose card. */
 private const val NEW_NOTE_ID = -1L
+
+/** Notes longer than this many lines render collapsed (preview + "Show more") until expanded. */
+private const val NOTE_COLLAPSE_LINES = 50
 
 /**
  * The game detail view's Notes tab. Saved notes render as markdown; editing swaps the note's own card
@@ -218,6 +225,11 @@ internal fun NotesTab(app: AppState, game: Game, onNotesLoaded: (Int) -> Unit = 
 @Composable
 private fun NoteCard(app: AppState, note: RomMNote, editable: Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
     val colors = LocalRomMCartColors.current
+    // Long notes render collapsed to a preview so they don't dominate the list; a toggle in the action
+    // row expands them in place. Preview is the raw markdown clipped to the first N lines.
+    val lines = remember(note.content) { note.content.split('\n') }
+    val collapsible = note.content.isNotBlank() && lines.size > NOTE_COLLAPSE_LINES
+    var expanded by remember(note.id) { mutableStateOf(false) }
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -226,8 +238,9 @@ private fun NoteCard(app: AppState, note: RomMNote, editable: Boolean, onEdit: (
                 if (!editable) note.username?.let { Text(it, color = colors.onFaint, fontSize = Tokens.FontXs) }
             }
             if (note.content.isNotBlank()) {
+                val preview = remember(lines) { lines.take(NOTE_COLLAPSE_LINES).joinToString("\n") }
                 MarkdownText(
-                    note.content,
+                    if (collapsible && !expanded) preview else note.content,
                     modifier = Modifier.padding(top = 6.dp),
                     onOpenLink = { app.openUrl(it) },
                 )
@@ -240,10 +253,20 @@ private fun NoteCard(app: AppState, note: RomMNote, editable: Boolean, onEdit: (
             (note.updatedAt ?: note.createdAt)?.let {
                 Text("Updated ${it.substringBefore('T').take(10)}", color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 6.dp))
             }
-            if (editable) {
+            if (editable || collapsible) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    FilterChip("Edit", false, outlined = true, onClick = onEdit)
-                    FilterChip("Delete", false, outlined = true, onClick = onDelete)
+                    if (collapsible) {
+                        val hidden = lines.size - NOTE_COLLAPSE_LINES
+                        FilterChip(
+                            if (expanded) "Show less" else "Show more ($hidden more lines)",
+                            false,
+                            outlined = true,
+                        ) { expanded = !expanded }
+                    }
+                    if (editable) {
+                        FilterChip("Edit", false, outlined = true, onClick = onEdit)
+                        FilterChip("Delete", false, outlined = true, onClick = onDelete)
+                    }
                 }
             }
         }
@@ -325,7 +348,22 @@ private fun NoteEditorCard(initial: RomMNote?, saving: Boolean, onCancel: () -> 
                     Text("Public", color = colors.onBase, fontSize = Tokens.FontSm)
                     Text("Visible to other users on this server", color = colors.onFaint, fontSize = Tokens.FontXs)
                 }
-                Switch(checked = isPublic, onCheckedChange = { isPublic = it })
+                // Focusable pill treatment (resting border + accent/glow on focus), display-only Switch so
+                // the pill owns the toggle. Fixed height hugs the track past the 48dp min touch target.
+                val publicInteraction = rememberInteraction()
+                val publicFocused = publicInteraction.isHighlighted()
+                val publicShape = RoundedCornerShape(Tokens.RadiusPill)
+                Box(
+                    Modifier
+                        .height(34.dp)
+                        .focusGlow(publicInteraction, publicShape)
+                        .clip(publicShape)
+                        .highlightBorder(publicFocused, publicShape, colors.outline)
+                        .focusItem(publicInteraction, onConfirm = { isPublic = !isPublic }),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Switch(checked = isPublic, onCheckedChange = null)
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

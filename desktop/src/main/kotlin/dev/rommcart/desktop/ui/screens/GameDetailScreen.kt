@@ -87,6 +87,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -211,8 +215,9 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
     }
     var achievements by remember { mutableStateOf<List<Achievement>>(emptyList()) }
     var showCollections by remember { mutableStateOf(false) }
-    // Hoisted so the full-screen media lightbox overlays the whole detail view.
-    var lightbox by remember(gameId) { mutableStateOf<String?>(null) }
+    // Hoisted so the full-screen media lightbox overlays the whole detail view. Carries the ordered set
+    // of media sources plus which one is showing, so the lightbox can cycle prev/next.
+    var lightbox by remember(gameId) { mutableStateOf<LightboxState?>(null) }
     // Detailed server rom (screenshots live only here, not on the list-synced Game) — used to give the
     // Media tab an accurate item count in its badge.
     var serverRom by remember(gameId) { mutableStateOf<dev.rommcart.core.api.RomMRom?>(null) }
@@ -255,7 +260,7 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
 
         Row(Modifier.fillMaxSize().padding(Tokens.RowPad), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             // Cover column
-            Column(Modifier.width(280.dp)) {
+            Column(Modifier.width(280.dp).fillMaxHeight()) {
                 // Clicking the cover opens it in the shared lightbox, which scales to fit — so the art is
                 // shown whole rather than cropped to the tile's aspect ratio.
                 val coverSource = game.coverPath ?: game.urlCover
@@ -270,10 +275,12 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
                         // The morph target: pairs with the grid card's shared cover on open.
                         modifier = Modifier.gameCoverSharedElement(game.id)
                             .fillMaxWidth()
-                            .then(if (coverSource != null) Modifier.clickable { lightbox = coverSource } else Modifier),
+                            .then(if (coverSource != null) Modifier.clickable { lightbox = LightboxState(listOfNotNull(coverSource), 0) } else Modifier),
                     )
                 }
-                BrowseNav(app, game)
+                // Push the game widgets to the bottom of the cover column.
+                Spacer(Modifier.weight(1f))
+                dev.rommcart.desktop.ui.widgets.GameWidgetColumn(app, game)
             }
 
             // Detail column
@@ -288,7 +295,7 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
                 when (tab) {
                     DetailTab.OVERVIEW -> OverviewTab(app, game)
                     DetailTab.FILES -> FilesTab(app, game)
-                    DetailTab.MEDIA -> MediaTab(app, game, onOpenLightbox = { lightbox = it })
+                    DetailTab.MEDIA -> MediaTab(app, game, onOpenLightbox = { srcs, idx -> lightbox = LightboxState(srcs, idx) })
                     DetailTab.ACHIEVEMENTS -> AchievementsTab(achievements)
                     DetailTab.SAVES -> SavesTab(app, game)
                     DetailTab.PERSONAL -> NotesTab(app, game) { loadedNoteCount = it }
@@ -301,8 +308,8 @@ fun GameDetailScreen(app: AppState, gameId: Long) {
             CollectionPickerPanel(app, game, onDismiss = { showCollections = false })
         }
 
-        lightbox?.let { url ->
-            MediaLightbox(app, url, onDismiss = { lightbox = null })
+        lightbox?.let { lb ->
+            MediaLightbox(app, lb.sources, lb.index, onDismiss = { lightbox = null })
         }
 
     }
@@ -464,43 +471,16 @@ private fun Dot() {
     Text("•", color = LocalRomMCartColors.current.onFaint, fontSize = Tokens.FontMd)
 }
 
-/** Previous/Next Game arrows under the box art — steps through the list the game was opened from. */
+/**
+ * Previous/Next Game arrow buttons — steps through the list the game was opened from. Always shown; each
+ * arrow is inactive at the ends of the list (or when the game isn't part of a browsable set).
+ */
 @Composable
-private fun BrowseNav(app: AppState, game: Game) {
+private fun BrowseGameButtons(app: AppState, game: Game) {
     val siblings by app.browseSiblings.collectAsState()
     val idx = remember(siblings, game.id) { siblings.indexOf(game.id) }
-    if (idx < 0 || siblings.size < 2) return
-    Spacer(Modifier.height(12.dp))
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        BrowseButton(Icons.Filled.ChevronLeft, "Previous Game", enabled = idx > 0, trailing = false, modifier = Modifier.weight(1f)) { app.browsePrevious(game.id) }
-        BrowseButton(Icons.Filled.ChevronRight, "Next Game", enabled = idx < siblings.lastIndex, trailing = true, modifier = Modifier.weight(1f)) { app.browseNext(game.id) }
-    }
-}
-
-@Composable
-private fun BrowseButton(icon: ImageVector, label: String, enabled: Boolean, trailing: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val colors = LocalRomMCartColors.current
-    val interaction = rememberInteraction()
-    val focused = enabled && interaction.isHighlighted()
-    val hovered = enabled && interaction.isHovered()
-    val fg = if (enabled) colors.onBase else colors.onFaint
-    val pill = RoundedCornerShape(Tokens.RadiusPill)
-    Row(
-        modifier.height(40.dp)
-            .then(if (enabled) Modifier.focusGlow(interaction, pill) else Modifier)
-            .clip(pill).background(colors.surface)
-            // Subtle mouse-hover veil so there's still feedback when the prominent hover highlight is off.
-            .hoverHighlight(hovered && !focused)
-            .highlightBorder(focused, pill, colors.onMuted.copy(alpha = 0.4f))
-            .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        if (!trailing) { Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)) }
-        Text(label, color = fg, fontSize = Tokens.FontSm, maxLines = 1)
-        if (trailing) { Spacer(Modifier.width(4.dp)); Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp)) }
-    }
+    CircleAction(Icons.Filled.ChevronLeft, "Previous game", enabled = idx > 0, tooltip = "Previous game") { app.browsePrevious(game.id) }
+    CircleAction(Icons.Filled.ChevronRight, "Next game", enabled = idx in 0 until siblings.lastIndex, tooltip = "Next game") { app.browseNext(game.id) }
 }
 
 @Composable
@@ -546,6 +526,7 @@ private fun ActionRow(
         ) { app.toggleFavorite(game) }
         CircleAction(Icons.Filled.BookmarkBorder, "Add to collection", tooltip = "Manage Collections") { onAddToCollection() }
         StatusPicker(app, game)
+        BrowseGameButtons(app, game)
         Spacer(Modifier.weight(1f))
         CompletionPicker(game.completion) { app.setUserCompletion(game, it) }
         ValuePicker("Rating", Icons.Filled.Star, Icons.Filled.StarBorder, game.userRating, Tokens.RatingGold) { app.setUserRating(game, it) }
@@ -590,7 +571,7 @@ private fun PlayPill(
         Row(
             Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
                 .background(bg)
-                .highlightBorder(focused, RoundedCornerShape(Tokens.RadiusPill), colors.onMuted.copy(alpha = 0.4f)),
+                .highlightBorder(focused, RoundedCornerShape(Tokens.RadiusPill), colors.outline),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Left: Play the current file.
@@ -629,8 +610,8 @@ private fun PlayPill(
             ) {
                 Column(
                     Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)
-                        .clip(RoundedCornerShape(10.dp)).background(colors.panel)
-                        .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(Tokens.RadiusMd)).background(colors.panel)
+                        .border(1.dp, colors.outline, RoundedCornerShape(Tokens.RadiusMd))
                         .padding(vertical = 8.dp),
                 ) {
                     Text(
@@ -673,7 +654,7 @@ private fun CircleAction(icon: ImageVector, desc: String, enabled: Boolean = tru
                 .clip(CircleShape)
                 .background(if (focused) colors.surfaceStrong else colors.surface)
                 .hoverHighlight(enabled && hovered && !focused)
-                .highlightBorder(focused, CircleShape, colors.onMuted.copy(alpha = 0.4f))
+                .highlightBorder(focused, CircleShape, colors.outline)
                 .then(if (enabled) Modifier.focusItem(interaction, onConfirm = onClick) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
@@ -765,7 +746,7 @@ private fun StatusPicker(app: AppState, game: Game) {
                     .clip(RoundedCornerShape(Tokens.RadiusPill))
                     .background(if (focused) colors.surfaceStrong else colors.surface)
                     .hoverHighlight(hovered && !focused)
-                    .highlightBorder(focused, RoundedCornerShape(Tokens.RadiusPill), colors.onMuted.copy(alpha = 0.4f))
+                    .highlightBorder(focused, RoundedCornerShape(Tokens.RadiusPill), colors.outline)
                     .focusItem(interaction, onConfirm = { open = true })
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -791,9 +772,9 @@ private fun StatusPicker(app: AppState, game: Game) {
                 PopupControllerNav(onClose = { open = false }, initialFocus = firstFocus)
                 Column(
                     Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(Tokens.RadiusMd))
                         .background(colors.panel)
-                        .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .border(1.dp, colors.outline, RoundedCornerShape(Tokens.RadiusMd))
                         .padding(vertical = 8.dp),
                 ) {
                     STATUS_OPTIONS.forEachIndexed { i, opt ->
@@ -900,7 +881,7 @@ private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
         Row(
             Modifier.height(44.dp).focusGlow(interaction, pill).clip(pill).background(colors.surface)
                 .hoverHighlight(hovered && !focused)
-                .highlightBorder(focused, pill, colors.onMuted.copy(alpha = 0.4f))
+                .highlightBorder(focused, pill, colors.outline)
                 .focusItem(interaction, onConfirm = { open = true }).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -920,6 +901,10 @@ private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
                 // to Clear; BACK closes.
                 val sliderFocus = remember { FocusRequester() }
                 var sliderFocused by remember { mutableStateOf(false) }
+                // PopupControllerNav focuses the slider on open so controller Left/Right can step it. That
+                // programmatic focus must NOT light the highlight border under the mouse — gate it on a
+                // non-mouse modality, so the border only shows for keyboard/gamepad users.
+                val sliderModality by dev.rommcart.desktop.input.LocalModality.current.modality.collectAsState()
                 fun step(delta: Int): Boolean {
                     if (!sliderFocused) return false
                     slider = (slider + delta).coerceIn(0f, 100f)
@@ -929,9 +914,9 @@ private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
                 PopupControllerNav(onClose = { open = false }, initialFocus = sliderFocus, onLeft = { step(-5) }, onRight = { step(5) })
                 Column(
                     Modifier.width(260.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(Tokens.RadiusMd))
                         .background(colors.panel)
-                        .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .border(1.dp, colors.outline, RoundedCornerShape(Tokens.RadiusMd))
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -945,7 +930,7 @@ private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
                             .focusRequester(sliderFocus)
                             .onFocusChanged { sliderFocused = it.isFocused }
                             .focusable()
-                            .highlightBorder(sliderFocused, RoundedCornerShape(6.dp), Color.Transparent, 0.dp)
+                            .highlightBorder(sliderFocused && sliderModality != dev.rommcart.desktop.input.InputModality.MOUSE, RoundedCornerShape(Tokens.RadiusChip), Color.Transparent, 0.dp)
                             .padding(horizontal = 4.dp),
                     ) {
                         Slider(
@@ -969,7 +954,7 @@ private fun CompletionPicker(value: Int, onSet: (Int) -> Unit) {
                     val clearInteraction = rememberInteraction()
                     val clearFocused = clearInteraction.isHighlighted()
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusChip))
                             .background(if (clearFocused) colors.surfaceStrong else Color.Transparent)
                             .then(if (value > 0) Modifier.focusItem(clearInteraction, onConfirm = { open = false; onSet(0) }) else Modifier)
                             .padding(vertical = 6.dp),
@@ -1002,7 +987,7 @@ private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: Ima
         Row(
             Modifier.height(44.dp).focusGlow(interaction, pill).clip(pill).background(colors.surface)
                 .hoverHighlight(hovered && !focused)
-                .highlightBorder(focused, pill, colors.onMuted.copy(alpha = 0.4f))
+                .highlightBorder(focused, pill, colors.outline)
                 .focusItem(interaction, onConfirm = { open = true }).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1026,9 +1011,9 @@ private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: Ima
                     // Size to content (the star row) so the popup fits its contents instead of the
                     // whole window; the fillMaxWidth children below then fill this, not the screen.
                     Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(Tokens.RadiusMd))
                         .background(colors.panel)
-                        .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .border(1.dp, colors.outline, RoundedCornerShape(Tokens.RadiusMd))
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                 ) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1063,7 +1048,7 @@ private fun ValuePicker(label: String, filledIcon: ImageVector, outlineIcon: Ima
                     val clearFocused = clearInteraction.isHighlighted()
                     Row(
                         Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(Tokens.RadiusChip))
                             .background(if (clearFocused) colors.surfaceStrong else Color.Transparent)
                             .then(if (value > 0) Modifier.focusItem(clearInteraction, onConfirm = { open = false; onSet(0) }) else Modifier)
                             .padding(vertical = 6.dp),
@@ -1094,10 +1079,13 @@ fun PrimaryAction(label: String, icon: ImageVector, color: Color? = null, onClic
     // Filled button: hover shifts to the subtler primaryHover shade (matching the Play button), since
     // the 5% white veil used on surface buttons is invisible over a filled colour.
     val base = color ?: colors.primary
+    val shape = RoundedCornerShape(Tokens.RadiusPill)
     Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(Tokens.RadiusPill))
+            .focusGlow(interaction, shape)
+            .clip(shape)
             .background(if (focused) Tokens.OverlayEmphasis else if (hovered) colors.primaryHover else base)
+            .highlightBorder(focused, shape, Color.Transparent)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 12.dp),
         horizontalArrangement = Arrangement.Center,
@@ -1109,25 +1097,39 @@ fun PrimaryAction(label: String, icon: ImageVector, color: Color? = null, onClic
     }
 }
 
+/**
+ * Neutral secondary button. Pass [selected] to render it filled in the theme colour (like the primary
+ * button) when it represents an active/on state — e.g. a pinned collection.
+ */
 @Composable
-fun androidx.compose.foundation.layout.RowScope.SecondaryAction(label: String, icon: ImageVector, onClick: () -> Unit) {
+fun androidx.compose.foundation.layout.RowScope.SecondaryAction(label: String, icon: ImageVector, selected: Boolean = false, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isHighlighted()
     val hovered = interaction.isHovered()
+    val shape = RoundedCornerShape(Tokens.RadiusPill)
+    val background = when {
+        focused && selected -> colors.primaryHover
+        selected -> colors.primary
+        focused -> colors.surfaceStrong
+        else -> colors.surface
+    }
+    val content = if (selected) Color.White else colors.onMuted
     Row(
         Modifier.weight(1f)
-            .clip(RoundedCornerShape(Tokens.RadiusPill))
-            .background(if (focused) colors.surfaceStrong else colors.surface)
-            .hoverHighlight(hovered && !focused)
+            .focusGlow(interaction, shape)
+            .clip(shape)
+            .background(background)
+            .highlightBorder(focused, shape, Color.Transparent)
+            .hoverHighlight(hovered && !focused && !selected)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = colors.onMuted, modifier = Modifier.width(18.dp))
+        Icon(icon, contentDescription = null, tint = content, modifier = Modifier.width(18.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, color = colors.onMuted, fontSize = Tokens.FontSm)
+        Text(label, color = content, fontSize = Tokens.FontSm)
     }
 }
 
@@ -1580,7 +1582,7 @@ private fun AchievementRow(a: Achievement) {
     val badge = rememberLocalPainter(a.badgePath)
     GlassCard(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(56.dp).aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(colors.surfaceStrong)) {
+            Box(Modifier.width(56.dp).aspectRatio(1f).clip(RoundedCornerShape(Tokens.RadiusMd)).background(colors.surfaceStrong)) {
                 if (badge != null) {
                     androidx.compose.foundation.Image(
                         badge,
@@ -1709,16 +1711,16 @@ private fun SavesTab(app: AppState, game: Game) {
             }
         }
 
-        Text(
-            if (kind == dev.rommcart.core.model.SaveKind.SAVE) {
-                "\"Sync now\" reconciles saves both ways: it uploads local changes and downloads anything newer on the server."
-            } else {
-                "\"Sync now\" only reconciles saves. Save-states are managed per item — use Download / Upload on each state below."
-            },
-            color = colors.onFaint,
-            fontSize = Tokens.FontXs,
-            modifier = Modifier.padding(bottom = 10.dp),
-        )
+        // Text(
+        //    if (kind == dev.rommcart.core.model.SaveKind.SAVE) {
+        //        "\"Sync now\" reconciles saves both ways: it uploads local changes and downloads anything newer on the server."
+        //    } else {
+        //        "\"Sync now\" only reconciles saves. Save-states are managed per item — use Download / Upload on each state below."
+        //    },
+        //    color = colors.onFaint,
+        //    fontSize = Tokens.FontXs,
+        //    modifier = Modifier.padding(bottom = 10.dp),
+        // )
 
         val localRecords = if (kind == dev.rommcart.core.model.SaveKind.SAVE) snap.local else snap.localStates
         val label = if (kind == dev.rommcart.core.model.SaveKind.SAVE) "saves" else "states"
@@ -1873,19 +1875,19 @@ private fun FilesTab(app: AppState, game: Game) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                "Files stored on the server for this game.",
-                color = colors.onFaint,
-                fontSize = Tokens.FontSm,
-                modifier = Modifier.weight(1f),
-            )
-            FilterChip(if (loading) "Loading..." else "Refresh", false, outlined = true) { if (!loading) reloadKey++ }
-        }
+        // Row(
+        //     Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        //     verticalAlignment = Alignment.CenterVertically,
+        //     horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // ) {
+        //     Text(
+        //         "Files stored on the server for this game.",
+        //         color = colors.onFaint,
+        //         fontSize = Tokens.FontSm,
+        //         modifier = Modifier.weight(1f),
+        //     )
+        //     FilterChip(if (loading) "Loading..." else "Refresh", false, outlined = true) { if (!loading) reloadKey++ }
+        // }
 
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -1928,8 +1930,18 @@ private fun ServerFileRow(
     onDownload: () -> Unit,
 ) {
     val colors = LocalRomMCartColors.current
+    val interaction = rememberInteraction()
+    val highlighted = interaction.isHighlighted()
+    val hovered = interaction.isHovered()
     GlassCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth()
+                .hoverable(interaction)
+                .hoverHighlight(hovered)
+                .highlightBorder(highlighted, RoundedCornerShape(Tokens.RadiusCard), Color.Transparent, 0.dp)
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
                 Text(file.fileName, color = colors.onBase, fontSize = Tokens.FontMd)
                 val meta = buildList {
@@ -1964,7 +1976,7 @@ private data class ShotItem(val url: String?, val savedPath: String?, val fileNa
 }
 
 @Composable
-private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit) {
+private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (sources: List<String>, index: Int) -> Unit) {
     val colors = LocalRomMCartColors.current
     if (game.rommId == null) {
         Text("This game isn't linked to a RomM server, so there's no server media to show.", color = colors.onMuted)
@@ -1996,32 +2008,27 @@ private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit
             savedFiles.map { path -> ShotItem(url = null, savedPath = path, fileName = java.io.File(path).name) }
         }
     }
+    // "Artwork" media from RomM (box art, marquee, logo, bezel, …), beyond screenshots. Each is a server
+    // resource path shown from its saved copy when present, else streamed with a Download chip.
+    val artwork = remember(rom, savedFiles) {
+        rom?.artworkUrls.orEmpty().map { url ->
+            val name = url.substringBefore('?').substringAfterLast('/').ifBlank { "artwork" }
+            ShotItem(url = url, savedPath = app.savedMediaPath(game, name), fileName = name)
+        }
+    }
+    // Everything the lightbox can page through, in display order (screenshots then artwork).
+    val lightboxSources = remember(shots, artwork) { shots.map { it.source } + artwork.map { it.source } }
     val videoId = rom?.youtubeVideoId ?: game.youtubeVideoId
     val hasManual = game.manualUrl != null || rom?.hasManual == true || app.manualOnDisk(game)
     val serverUnavailable = rom == null
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                if (serverUnavailable && shots.isNotEmpty()) "Server unavailable — showing media downloaded to this device."
-                else "Media is streamed from the server for viewing and isn't saved unless you download it.",
-                color = colors.onFaint,
-                fontSize = Tokens.FontSm,
-                modifier = Modifier.weight(1f),
-            )
-            FilterChip(if (loading) "Loading..." else "Refresh", false, outlined = true) { if (!loading) reloadKey++ }
-        }
-
         val listState = androidx.compose.foundation.lazy.rememberLazyListState()
         Box(Modifier.weight(1f).fillMaxWidth()) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 when {
                     loading && rom == null && shots.isEmpty() -> item { Text("Loading media…", color = colors.onFaint, fontSize = Tokens.FontSm) }
-                    videoId == null && shots.isEmpty() && !hasManual ->
+                    videoId == null && shots.isEmpty() && artwork.isEmpty() && !hasManual ->
                         item {
                             Text(
                                 if (serverUnavailable) "No media has been downloaded for this game, and the server is unavailable."
@@ -2039,8 +2046,20 @@ private fun MediaTab(app: AppState, game: Game, onOpenLightbox: (String) -> Unit
                             item { MediaSectionLabel("Screenshots") }
                             item {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    shots.forEach { shot ->
-                                        ScreenshotTile(app = app, game = game, shot = shot, onOpen = { onOpenLightbox(shot.source) })
+                                    shots.forEachIndexed { i, shot ->
+                                        ScreenshotTile(app = app, game = game, shot = shot, onOpen = { onOpenLightbox(lightboxSources, i) })
+                                    }
+                                }
+                            }
+                        }
+                        if (artwork.isNotEmpty()) {
+                            item { MediaSectionLabel("Artwork") }
+                            item {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    artwork.forEachIndexed { j, art ->
+                                        // Fit (not crop): artwork aspect ratios vary widely (tall box art, wide marquees).
+                                        // Its lightbox index sits after all the screenshots.
+                                        ScreenshotTile(app = app, game = game, shot = art, contentScale = ContentScale.Fit, onOpen = { onOpenLightbox(lightboxSources, shots.size + j) })
                                     }
                                 }
                             }
@@ -2119,15 +2138,31 @@ private fun VideoCard(app: AppState, videoId: String) {
 /** A screenshot thumbnail: click to enlarge. Shows from the saved local copy when present (so it works
  *  offline); otherwise streams from the server with a Download chip until it's saved to the library. */
 @Composable
-private fun ScreenshotTile(app: AppState, game: Game, shot: ShotItem, onOpen: () -> Unit) {
+private fun ScreenshotTile(app: AppState, game: Game, shot: ShotItem, contentScale: ContentScale = ContentScale.Crop, onOpen: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val painter = if (shot.savedPath != null) rememberLocalPainter(shot.savedPath) else rememberRemoteImage(shot.url, app::fetchMediaTemp)
     var saved by remember(shot.source) { mutableStateOf(shot.savedPath != null || app.mediaSaved(game, shot.fileName)) }
     var busy by remember(shot.source) { mutableStateOf(false) }
     val downloadUrl = shot.url
-    GlassCard(Modifier.width(220.dp).aspectRatio(16f / 9f).clickable { onOpen() }) {
+    // Zoom/grow on hover (or keyboard focus), matching box-art tiles.
+    val interaction = rememberInteraction()
+    val focused = interaction.isFocused()
+    val hovered = interaction.isHovered()
+    val scale by animateFloatAsState(
+        targetValue = if (focused || hovered) Tokens.FocusScale else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
+        label = "screenshotScale",
+    )
+    GlassCard(
+        Modifier.width(220.dp).aspectRatio(16f / 9f)
+            // A zoomed tile draws above its neighbours so the enlarged image isn't overlapped.
+            .zIndex(if (scale > 1f) 1f else 0f)
+            .scale(scale)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null) { onOpen() },
+    ) {
         if (painter != null) {
-            Image(painter, contentDescription = "Screenshot", modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.RadiusCard)), contentScale = ContentScale.Crop)
+            Image(painter, contentDescription = "Screenshot", modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(Tokens.RadiusCard)), contentScale = contentScale)
         } else {
             Box(Modifier.fillMaxSize().background(colors.surfaceStrong))
         }
@@ -2148,10 +2183,32 @@ private fun ScreenshotTile(app: AppState, game: Game, shot: ShotItem, onOpen: ()
 /** Full-screen overlay showing a media asset at full size; click anywhere to dismiss. [source] is a
  *  local file path (shown offline) or a remote URL. */
 @Composable
-private fun MediaLightbox(app: AppState, source: String, onDismiss: () -> Unit) {
+private fun MediaLightbox(app: AppState, sources: List<String>, initialIndex: Int, onDismiss: () -> Unit) {
     val colors = LocalRomMCartColors.current
+    val count = sources.size
+    var index by remember(sources, initialIndex) { mutableStateOf(initialIndex.coerceIn(0, (count - 1).coerceAtLeast(0))) }
+    val source = sources.getOrNull(index) ?: ""
     val isLocal = remember(source) { source.isNotBlank() && java.io.File(source).exists() }
     val painter = if (isLocal) rememberLocalPainter(source) else rememberRemoteImage(source, app::fetchMediaTemp)
+    val multiple = count > 1
+    // Wraps around at both ends.
+    fun go(delta: Int) { if (multiple) index = (index + delta).mod(count) }
+
+    // The lightbox OWNS input while open: Left/Right (and paging/triggers) cycle, BACK closes, and
+    // everything else is swallowed so the detail view beneath never reacts.
+    dev.rommcart.desktop.input.ScreenInputHandler(dev.rommcart.desktop.input.InputDispatcher.PRIORITY_MODAL) { e ->
+        when (e) {
+            dev.rommcart.desktop.input.InputEvent.LEFT,
+            dev.rommcart.desktop.input.InputEvent.PAGE_LEFT,
+            dev.rommcart.desktop.input.InputEvent.TRIGGER_LEFT -> { go(-1); true }
+            dev.rommcart.desktop.input.InputEvent.RIGHT,
+            dev.rommcart.desktop.input.InputEvent.PAGE_RIGHT,
+            dev.rommcart.desktop.input.InputEvent.TRIGGER_RIGHT -> { go(1); true }
+            dev.rommcart.desktop.input.InputEvent.BACK -> { onDismiss(); true }
+            else -> true // swallow the rest (confirm, up/down, quick-menu, start) while the overlay is up
+        }
+    }
+
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.9f)).clickable(onClick = onDismiss).padding(48.dp),
         contentAlignment = Alignment.Center,
@@ -2161,8 +2218,35 @@ private fun MediaLightbox(app: AppState, source: String, onDismiss: () -> Unit) 
         } else {
             Text("Loading…", color = colors.onBase, fontSize = Tokens.FontMd)
         }
+        if (multiple) {
+            // Prev / Next affordances + a position counter. Each arrow consumes its own click, so tapping
+            // one cycles rather than dismissing (only the backdrop dismisses).
+            LightboxArrow(Icons.Filled.ChevronLeft, "Previous", Modifier.align(Alignment.CenterStart)) { go(-1) }
+            LightboxArrow(Icons.Filled.ChevronRight, "Next", Modifier.align(Alignment.CenterEnd)) { go(1) }
+            Text(
+                "${index + 1} / $count",
+                color = Color.White,
+                fontSize = Tokens.FontSm,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+            )
+        }
     }
 }
+
+/** A circular translucent prev/next control for the [MediaLightbox]. */
+@Composable
+private fun LightboxArrow(icon: ImageVector, desc: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier.padding(8.dp).size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))
+            .hoverButton(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = desc, tint = Color.White, modifier = Modifier.size(30.dp))
+    }
+}
+
+/** State for the full-screen media lightbox: the ordered sources to page through + which one is showing. */
+private data class LightboxState(val sources: List<String>, val index: Int)
 
 /**
  * Sync state of a server asset relative to the local copy. Determined by comparing the local
@@ -2208,8 +2292,18 @@ private fun ServerAssetRow(
     onDownload: () -> Unit,
 ) {
     val colors = LocalRomMCartColors.current
+    val interaction = rememberInteraction()
+    val highlighted = interaction.isHighlighted()
+    val hovered = interaction.isHovered()
     GlassCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth()
+                .hoverable(interaction)
+                .hoverHighlight(hovered)
+                .highlightBorder(highlighted, RoundedCornerShape(Tokens.RadiusCard), Color.Transparent, 0.dp)
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
                 Text(fileName, color = colors.onBase, fontSize = Tokens.FontMd)
                 val meta = buildList {
@@ -2240,8 +2334,18 @@ private fun LocalSaveRow(
     onUpload: () -> Unit,
 ) {
     val colors = LocalRomMCartColors.current
+    val interaction = rememberInteraction()
+    val highlighted = interaction.isHighlighted()
+    val hovered = interaction.isHovered()
     GlassCard(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.fillMaxWidth()
+                .hoverable(interaction)
+                .hoverHighlight(hovered)
+                .highlightBorder(highlighted, RoundedCornerShape(Tokens.RadiusCard), Color.Transparent, 0.dp)
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Column(Modifier.weight(1f)) {
                 Text(record.fileName, color = colors.onBase, fontSize = Tokens.FontMd)
                 val meta = buildList {

@@ -19,22 +19,15 @@ import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.VideogameAsset
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.rommcart.desktop.app.AppState
 import dev.rommcart.desktop.theme.Eyebrow
@@ -101,23 +94,6 @@ object LocalFilesWidget : HomeWidget {
 }
 
 @Composable
-private fun StatLine(label: String, bytes: Long?) {
-    val colors = LocalRomMCartColors.current
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            label,
-            color = colors.onBase,
-            fontWeight = FontWeight.Bold,
-            fontSize = Tokens.FontXs,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Text(formatBytes(bytes), color = colors.onMuted, fontSize = Tokens.FontXs, maxLines = 1)
-    }
-}
-
-@Composable
 private fun BarButton(icon: ImageVector, tooltip: String, onClick: () -> Unit) {
     // Shared inset-button treatment (focus border + glow + subtle mouse-hover veil).
     WidgetIconButton(icon, tooltip = tooltip, size = 26.dp, iconSize = 15.dp, onClick = onClick)
@@ -126,12 +102,3 @@ private fun BarButton(icon: ImageVector, tooltip: String, onClick: () -> Unit) {
 /** Total size of all files under [path] (recursive), or 0 if the folder is missing. */
 private fun dirSize(path: String): Long =
     File(path).walkTopDown().filter { it.isFile }.sumOf { it.length() }
-
-private fun formatBytes(bytes: Long?): String {
-    if (bytes == null) return "…"
-    if (bytes <= 0) return "0 B"
-    val units = listOf("B", "KB", "MB", "GB", "TB")
-    var value = bytes.toDouble(); var unit = 0
-    while (value >= 1024 && unit < units.lastIndex) { value /= 1024; unit++ }
-    return if (unit == 0) "$bytes B" else "%.1f %s".format(value, units[unit])
-}

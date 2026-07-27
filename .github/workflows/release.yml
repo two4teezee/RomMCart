@@ -78,6 +78,7 @@ jobs:
           JH="${JAVA_HOME//\\//}"
           ./gradlew :desktop:${{ matrix.task }} \
             -PpackageVersion="${{ steps.ver.outputs.pkg_version }}" \
+            -PappVersion="${{ steps.ver.outputs.release_version }}" \
             -Pcompose.desktop.packaging.checkJdkVendor=false \
             -Dorg.gradle.java.home="$JH" \
             --no-daemon --stacktrace

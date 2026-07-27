@@ -53,7 +53,7 @@ import dev.rommcart.desktop.app.AppState
 import dev.rommcart.desktop.app.Screen
 import androidx.compose.ui.layout.ContentScale
 import dev.rommcart.desktop.theme.LocalRomMCartColors
-import dev.rommcart.desktop.theme.rememberAppIconPainter
+import dev.rommcart.desktop.theme.rememberNavRailBadgePainter
 import dev.rommcart.desktop.theme.Tokens
 
 private data class NavItem(val label: String, val icon: ImageVector, val screen: Screen)
@@ -82,7 +82,7 @@ fun NavRail(app: AppState) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        val appIcon = rememberAppIconPainter()
+        val appIcon = rememberNavRailBadgePainter()
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -146,7 +146,6 @@ private fun NavArrowButton(icon: ImageVector, desc: String, enabled: Boolean, on
     val hovered = interaction.isHovered()
     Box(
         Modifier.size(34.dp)
-            .then(if (enabled) Modifier.focusGlow(interaction, CircleShape) else Modifier)
             .clip(CircleShape)
             .background(if (enabled && focused) colors.surfaceStrong else androidx.compose.ui.graphics.Color.Transparent)
             .hoverHighlight(enabled && hovered && !focused)
@@ -213,9 +212,9 @@ fun ProgressDock(
     Column(
         modifier
             .width(320.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(colors.panel)
-            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .border(1.dp, colors.outline, RoundedCornerShape(Tokens.RadiusCard))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -305,9 +304,9 @@ private fun FlashCard(message: String?, icon: ImageVector, tint: androidx.compos
     ) {
         androidx.compose.foundation.layout.Row(
             Modifier.width(320.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(Tokens.RadiusCard))
                 .background(colors.panel)
-                .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                .border(1.dp, colors.outline, RoundedCornerShape(Tokens.RadiusCard))
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -341,13 +340,13 @@ private fun ProgressRow(icon: ImageVector, title: String, detail: String?, fract
         if (fraction >= 0f) {
             androidx.compose.material3.LinearProgressIndicator(
                 progress = { fraction },
-                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(Tokens.RadiusBar)),
                 color = colors.primary,
                 trackColor = colors.surfaceStrong,
             )
         } else {
             androidx.compose.material3.LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(Tokens.RadiusBar)),
                 color = colors.primary,
                 trackColor = colors.surfaceStrong,
             )
@@ -361,7 +360,7 @@ private fun ConflictCard(count: Int, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     androidx.compose.foundation.layout.Row(
         Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(Tokens.RadiusMd))
             .background(Tokens.Warning.copy(alpha = 0.12f))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),

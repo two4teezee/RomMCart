@@ -1,92 +1,74 @@
+<div align="center">
+
+<img src=".\desktop\packaging\RomMCart.png" alt="RomMCart" width="128" />
+
 # RomMCart
 
-A compiled, cross-platform (Windows-first) desktop client for [RomM](https://github.com/rommapp/romm),
-bringing the feature set of [Argosy Launcher](https://github.com/rommapp/argosy-launcher)
-to Windows, macOS, and Linux with a UI that borrows RomM v2's "glass over dark
-artwork" design language.
+![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin&logoColor=white)
+![Compose Desktop](https://img.shields.io/badge/Compose%20Desktop-1.8-4285F4?logo=jetpackcompose&logoColor=white)
+![JDK](https://img.shields.io/badge/JDK-21-orange?logo=openjdk&logoColor=white)
+![Platforms](https://img.shields.io/badge/Windows%20·%20macOS%20·%20Linux-lightgrey)
+![License](https://img.shields.io/badge/License-GPL--3.0-blue)
 
-Built with **Kotlin + Compose Multiplatform (JVM desktop)**, reusing Argosy
-Launcher's proven sync/download/save-sync logic while replacing Android-specific
-pieces (Intents, Room, DataStore, WorkManager, `FileObserver`) with desktop
-equivalents.
+**A desktop client for [RomM](https://github.com/rommapp/romm) — sync, download, and play your ROM library on Windows, macOS, and Linux.**
+
+</div>
+
+## Overview
+RomMCart is a desktop client for your [RomM](https://github.com/rommapp/romm) server. It reuses and draws inspiration from [Argosy Launcher](https://github.com/rommapp/argosy-launcher)'s many features while replacing  Android-specific pieces with desktop equivalents, and is designed to be driven equally well by mouse, keyboard, or gamepad.
+
+While RomMCart is intended to streamline all interactions with your RomM instance, the UI always reads a local SQLite database so browsing, launching, and settings work with no server in sight; server actions degrade gracefully behind an offline badge when required.
 
 ## Features
 
-- **RomM connectivity** — heartbeat/version detection, three auth flows
-  (username/password, pairing code, and RFC 8628 QR device auth), refresh-token
-  support, and device registration.
-- **Library sync** — paginated ROM sync, platforms, collections (user/smart),
-  favorites, locally-derived virtual collections, firmware discovery, and
-  multi-disc consolidation.
-- **Offline-first** — the UI always reads the local SQLite database; server
-  actions degrade gracefully with an offline badge.
-- **Downloads** — persistent queue, N concurrent workers, resumable
-  (Range/206) transfers, archive extraction (zip/7z/tar/xz/zstd), zip-as-ROM
-  passthrough, and local `.m3u` assembly for multi-disc games.
-- **External emulators** — auto-detection (RetroArch, Dolphin, PCSX2,
-  DuckStation, PPSSPP, RPCS3, Ryujinx, melonDS, mGBA, Flycast, Cemu, xemu,
-  ares...), per-platform/per-game assignment, RetroArch core selection, disc
-  picker, and `ProcessBuilder` launching.
-- **Save sync** — bidirectional sync using RomM's negotiate API (>= 4.9) with a
-  hash-based legacy fallback, pluggable desktop save-path handlers,
-  `WatchService` folder watching, pre-launch/post-session sync, and a conflict
-  resolver UI.
-- **RetroAchievements** — display-only achievement definitions and earned state
-  from RomM, with cached badges.
-- **Play sessions** — tracked on process exit and batched to RomM (>= 4.9).
-- **Gamepad-first UI** — unified mouse/keyboard/gamepad input, modality-aware
-  focus chrome, spatial navigation, and L3/R3 Quick Menu / Quick Settings
-  overlays.
+- RomM connectivity with version detection and refresh-token support:
+    - Paginated library sync — platforms, ROMs, collections, firmware, and more.
+    - Persistent and configurable download queue with resumable workers.
+    - Archive extraction, zip-as-ROM passthrough, and automatic local assembly for multi-disc games.
+    - Bidirectional save sync using RomM's API
+    - Media viewer and RetroAchievements
+- Emulator auto-detection (RetroArch, Dolphin, PCSX2, DuckStation, PPSSPP, RPCS3, Ryujinx, melonDS, mGBA, Flycast, Cemu, xemu, ares…), as well as per-platform/per-game assignment/configurations.
+- Unified mouse/keyboard/gamepad input, modality-aware focus, spatial navigation.
+- Runs in the system tray so downloads and sync continue with the window closed.
+- Customizable look with theme (system/light/dark), custom highlight color, focus glow, and box-art inner shadow, and more.
+- Collection of home screen and game widgets that can displayed or hidden according to user preference.
 
-## Project layout
+## Tech stack
 
-```
-core/     Pure Kotlin/JVM: RomM API client, SQLite DB + DAOs, sync engines,
-          download manager, emulator launcher, save sync, achievements, prefs.
-desktop/  Compose Desktop app: RomM v2 theme, screens, input model, tray,
-          single-instance guard, packaging config.
-```
+| Area | Choice |
+|------|--------|
+| Language / UI | Kotlin 2.1, Compose Multiplatform 1.8 (JVM Desktop), Material 3 |
+| Async | Kotlinx Coroutines |
+| DI | Koin |
+| Networking | Ktor (OkHttp engine) + kotlinx-serialization |
+| Persistence | SQLite (`sqlite-jdbc`), raw JDBC |
+| Archives | commons-compress, xz, zstd-jni |
+| Gamepad | Jamepad (SDL) · QR: ZXing |
+| Packaging | Compose `jpackage` (MSI/DMG/DEB) |
 
-## Building & running
+## Installation
+To start using RomMCart, check out the Quick Start Guide in the docs. You can downloaded the latest release here.
 
-Requires **JDK 21**.
+## Supported Emulators
 
-```bash
-# Run the app
-./gradlew :desktop:run
 
-# Compile only
-./gradlew :desktop:compileKotlin
+## Contributing
+To contribute to RomMCart, please check CONTRIBUTING.md.
 
-# Create a self-contained distributable (bundled JRE, no WiX required)
-./gradlew :desktop:createDistributable
+## Documentation
 
-# Native installers (Windows MSI needs the WiX Toolset installed)
-./gradlew :desktop:packageMsi   # Windows
-./gradlew :desktop:packageDmg   # macOS
-./gradlew :desktop:packageDeb   # Linux
-```
+| For… | See |
+|------|-----|
+| Building, testing, packaging, troubleshooting | [BUILD.md](BUILD.md) |
+| The big picture — modules, DI, `AppState`, data flow, threading | [docs/architecture.md](docs/architecture.md) |
+| "Where does X live?" file-by-file index | [docs/codebase-map.md](docs/codebase-map.md) |
+| Building/restyling UI — tokens, colors, components, focus chrome | [docs/design-system.md](docs/design-system.md) |
+| Sync, downloads, save-sync, emulators, achievements | [docs/core-services.md](docs/core-services.md) |
+| Database, models, RomM API, auth, version gating | [docs/data-and-api.md](docs/data-and-api.md) |
+| Working with AI agents in this repo | [CLAUDE.md](CLAUDE.md) |
 
-> On Windows, MSI packaging via `jpackage` requires the
-> [WiX Toolset](https://wixtoolset.org/) to be installed. For distribution with
-> delta auto-updates across all three OSes, [Hydraulic Conveyor](https://conveyor.hydraulic.dev/)
-> is recommended.
+## License & attribution
 
-## Cross-platform notes
+**GPL-3.0.** As a derivative of the GPL-3.0-licensed Argosy Launcher, RomMCart is licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
 
-Windows is the primary target. macOS/Linux support is isolated behind adapter
-seams:
-
-- Emulator detection paths (`EmulatorDetector`)
-- Save-path handlers (`SaveHandlers`)
-- App data directories (`AppPaths`)
-
-## Deferred (out of v1 scope)
-
-Built-in libretro emulation, Steam depot downloading, social features, and
-Android-hardware features (fan/LED/dual-screen) — see the project plan.
-
-## License
-
-GPL-3.0. As a derivative of Argosy Launcher (GPL-3.0), RomMCart is
-licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
+Built for [RomM](https://github.com/rommapp/romm); ported from [Argosy Launcher](https://github.com/rommapp/argosy-launcher).

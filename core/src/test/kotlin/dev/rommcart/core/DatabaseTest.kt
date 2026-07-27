@@ -1,8 +1,11 @@
 package dev.rommcart.core
 
+import dev.rommcart.core.db.CollectionDao
 import dev.rommcart.core.db.Database
 import dev.rommcart.core.db.GameDao
 import dev.rommcart.core.db.PlatformDao
+import dev.rommcart.core.model.Collection
+import dev.rommcart.core.model.CollectionType
 import dev.rommcart.core.model.Game
 import dev.rommcart.core.model.Platform
 import dev.rommcart.core.util.TextUtils
@@ -165,6 +168,98 @@ class DatabaseTest {
         assertNull(gameDao.getByRommId(200))
         assertEquals(0, gameDao.countByPlatform(pid))
         assertNotNull(gameDao.getByRommId(300))
+        db.close()
+    }
+
+    private fun game(rommId: Long, platformId: Long, slug: String, downloaded: Boolean = false) = Game(
+        rommId = rommId,
+        platformId = platformId,
+        platformSlug = slug,
+        title = "Game $rommId",
+        sortTitle = "game $rommId",
+        searchTitle = "game $rommId",
+        localPath = if (downloaded) "/roms/$slug/$rommId.rom" else null,
+    )
+
+    @Test
+    fun deleteByPlatformKeepingCollectionMembersKeepsServerCollectionGames() {
+        val db = newDb()
+        val platformDao = PlatformDao(db)
+        val gameDao = GameDao(db)
+        val collectionDao = CollectionDao(db)
+        val pid = platformDao.upsert(Platform(0, rommId = 2, slug = "gb", fsSlug = "gb", name = "GB", displayName = "Game Boy"))
+
+        val memberId = gameDao.upsertByRommId(game(200, pid, "gb"))
+        gameDao.upsertByRommId(game(201, pid, "gb")) // orphan — not in any collection
+        collectionDao.upsert(Collection(rommId = 900, name = "Faves", type = CollectionType.USER, gameIds = listOf(memberId)))
+
+        val removed = gameDao.deleteByPlatformKeepingCollectionMembers(pid)
+
+        assertEquals(1, removed)
+        assertNotNull(gameDao.getByRommId(200)) // kept — belongs to a USER collection
+        assertNull(gameDao.getByRommId(201)) // removed — orphan
+        // A game in a derived (genre) collection is NOT protected.
+        db.close()
+    }
+
+    @Test
+    fun deleteByPlatformKeepingCollectionMembersIgnoresDerivedCollections() {
+        val db = newDb()
+        val platformDao = PlatformDao(db)
+        val gameDao = GameDao(db)
+        val collectionDao = CollectionDao(db)
+        val pid = platformDao.upsert(Platform(0, rommId = 2, slug = "gb", fsSlug = "gb", name = "GB", displayName = "Game Boy"))
+
+        val gId = gameDao.upsertByRommId(game(200, pid, "gb"))
+        // Derived genre collection membership must not shield a game from desync.
+        collectionDao.upsert(Collection(rommId = null, name = "Puzzle", type = CollectionType.GENRE, gameIds = listOf(gId)))
+
+        assertEquals(1, gameDao.deleteByPlatformKeepingCollectionMembers(pid))
+        assertNull(gameDao.getByRommId(200))
+        db.close()
+    }
+
+    @Test
+    fun deleteUnsyncedUndownloadedGamesPrunesOnlyNonSyncedUndownloaded() {
+        val db = newDb()
+        val platformDao = PlatformDao(db)
+        val gameDao = GameDao(db)
+        val syncedPid = platformDao.upsert(Platform(0, rommId = 2, slug = "gb", fsSlug = "gb", name = "GB", displayName = "Game Boy"))
+        val unsyncedPid = platformDao.upsert(Platform(0, rommId = 3, slug = "gba", fsSlug = "gba", name = "GBA", displayName = "Game Boy Advance"))
+        platformDao.setSyncEnabled(unsyncedPid, false)
+
+        gameDao.upsertByRommId(game(200, syncedPid, "gb")) // synced — keep
+        gameDao.upsertByRommId(game(300, unsyncedPid, "gba")) // non-synced, undownloaded — prune
+        gameDao.upsertByRommId(game(301, unsyncedPid, "gba", downloaded = true)) // non-synced, downloaded — keep
+
+        assertEquals(1, gameDao.deleteUnsyncedUndownloadedGames())
+        assertNotNull(gameDao.getByRommId(200))
+        assertNull(gameDao.getByRommId(300))
+        assertNotNull(gameDao.getByRommId(301))
+        db.close()
+    }
+
+    @Test
+    fun deleteUnsyncedOrphanGamesKeepsCollectionMembersAndDownloads() {
+        val db = newDb()
+        val platformDao = PlatformDao(db)
+        val gameDao = GameDao(db)
+        val collectionDao = CollectionDao(db)
+        val syncedPid = platformDao.upsert(Platform(0, rommId = 2, slug = "gb", fsSlug = "gb", name = "GB", displayName = "Game Boy"))
+        val unsyncedPid = platformDao.upsert(Platform(0, rommId = 3, slug = "gba", fsSlug = "gba", name = "GBA", displayName = "Game Boy Advance"))
+        platformDao.setSyncEnabled(unsyncedPid, false)
+
+        val memberId = gameDao.upsertByRommId(game(300, unsyncedPid, "gba")) // in collection — keep
+        gameDao.upsertByRommId(game(301, unsyncedPid, "gba")) // orphan, undownloaded — prune
+        gameDao.upsertByRommId(game(302, unsyncedPid, "gba", downloaded = true)) // orphan but downloaded — keep
+        gameDao.upsertByRommId(game(200, syncedPid, "gb")) // synced, orphan — keep (platform synced)
+        collectionDao.upsert(Collection(rommId = 900, name = "Faves", type = CollectionType.USER, gameIds = listOf(memberId)))
+
+        assertEquals(1, gameDao.deleteUnsyncedOrphanGames())
+        assertNotNull(gameDao.getByRommId(300))
+        assertNull(gameDao.getByRommId(301))
+        assertNotNull(gameDao.getByRommId(302))
+        assertNotNull(gameDao.getByRommId(200))
         db.close()
     }
 }

@@ -15,6 +15,31 @@ kotlin {
 // runtime — e.g. "/platforms/snes.svg".
 sourceSets["main"].resources.srcDir("src/main/kotlin/dev/rommcart/desktop/ui/assets")
 
+// Bake the human-readable release version + repo slug into a classpath resource so the running app can
+// show its own version (About tab) and know where to check for updates. CI passes the full release
+// version (e.g. "0.1-beta.1") via -PappVersion; local builds fall back to "dev". This is distinct from
+// -PpackageVersion, which is the numeric MAJOR.MINOR.PATCH jpackage demands and drops the -beta suffix.
+val appVersion = (project.findProperty("appVersion") as String?) ?: "dev"
+val updateRepo = "two4teezee/RomMCart"
+val buildInfoDir = layout.buildDirectory.dir("generated/build-info")
+
+val generateBuildInfo by tasks.registering {
+    val outDir = buildInfoDir
+    val version = appVersion
+    val repo = updateRepo
+    inputs.property("version", version)
+    inputs.property("repo", repo)
+    outputs.dir(outDir)
+    doLast {
+        val file = outDir.get().file("build-info.properties").asFile
+        file.parentFile.mkdirs()
+        file.writeText("version=$version\nrepo=$repo\n")
+    }
+}
+
+sourceSets["main"].resources.srcDir(buildInfoDir)
+tasks.named("processResources") { dependsOn(generateBuildInfo) }
+
 dependencies {
     implementation(project(":core"))
 

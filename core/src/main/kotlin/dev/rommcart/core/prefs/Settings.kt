@@ -126,10 +126,16 @@ data class AppSettings(
     val autoDownloadMediaOnSync: Boolean = false,
     // Selective collection sync: RomM collection ids the user chose to follow.
     val followedCollectionRommIds: List<Long> = emptyList(),
+    // When ON, followed collections show (and can download) every member game regardless of
+    // whether its platform is being synced. Off by default keeps collections scoped to synced
+    // platforms; turning it on pulls the extra games into the local DB.
+    val showAllCollectionGames: Boolean = false,
     // True once the user has completed the initial platform-selection step.
     val syncSelectionMade: Boolean = false,
     // Home-screen widgets the user has enabled (by widget id). Default: the daily recommender.
     val enabledWidgetIds: List<String> = listOf("random-recommender"),
+    // Detailed-game-view widgets the user has enabled (by widget id). Default: the game links widget.
+    val enabledGameWidgetIds: List<String> = listOf("game-links"),
     // True once cached art has been relocated into the per-platform/per-game folder layout.
     val cacheLayoutMigrated: Boolean = false,
     // True once already-cached covers/backgrounds have been re-encoded to WebP to shrink them.

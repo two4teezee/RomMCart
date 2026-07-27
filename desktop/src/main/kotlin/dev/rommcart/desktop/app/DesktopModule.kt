@@ -21,6 +21,7 @@ val desktopModule = module {
             firmwareDao = get(),
             emulatorDao = get(),
             emulatorConfigDao = get(),
+            database = get(),
             librarySync = get(),
             downloadManager = get(),
             imageCache = get(),
@@ -34,6 +35,8 @@ val desktopModule = module {
             achievementService = get(),
             backgroundScheduler = get(),
             storageManager = get(),
+            updateChecker = get(),
+            thisDayInGaming = get(),
             scope = get<CoroutineScope>(named("appScope")),
         )
     }

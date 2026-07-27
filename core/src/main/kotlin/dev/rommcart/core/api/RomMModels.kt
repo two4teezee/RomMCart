@@ -148,6 +148,24 @@ data class RomMFirmware(
 )
 
 // ---------------------------------------------------------------------------
+// Stats
+// ---------------------------------------------------------------------------
+
+/**
+ * Server-wide library totals from `GET /api/stats`, counted across *all* platforms on the server
+ * (independent of what this client has synced). [totalFilesizeBytes] is the total ROM size in bytes.
+ */
+@Serializable
+data class RomMStats(
+    @SerialName("PLATFORMS") val platforms: Int = 0,
+    @SerialName("ROMS") val roms: Int = 0,
+    @SerialName("SAVES") val saves: Int = 0,
+    @SerialName("STATES") val states: Int = 0,
+    @SerialName("SCREENSHOTS") val screenshots: Int = 0,
+    @SerialName("TOTAL_FILESIZE_BYTES") val totalFilesizeBytes: Long = 0,
+)
+
+// ---------------------------------------------------------------------------
 // ROMs
 // ---------------------------------------------------------------------------
 
@@ -157,6 +175,24 @@ data class RomsPage(
     val total: Int = 0,
     val limit: Int? = null,
     val offset: Int? = null,
+)
+
+/** RomM serves cached resources (covers, screenshots, artwork, badges) under this root path. */
+const val ROMM_RESOURCES_PATH = "/assets/romm/resources"
+
+/**
+ * Subset of RomM's `ss_metadata` / `gamelist_metadata`: local resource paths for artwork beyond
+ * screenshots (box art, physical media, marquee, logo, bezel, miximage). These are raw paths — see
+ * [RomMRom.artworkUrls] for fetchable URLs. Unknown fields are ignored.
+ */
+@Serializable
+data class RomMArtworkMetadata(
+    @SerialName("box3d_path") val box3dPath: String? = null,
+    @SerialName("physical_path") val physicalPath: String? = null,
+    @SerialName("miximage_path") val miximagePath: String? = null,
+    @SerialName("marquee_path") val marqueePath: String? = null,
+    @SerialName("logo_path") val logoPath: String? = null,
+    @SerialName("bezel_path") val bezelPath: String? = null,
 )
 
 @Serializable
@@ -202,6 +238,9 @@ data class RomMRom(
     @SerialName("path_screenshots") val pathScreenshots: List<String> = emptyList(),
     @SerialName("url_screenshots") val urlScreenshots: List<String> = emptyList(),
     @SerialName("merged_screenshots") val mergedScreenshots: List<String> = emptyList(),
+    // ScreenScraper / EmulationStation-gamelist artwork (box art, marquee, logo, …) beyond screenshots.
+    @SerialName("ss_metadata") val ssMetadata: RomMArtworkMetadata? = null,
+    @SerialName("gamelist_metadata") val gamelistMetadata: RomMArtworkMetadata? = null,
     val files: List<RomMFile> = emptyList(),
     val siblings: List<RomMSibling> = emptyList(),
     @SerialName("rom_user") val romUser: RomMRomUser? = null,
@@ -216,6 +255,21 @@ data class RomMRom(
     @SerialName("updated_at") val updatedAt: String? = null,
 ) {
     val displayTitle: String get() = name?.takeIf { it.isNotBlank() } ?: fsNameNoExt ?: fsName
+
+    /**
+     * Artwork image URLs (root-relative resource paths, resolvable via `downloadAsset`/media fetch) —
+     * box art, physical media, miximage, marquee, logo, bezel — mirroring RomM's media carousel:
+     * `ss_metadata` preferred, `gamelist_metadata` as the fallback for the shared fields.
+     */
+    val artworkUrls: List<String>
+        get() = listOfNotNull(
+            ssMetadata?.box3dPath ?: gamelistMetadata?.box3dPath,
+            ssMetadata?.physicalPath ?: gamelistMetadata?.physicalPath,
+            ssMetadata?.miximagePath ?: gamelistMetadata?.miximagePath,
+            ssMetadata?.marqueePath ?: gamelistMetadata?.marqueePath,
+            ssMetadata?.logoPath,
+            ssMetadata?.bezelPath,
+        ).filter { it.isNotBlank() }.distinct().map { "$ROMM_RESOURCES_PATH/${it.removePrefix("/")}" }
 
     // Metadata lives under `metadatum`; fall back to any top-level values.
     val effGenres: List<String> get() = metadatum?.genres?.takeIf { it.isNotEmpty() } ?: genres

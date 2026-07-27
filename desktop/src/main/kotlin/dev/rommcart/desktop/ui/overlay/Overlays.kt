@@ -14,11 +14,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,39 +48,63 @@ import dev.rommcart.desktop.ui.isHovered
 import dev.rommcart.desktop.ui.rememberInteraction
 import dev.rommcart.desktop.ui.screens.FilterChip
 
+/** One selectable Quick Menu action. */
+private class QuickAction(val label: String, val action: () -> Unit)
+
 /** L3 Quick Menu: fast discovery (search, random, most played, favorites). */
 @Composable
 fun QuickMenu(app: AppState, onDismiss: () -> Unit) {
     val colors = LocalRomMCartColors.current
     ScreenHints(InputButton.DPAD to "Navigate", InputButton.B to "Close", InputButton.A to "Select")
-    // Trap dismiss + section paging while the menu is open; leave nav/confirm to the screen handler.
+
+    val items = remember {
+        listOf(
+            QuickAction("Platforms") { onDismiss(); app.goTop(Screen.Platforms) },
+            QuickAction("Random game") { onDismiss(); app.library.value.allGames.randomOrNull()?.let { app.openGame(it.id) } },
+            QuickAction("Continue playing") { onDismiss(); app.goTop(Screen.Home) },
+            QuickAction("Favorites") { onDismiss(); app.navigate(Screen.Library) },
+            QuickAction("Downloads") { onDismiss(); app.goTop(Screen.Downloads) },
+            QuickAction("Settings") { onDismiss(); app.goTop(Screen.Settings) },
+        )
+    }
+    val requesters = remember { List(items.size) { FocusRequester() } }
+    var focusedIdx by remember { mutableStateOf(0) }
+
+    // The menu OWNS input while open (PRIORITY_MODAL): it drives its own d-pad focus by index and invokes
+    // the focused action on confirm, so nothing leaks to the screen beneath the scrim. This is why a bare
+    // overlay (no Popup focus scope) still selects reliably — we never depend on global focus traversal.
     ScreenInputHandler(InputDispatcher.PRIORITY_MODAL) { e ->
         when (e) {
             InputEvent.BACK, InputEvent.QUICK_MENU, InputEvent.START -> { onDismiss(); true }
+            InputEvent.UP -> { focusedIdx = (focusedIdx - 1 + items.size) % items.size; runCatching { requesters[focusedIdx].requestFocus() }; true }
+            InputEvent.DOWN -> { focusedIdx = (focusedIdx + 1) % items.size; runCatching { requesters[focusedIdx].requestFocus() }; true }
+            InputEvent.CONFIRM -> { items[focusedIdx].action(); true }
             InputEvent.PAGE_LEFT, InputEvent.PAGE_RIGHT -> true
             else -> false
         }
     }
+    // Land focus in the menu once it's laid out, so the very first d-pad press moves within it.
+    LaunchedEffect(Unit) { withFrameNanos {}; runCatching { requesters.first().requestFocus() } }
+
     Box(Modifier.fillMaxSize().background(colors.scrim).clickable(onClick = onDismiss)) {
         GlassPanel(Modifier.align(Alignment.Center).width(420.dp)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Quick Menu", color = colors.onBase, fontSize = Tokens.FontXl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 8.dp))
-                QuickItem("Platforms") { onDismiss(); app.goTop(Screen.Platforms) }
-                QuickItem("Random game") {
-                    onDismiss()
-                    app.library.value.allGames.randomOrNull()?.let { app.openGame(it.id) }
+                items.forEachIndexed { i, item ->
+                    QuickItem(item.label, focusRequester = requesters[i], onFocused = { focusedIdx = i }, onClick = item.action)
                 }
-                QuickItem("Continue playing") { onDismiss(); app.goTop(Screen.Home) }
-                QuickItem("Favorites") { onDismiss(); app.navigate(Screen.Library) }
-                QuickItem("Downloads") { onDismiss(); app.goTop(Screen.Downloads) }
-                QuickItem("Settings") { onDismiss(); app.goTop(Screen.Settings) }
             }
         }
     }
 }
 
 @Composable
-private fun QuickItem(label: String, onClick: () -> Unit) {
+private fun QuickItem(
+    label: String,
+    focusRequester: FocusRequester? = null,
+    onFocused: () -> Unit = {},
+    onClick: () -> Unit,
+) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
@@ -83,6 +115,8 @@ private fun QuickItem(label: String, onClick: () -> Unit) {
             .clip(RoundedCornerShape(Tokens.RadiusCard))
             .background(if (focused) colors.surfaceStrong else Color.Transparent)
             .hoverHighlight(hovered && !focused)
+            .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
+            .onFocusChanged { if (it.isFocused) onFocused() }
             .focusItem(interaction, onConfirm = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {

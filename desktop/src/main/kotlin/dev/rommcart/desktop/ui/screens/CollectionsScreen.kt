@@ -1,6 +1,7 @@
 package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,8 +25,12 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
@@ -43,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.rommcart.core.model.Collection
@@ -59,6 +65,8 @@ import dev.rommcart.desktop.ui.hoverBackdrop
 import dev.rommcart.desktop.ui.collectionCoverSharedElement
 import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.highlightBorder
+import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.isFocused
 import dev.rommcart.desktop.ui.isHovered
 import dev.rommcart.desktop.ui.rememberInteraction
@@ -74,35 +82,52 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
             dev.rommcart.desktop.input.InputButton.B to "Back",
             dev.rommcart.desktop.input.InputButton.A to "Open",
         )
-        val col = app.collectionById(collectionId)
+        // Keyed on `library` so pin/hide toggles (which call reloadLibrary) re-read the fresh row and
+        // the detail actions reflect the new state immediately.
+        val col = remember(library) { app.collectionById(collectionId) }
         if (col != null) CollectionDetailScreen(app, col)
         return
     }
 
+    var tab by remember { mutableStateOf(CollectionsTab.COLLECTIONS) }
     dev.rommcart.desktop.ui.hints.ScreenHints(
         dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
+        dev.rommcart.desktop.input.InputButton.LT_RT to "Tabs",
+        dev.rommcart.desktop.input.InputButton.LB_RB to "Section",
         dev.rommcart.desktop.input.InputButton.Y to "Pin",
         dev.rommcart.desktop.input.InputButton.B to "Back",
         dev.rommcart.desktop.input.InputButton.A to "Open",
     )
+    // Triggers step between the two tabs, matching the platform detail view.
+    dev.rommcart.desktop.input.ScreenInputHandler {
+        when (it) {
+            dev.rommcart.desktop.input.InputEvent.TRIGGER_LEFT -> { tab = CollectionsTab.COLLECTIONS; true }
+            dev.rommcart.desktop.input.InputEvent.TRIGGER_RIGHT -> { tab = CollectionsTab.SYNC; true }
+            else -> false
+        }
+    }
     val colors = LocalRomMCartColors.current
     // rememberSaveable (+ RootShell's SaveableStateHolder) keeps search/sort/view/scroll across navigation.
     var searchTerm by rememberSaveable { mutableStateOf("") }
     var sortAscending by rememberSaveable { mutableStateOf(true) }
     var showHiddenOnly by rememberSaveable { mutableStateOf(false) }
+    var selectedCategories by rememberSaveable(stateSaver = CollectionCategoriesSaver) { mutableStateOf(setOf(CollectionCategory.MINE)) }
     var listView by rememberSaveable { mutableStateOf(false) }
     var listSort by rememberSaveable(stateSaver = CollectionListSortSaver) { mutableStateOf(CollectionListSort()) }
     val gridState = rememberLazyGridState()
     val listState = rememberLazyListState()
 
-    val filtered = remember(library.collections, searchTerm, showHiddenOnly) {
-        var list = library.collections.filter { it.isHidden == showHiddenOnly }
+    val filtered = remember(library.collections, searchTerm, showHiddenOnly, selectedCategories) {
+        var list = library.collections.filter { c -> c.isHidden == showHiddenOnly && selectedCategories.any { it.matches(c) } }
         if (searchTerm.isNotBlank()) list = list.filter { it.name.contains(searchTerm, ignoreCase = true) }
         list
     }
-    // The grid + alphabet index follow the name sort pill; the list view sorts by its columns.
+    // Pinned collections always lead; the rest follow the name sort pill. The list view sorts by columns
+    // (also pinned-first, in sortedForList).
     val gridCollections = remember(filtered, sortAscending) {
-        if (sortAscending) filtered.sortedBy { it.name.lowercase() } else filtered.sortedByDescending { it.name.lowercase() }
+        val byName = compareBy<Collection> { it.name.lowercase() }
+        val directional = if (sortAscending) byName else byName.reversed()
+        filtered.sortedWith(compareByDescending<Collection> { it.isPinned }.then(directional))
     }
     val listCollections = remember(filtered, listSort) { filtered.sortedForList(listSort) }
 
@@ -115,60 +140,81 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
     Box(Modifier.fillMaxSize()) {
         dev.rommcart.desktop.ui.RegisterBackdrop(rememberRandomBoxArt(backdropGames))
         Column(Modifier.fillMaxSize()) {
-        // An 18dp gap between the toolbar and the first collection tile, matching the library views: 8dp
-        // here plus the grid's 10dp top inset (headroom for the hover zoom).
-        Row(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = Tokens.RowPad, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.padding(end = 24.dp)) {
+            Column(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = 18.dp)) {
                 Text("Collections", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
                 Text("${filtered.size} collections", color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 2.dp))
+                Spacer(Modifier.height(12.dp))
+                dev.rommcart.desktop.ui.UnderlineTabBar(
+                    tabs = listOf(CollectionsTab.COLLECTIONS to "Collections", CollectionsTab.SYNC to "Sync Settings"),
+                    selected = tab,
+                    onSelect = { tab = it },
+                )
             }
-            LibrarySearchField(
-                searchTerm,
-                onValueChange = { searchTerm = it },
-                modifier = Modifier.width(220.dp).padding(end = 16.dp),
-                placeholder = "Search collections...",
-            )
-            // Disabled in list view, where sorting is driven by the clickable column headers instead.
-            AlphaSortToggle(active = true, ascending = sortAscending, enabled = !listView) { asc -> sortAscending = asc }
-            ViewModeToggle(listView) { listView = it }
-            IconPillButton(
-                if (showHiddenOnly) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                "Hidden collections",
-                active = showHiddenOnly,
-            ) { showHiddenOnly = !showHiddenOnly }
-        }
-        if (listView) {
-            CollectionListView(
-                collections = listCollections,
-                listState = listState,
-                onOpen = { app.openCollection(it.id) },
-                onPin = { app.pinCollection(it, !it.isPinned) },
-                sortColumn = listSort.column,
-                ascending = listSort.ascending,
-                onSort = { col ->
-                    listSort = if (listSort.column == col) listSort.copy(ascending = !listSort.ascending)
-                    else CollectionListSort(col, col.ascendingByDefault)
-                },
-                showAlphabet = listSort.column == CollectionListColumn.NAME,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            dev.rommcart.desktop.ui.IndexedGrid(
-                gridState = gridState,
-                sortKeys = gridCollections.map { it.name },
-                columns = GridCells.Adaptive(220.dp),
-                modifier = Modifier.fillMaxSize().padding(start = Tokens.RowPad - 6.dp),
-                showAlphabet = true,
-                descending = !sortAscending,
-            ) {
-                items(gridCollections, key = { "${it.type}-${it.id}" }) { col ->
-                    CollectionTile(col, onOpen = { app.openCollection(col.id) }, onPin = { app.pinCollection(col, !col.isPinned) })
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    CollectionsTab.COLLECTIONS -> Column(Modifier.fillMaxSize()) {
+                        Row(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            LibrarySearchField(
+                                searchTerm,
+                                onValueChange = { searchTerm = it },
+                                modifier = Modifier.width(220.dp).padding(end = 16.dp),
+                                placeholder = "Search collections...",
+                            )
+                            // Disabled in list view, where sorting is driven by the clickable column headers instead.
+                            AlphaSortToggle(active = true, ascending = sortAscending, enabled = !listView) { asc -> sortAscending = asc }
+                            ViewModeToggle(listView) { listView = it }
+                            // Grouping filter: which kinds of collections to show. A multi-select segmented
+                            // pill (like the view toggle) between the view toggle and the hidden toggle.
+                            CollectionCategoryToggle(selectedCategories) { cat ->
+                                selectedCategories = selectedCategories.toMutableSet().apply { if (!add(cat)) remove(cat) }
+                            }
+                            IconPillButton(
+                                if (showHiddenOnly) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                                "Hidden collections",
+                                active = showHiddenOnly,
+                            ) { showHiddenOnly = !showHiddenOnly }
+                        }
+                        if (listView) {
+                            CollectionListView(
+                                collections = listCollections,
+                                listState = listState,
+                                onOpen = { app.openCollection(it.id) },
+                                onPin = { app.pinCollection(it, !it.isPinned) },
+                                sortColumn = listSort.column,
+                                ascending = listSort.ascending,
+                                onSort = { col ->
+                                    listSort = if (listSort.column == col) listSort.copy(ascending = !listSort.ascending)
+                                    else CollectionListSort(col, col.ascendingByDefault)
+                                },
+                                showAlphabet = listSort.column == CollectionListColumn.NAME,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            dev.rommcart.desktop.ui.IndexedGrid(
+                                gridState = gridState,
+                                sortKeys = gridCollections.map { it.name },
+                                columns = GridCells.Adaptive(220.dp),
+                                modifier = Modifier.fillMaxSize().padding(start = Tokens.RowPad - 6.dp),
+                                showAlphabet = true,
+                                descending = !sortAscending,
+                            ) {
+                                items(gridCollections, key = { "${it.type}-${it.id}" }) { col ->
+                                    CollectionTile(col, onOpen = { app.openCollection(col.id) }, onPin = { app.pinCollection(col, !col.isPinned) })
+                                }
+                            }
+                        }
+                    }
+                    CollectionsTab.SYNC -> CollectionSyncSettings(
+                        app,
+                        Modifier.fillMaxSize().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = 14.dp, bottom = Tokens.RowPad),
+                    )
                 }
             }
         }
-        }
     }
 }
+
+private enum class CollectionsTab { COLLECTIONS, SYNC }
 
 @Composable
 private fun CollectionDetailScreen(app: AppState, col: Collection) {
@@ -196,6 +242,11 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
                 PrimaryAction("Download All", Icons.Filled.Download) { app.downloadCollection(col) }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SecondaryAction(
+                        if (col.isPinned) "Unpin" else "Pin",
+                        Icons.Filled.PushPin,
+                        selected = col.isPinned,
+                    ) { app.pinCollection(col, !col.isPinned) }
                     SecondaryAction(
                         if (col.isHidden) "Unhide" else "Hide",
                         if (col.isHidden) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
@@ -227,18 +278,23 @@ private fun CollectionTile(col: Collection, onOpen: () -> Unit, onPin: () -> Uni
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
+    // Accent border on controller focus / mouse hover (per the highlight settings) — the glow was already
+    // here; this adds the matching border so collection tiles highlight like every other card.
+    val highlighted = interaction.isHighlighted()
     val scale by animateFloatAsState(
         targetValue = if (focused || hovered) Tokens.FocusScale else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
         label = "collectionScale",
     )
     val cover = rememberLocalPainter(col.coverPath)
+    val shape = RoundedCornerShape(Tokens.RadiusCard)
     Box(
         Modifier.padding(6.dp).scale(scale).fillMaxWidth().height(120.dp)
-            .focusGlow(interaction, RoundedCornerShape(Tokens.RadiusCard))
+            .focusGlow(interaction, shape)
             .hoverBackdrop(col.coverPath?.let { BackdropSource(coverPath = it) })
-            .clip(RoundedCornerShape(Tokens.RadiusCard))
+            .clip(shape)
             .background(if (focused) colors.surfaceStrong else colors.surface)
+            .highlightBorder(highlighted, shape, androidx.compose.ui.graphics.Color.Transparent, 0.dp)
             .focusItem(interaction, onConfirm = onOpen, onSecondary = onPin)
             .padding(16.dp),
     ) {
@@ -262,13 +318,7 @@ private fun CollectionTile(col: Collection, onOpen: () -> Unit, onPin: () -> Uni
             Column(Modifier.weight(1f)) {
                 Text(col.name, color = colors.onBase, fontWeight = FontWeight.SemiBold, fontSize = Tokens.FontLg, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text("${col.gameIds.size} games", color = colors.onFaint, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 4.dp))
-                val typeLabel = when (col.type) {
-                    CollectionType.VIRTUAL -> "Auto"
-                    CollectionType.SMART -> "Smart"
-                    CollectionType.FAVORITE -> "Favorites"
-                    CollectionType.USER -> "Custom"
-                }
-                Text(typeLabel, color = colors.accent, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 4.dp))
+                Text(collectionTypeLabel(col.type), color = colors.accent, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 4.dp))
             }
         }
         if (col.isPinned) {
@@ -276,3 +326,40 @@ private fun CollectionTile(col: Collection, onOpen: () -> Unit, onPin: () -> Uni
         }
     }
 }
+
+/**
+ * The Collections view's grouping filters (multi-select). "Pinned" shows pinned collections; "My
+ * Collections" gathers the user's own and server-shared ones; the rest surface the locally-derived
+ * groupings. Legacy [CollectionType.VIRTUAL] rows (pre-split, always genres) fall under Genres so
+ * nothing disappears before the next library sync.
+ */
+enum class CollectionCategory(val label: String, val icon: ImageVector, val matches: (Collection) -> Boolean) {
+    PINNED("Pinned", Icons.Filled.PushPin, { it.isPinned }),
+    MINE("My Collections", Icons.Filled.Bookmarks, { it.type == CollectionType.USER || it.type == CollectionType.SMART || it.type == CollectionType.FAVORITE }),
+    GENRES("Genres", Icons.Filled.Category, { it.type == CollectionType.GENRE || it.type == CollectionType.VIRTUAL }),
+    GAME_MODES("Game Modes", Icons.Filled.SportsEsports, { it.type == CollectionType.GAME_MODE }),
+    SERIES("Series", Icons.Filled.Layers, { it.type == CollectionType.FRANCHISE }),
+}
+
+/**
+ * Multi-select segmented pill of the [CollectionCategory] filters; icons only, each with its label as
+ * tooltip. A collection shows if it matches any active filter; [onToggle] flips one filter on/off.
+ */
+@Composable
+private fun CollectionCategoryToggle(selected: Set<CollectionCategory>, onToggle: (CollectionCategory) -> Unit) {
+    val colors = LocalRomMCartColors.current
+    Row(
+        Modifier.padding(end = 8.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
+            .border(1.dp, colors.outline, RoundedCornerShape(Tokens.RadiusPill)),
+    ) {
+        CollectionCategory.entries.forEach { cat ->
+            SegmentIconButton(cat.icon, cat.label, active = cat in selected, tooltip = cat.label) { onToggle(cat) }
+        }
+    }
+}
+
+private val CollectionCategoriesSaver =
+    androidx.compose.runtime.saveable.Saver<Set<CollectionCategory>, String>(
+        save = { it.joinToString(",") { c -> c.name } },
+        restore = { s -> if (s.isBlank()) emptySet() else s.split(",").mapNotNull { runCatching { CollectionCategory.valueOf(it) }.getOrNull() }.toSet() },
+    )

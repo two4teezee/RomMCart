@@ -416,6 +416,54 @@ class GameDao(private val db: Database) {
         c.prepareStatement("DELETE FROM games WHERE platformId=?").use { it.setLong(1, platformId); it.executeUpdate() }
     }
 
+    /**
+     * Desync-safe variant of [deleteByPlatform] for the "show all collection games" mode: removes a
+     * platform's games but keeps any that belong to a server-backed collection (USER/SMART/FAVORITE),
+     * so desyncing a platform doesn't drop games a followed collection is meant to keep showing.
+     * Derived collections (GENRE/GAME_MODE/FRANCHISE/VIRTUAL) don't count.
+     */
+    fun deleteByPlatformKeepingCollectionMembers(platformId: Long): Int = db.write { c ->
+        c.prepareStatement(
+            """
+            DELETE FROM games WHERE platformId=? AND id NOT IN (
+                SELECT cg.gameId FROM collection_games cg
+                JOIN collections c ON c.id = cg.collectionId
+                WHERE c.type IN ('USER','SMART','FAVORITE')
+            )
+            """.trimIndent(),
+        ).use { it.setLong(1, platformId); it.executeUpdate() }
+    }
+
+    /**
+     * Prunes games that live on a non-synced platform and have not been downloaded — used when the
+     * "show all collection games" toggle is turned off, and to reconcile stragglers after a collection
+     * sync. Downloaded games (localPath set) are kept so the user doesn't lose fetched content.
+     */
+    fun deleteUnsyncedUndownloadedGames(): Int = db.write { c ->
+        c.prepareStatement(
+            "DELETE FROM games WHERE localPath IS NULL AND platformId IN (SELECT id FROM platforms WHERE syncEnabled=0)",
+        ).use { it.executeUpdate() }
+    }
+
+    /**
+     * Reconciliation prune for the "show all collection games" mode: drops non-synced, non-downloaded
+     * games that are no longer a member of any server-backed collection — the stragglers left behind
+     * when a game is removed from a collection server-side. Current collection members are kept.
+     */
+    fun deleteUnsyncedOrphanGames(): Int = db.write { c ->
+        c.prepareStatement(
+            """
+            DELETE FROM games WHERE localPath IS NULL
+                AND platformId IN (SELECT id FROM platforms WHERE syncEnabled=0)
+                AND id NOT IN (
+                    SELECT cg.gameId FROM collection_games cg
+                    JOIN collections c ON c.id = cg.collectionId
+                    WHERE c.type IN ('USER','SMART','FAVORITE')
+                )
+            """.trimIndent(),
+        ).use { it.executeUpdate() }
+    }
+
     fun getRommIdsForPlatform(platformId: Long): Set<Long> = db.read { c ->
         c.prepareStatement("SELECT rommId FROM games WHERE platformId=? AND rommId IS NOT NULL").use { ps ->
             ps.setLong(1, platformId); ps.executeQuery().use { rs -> buildSet { while (rs.next()) add(rs.getLong(1)) } }
@@ -602,6 +650,13 @@ class CollectionDao(private val db: Database) {
     fun deleteByType(type: CollectionType) = db.write { c ->
         c.prepareStatement("DELETE FROM collections WHERE type=?").use { it.setString(1, type.name); it.executeUpdate() }
     }
+
+    fun countByType(type: CollectionType): Int = db.read { c ->
+        c.prepareStatement("SELECT COUNT(*) FROM collections WHERE type=?").use { ps ->
+            ps.setString(1, type.name)
+            ps.executeQuery().use { rs -> if (rs.next()) rs.getInt(1) else 0 }
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -623,6 +678,12 @@ class FirmwareDao(private val db: Database) {
     fun getByPlatform(platformId: Long): List<Firmware> = db.read { c ->
         c.prepareStatement("SELECT * FROM firmware WHERE platformId=? ORDER BY fileName").use { ps ->
             ps.setLong(1, platformId); ps.executeQuery().use { rs -> buildList { while (rs.next()) add(map(rs)) } }
+        }
+    }
+
+    fun getAll(): List<Firmware> = db.read { c ->
+        c.prepareStatement("SELECT * FROM firmware ORDER BY fileName").use { ps ->
+            ps.executeQuery().use { rs -> buildList { while (rs.next()) add(map(rs)) } }
         }
     }
 

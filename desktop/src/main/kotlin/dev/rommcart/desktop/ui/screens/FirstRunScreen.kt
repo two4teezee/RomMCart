@@ -37,10 +37,12 @@ import dev.rommcart.core.api.ConnectionState
 import dev.rommcart.core.api.DeviceAuthChallenge
 import dev.rommcart.core.storage.StorageDir
 import dev.rommcart.desktop.app.AppState
+import dev.rommcart.desktop.app.Screen
 import dev.rommcart.desktop.theme.GlassPanel
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.highlightBorder
 import dev.rommcart.desktop.ui.isFocused
 import dev.rommcart.desktop.ui.rememberInteraction
 import dev.rommcart.desktop.util.DirectoryPicker
@@ -52,9 +54,17 @@ private enum class WizardStep { STORAGE, CONNECT, SYNC }
 
 @Composable
 fun FirstRunScreen(app: AppState) {
+    // "Reconfigure" (Settings > Server) reuses this wizard once the app is already set up, so offer a way
+    // back out. A genuine first run (firstRunComplete == false) has nowhere to return to — no cancel then.
+    // Stable for this screen's lifetime: completeFirstRun() flips the flag and navigates away.
+    val canCancel = remember { app.settingsFlow.value.firstRunComplete }
+    val cancel = { if (!app.back()) app.goTop(Screen.Settings) }
     dev.rommcart.desktop.ui.hints.ScreenHints(
-        dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
-        dev.rommcart.desktop.input.InputButton.A to "Select",
+        *buildList {
+            add(dev.rommcart.desktop.input.InputButton.DPAD to "Navigate")
+            if (canCancel) add(dev.rommcart.desktop.input.InputButton.B to "Cancel")
+            add(dev.rommcart.desktop.input.InputButton.A to "Select")
+        }.toTypedArray(),
     )
     val colors = LocalRomMCartColors.current
     val conn by app.connectionState.collectAsState()
@@ -65,15 +75,20 @@ fun FirstRunScreen(app: AppState) {
         if (conn is ConnectionState.Connected && step == WizardStep.CONNECT) step = WizardStep.SYNC
     }
 
+    // Reconfigure-only escape hatch back to Settings (mouse); controller B already backs out. Passed into
+    // each step so its Cancel sits on the bottom button row alongside Back/Next rather than floating above
+    // the header. Null on a genuine first run, where there's nowhere to cancel to.
+    val onCancel: (() -> Unit)? = if (canCancel) cancel else null
+
     Box(Modifier.fillMaxSize().background(colors.base), contentAlignment = Alignment.Center) {
         GlassPanel(Modifier.width(620.dp)) {
             Column(Modifier.padding(32.dp)) {
                 StepHeader(step)
                 Spacer(Modifier.height(20.dp))
                 when (step) {
-                    WizardStep.STORAGE -> StorageCard(app, onNext = { step = WizardStep.CONNECT })
-                    WizardStep.CONNECT -> ConnectCard(app, onBack = { step = WizardStep.STORAGE })
-                    WizardStep.SYNC -> SyncCard(app, onBack = { step = WizardStep.CONNECT })
+                    WizardStep.STORAGE -> StorageCard(app, onNext = { step = WizardStep.CONNECT }, onCancel = onCancel)
+                    WizardStep.CONNECT -> ConnectCard(app, onBack = { step = WizardStep.STORAGE }, onCancel = onCancel)
+                    WizardStep.SYNC -> SyncCard(app, onBack = { step = WizardStep.CONNECT }, onCancel = onCancel)
                 }
             }
         }
@@ -115,14 +130,21 @@ private fun StepDots(active: Int) {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun StorageCard(app: AppState, onNext: () -> Unit) {
+private fun StorageCard(app: AppState, onNext: () -> Unit, onCancel: (() -> Unit)? = null) {
     val settings by app.settingsFlow.collectAsState()
     Column {
         StorageRow("ROMs", settings.effectiveRomsDir) { app.changeStorageDirectory(StorageDir.ROMS, it, moveContents = false) }
         StorageRow("BIOS", settings.effectiveBiosDir) { app.changeStorageDirectory(StorageDir.BIOS, it, moveContents = false) }
         StorageRow("Image cache", settings.effectiveImageCacheDir) { app.changeStorageDirectory(StorageDir.IMAGES, it, moveContents = false) }
         Spacer(Modifier.height(24.dp))
-        PrimaryButton("Next") { onNext() }
+        if (onCancel != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                GhostButton("Cancel", Modifier.weight(1f)) { onCancel() }
+                PrimaryButton("Next", Modifier.weight(2f)) { onNext() }
+            }
+        } else {
+            PrimaryButton("Next") { onNext() }
+        }
     }
 }
 
@@ -150,7 +172,7 @@ private fun StorageRow(label: String, value: String, onPick: (String) -> Unit) {
  * code without repeating storage setup and platform selection.
  */
 @Composable
-fun ConnectCard(app: AppState, onBack: () -> Unit, showOfflineOption: Boolean = true) {
+fun ConnectCard(app: AppState, onBack: () -> Unit, showOfflineOption: Boolean = true, onCancel: (() -> Unit)? = null) {
     val colors = LocalRomMCartColors.current
     val conn by app.connectionState.collectAsState()
 
@@ -224,6 +246,9 @@ fun ConnectCard(app: AppState, onBack: () -> Unit, showOfflineOption: Boolean = 
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
             GhostButton(if (showOfflineOption) "Back" else "Close", Modifier.weight(1f)) { onBack() }
+            if (onCancel != null) {
+                GhostButton("Cancel", Modifier.weight(1f)) { onCancel() }
+            }
             if (showOfflineOption) {
                 GhostButton("Use offline (local only)", Modifier.weight(2f)) { app.completeFirstRun() }
             }
@@ -256,7 +281,7 @@ fun ReEnterCredentialsDialog(app: AppState, onDismiss: () -> Unit) {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun SyncCard(app: AppState, onBack: () -> Unit) {
+private fun SyncCard(app: AppState, onBack: () -> Unit, onCancel: (() -> Unit)? = null) {
     val colors = LocalRomMCartColors.current
     var loading by remember { mutableStateOf(true) }
     var collections by remember { mutableStateOf<List<dev.rommcart.core.api.RomMCollection>>(emptyList()) }
@@ -283,7 +308,14 @@ private fun SyncCard(app: AppState, onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(12.dp))
-        GhostButton("Back", Modifier.fillMaxWidth()) { onBack() }
+        if (onCancel != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                GhostButton("Back", Modifier.weight(1f)) { onBack() }
+                GhostButton("Cancel", Modifier.weight(1f)) { onCancel() }
+            }
+        } else {
+            GhostButton("Back", Modifier.fillMaxWidth()) { onBack() }
+        }
     }
 }
 
@@ -336,12 +368,12 @@ private fun LabeledField(label: String, value: String, placeholder: String, isPa
 }
 
 @Composable
-private fun PrimaryButton(label: String, onClick: () -> Unit) {
+private fun PrimaryButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     Box(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusPill))
+        modifier.fillMaxWidth().clip(RoundedCornerShape(Tokens.RadiusPill))
             .background(if (focused) colors.primaryHover else colors.primary)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 12.dp),
@@ -359,6 +391,8 @@ private fun GhostButton(label: String, modifier: Modifier = Modifier, onClick: (
     Box(
         modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
             .background(if (focused) colors.surfaceStrong else colors.surface)
+            // Standard resting hairline border (accent border on focus) — matches every other pill button.
+            .highlightBorder(focused, RoundedCornerShape(Tokens.RadiusPill), colors.outline)
             .focusItem(interaction, onConfirm = onClick)
             .padding(vertical = 11.dp),
         contentAlignment = Alignment.Center,

@@ -397,8 +397,8 @@ fun AlphaSortToggle(active: Boolean, ascending: Boolean, enabled: Boolean = true
         Modifier.padding(end = 8.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
             .border(1.dp, colors.onMuted.copy(alpha = if (enabled) 0.4f else 0.15f), RoundedCornerShape(Tokens.RadiusPill)),
     ) {
-        ViewModeButton(Icons.Filled.ArrowUpward, "Sort A to Z", active = active && ascending, enabled = enabled, tooltip = "Sort Ascending") { onSelect(true) }
-        ViewModeButton(Icons.Filled.ArrowDownward, "Sort Z to A", active = active && !ascending, enabled = enabled, tooltip = "Sort Descending") { onSelect(false) }
+        SegmentIconButton(Icons.Filled.ArrowUpward, "Sort A to Z", active = active && ascending, enabled = enabled, tooltip = "Sort Ascending") { onSelect(true) }
+        SegmentIconButton(Icons.Filled.ArrowDownward, "Sort Z to A", active = active && !ascending, enabled = enabled, tooltip = "Sort Descending") { onSelect(false) }
     }
 }
 
@@ -408,10 +408,10 @@ fun ViewModeToggle(listView: Boolean, onChange: (Boolean) -> Unit) {
     val colors = LocalRomMCartColors.current
     Row(
         Modifier.padding(end = 8.dp).clip(RoundedCornerShape(Tokens.RadiusPill))
-            .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill)),
+            .border(1.dp, colors.outline, RoundedCornerShape(Tokens.RadiusPill)),
     ) {
-        ViewModeButton(Icons.Filled.GridView, "Grid view", active = !listView, tooltip = "Grid View") { onChange(false) }
-        ViewModeButton(Icons.AutoMirrored.Filled.ViewList, "List view", active = listView, tooltip = "Table View") { onChange(true) }
+        SegmentIconButton(Icons.Filled.GridView, "Grid view", active = !listView, tooltip = "Grid View") { onChange(false) }
+        SegmentIconButton(Icons.AutoMirrored.Filled.ViewList, "List view", active = listView, tooltip = "Table View") { onChange(true) }
     }
 }
 
@@ -434,7 +434,7 @@ fun IconPillButton(
                 Modifier.clip(RoundedCornerShape(Tokens.RadiusPill))
                     .background(if (active) colors.primary else colors.surface)
                     .hoverHighlight(hovered && !active)
-                    .border(1.dp, colors.onMuted.copy(alpha = 0.4f), RoundedCornerShape(Tokens.RadiusPill))
+                    .border(1.dp, colors.outline, RoundedCornerShape(Tokens.RadiusPill))
                     .hoverable(interaction)
                     .clickable(onClick = onClick)
                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -455,8 +455,9 @@ fun IconPillButton(
     }
 }
 
+/** One icon segment inside a bordered pill (the pill owns the border; the active segment fills primary). */
 @Composable
-private fun ViewModeButton(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, active: Boolean, enabled: Boolean = true, tooltip: String? = null, onClick: () -> Unit) {
+internal fun SegmentIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, active: Boolean, enabled: Boolean = true, tooltip: String? = null, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     val hovered = enabled && interaction.isHovered()
@@ -478,8 +479,13 @@ private fun ViewModeButton(icon: androidx.compose.ui.graphics.vector.ImageVector
     }
 }
 
+/**
+ * The app's standard pill button / filter chip. Carries the resting [colors.outline] hairline border by
+ * default (the standardized button look) — pass [outlined] = false only for a chip nested in an already
+ * bordered container (a segmented control), so it doesn't double up.
+ */
 @Composable
-fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, outlined: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
+fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, outlined: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val colors = LocalRomMCartColors.current
     val interaction = rememberInteraction()
     // Highlight on controller/keyboard focus, or on mouse hover when the user opted into hover
@@ -495,7 +501,7 @@ fun FilterChip(label: String, active: Boolean, enabled: Boolean = true, outlined
             .highlightBorder(
                 focused,
                 RoundedCornerShape(Tokens.RadiusPill),
-                idleColor = if (outlined) colors.onMuted.copy(alpha = 0.4f) else Color.Transparent,
+                idleColor = if (outlined) colors.outline else Color.Transparent,
                 idleWidth = if (outlined) 1.dp else 0.dp,
             )
             .focusItem(interaction, onConfirm = { if (enabled) onClick() })

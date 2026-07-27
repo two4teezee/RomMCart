@@ -1,7 +1,6 @@
 package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -39,9 +38,12 @@ import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.rememberLocalPainter
 import dev.rommcart.desktop.ui.BackdropSource
+import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
+import dev.rommcart.desktop.ui.highlightBorder
 import dev.rommcart.desktop.ui.hoverBackdrop
 import dev.rommcart.desktop.ui.isFocused
+import dev.rommcart.desktop.ui.isHighlighted
 import dev.rommcart.desktop.ui.isHovered
 import dev.rommcart.desktop.ui.rememberInteraction
 
@@ -102,6 +104,9 @@ fun PlatformTile(platform: Platform, onClick: () -> Unit) {
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
+    // Border/glow light up under controller focus or mouse hover (per the highlight settings), matching
+    // GameCard; the zoom still follows plain focus/hover so mouse users keep the pop.
+    val highlighted = interaction.isHighlighted()
     val scale by animateFloatAsState(
         targetValue = if (focused || hovered) Tokens.FocusScale else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 400f),
@@ -114,10 +119,13 @@ fun PlatformTile(platform: Platform, onClick: () -> Unit) {
     Column(
         Modifier.padding(6.dp).scale(scale).size(width = 160.dp, height = 200.dp)
             .hoverBackdrop(BackdropSource(platformSlug = platform.slug, zoom = 3f))
+            // Glow must precede the clip so its outward bloom isn't clipped away.
+            .focusGlow(interaction, shape)
             .clip(shape)
             // Slightly translucent glass card.
             .background((if (focused) colors.surfaceStrong else colors.surface).copy(alpha = 0.05f))
-            .border(1.dp, colors.onMuted.copy(alpha = 0.05f), shape)
+            // Accent border on highlight; falls back to the faint resting hairline the card always had.
+            .highlightBorder(highlighted, shape, colors.onMuted.copy(alpha = 0.05f))
             .focusItem(interaction, onConfirm = onClick)
             .padding(horizontal = 12.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

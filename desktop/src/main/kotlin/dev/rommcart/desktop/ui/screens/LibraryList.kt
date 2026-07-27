@@ -166,7 +166,7 @@ private fun LibraryListRow(app: AppState, game: Game, onOpen: (Game) -> Unit, on
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(COL_THUMB).clip(RoundedCornerShape(6.dp)).background(colors.surfaceStrong),
+            Modifier.size(COL_THUMB).clip(RoundedCornerShape(Tokens.RadiusChip)).background(colors.surfaceStrong),
             contentAlignment = Alignment.Center,
         ) {
             if (cover != null) {

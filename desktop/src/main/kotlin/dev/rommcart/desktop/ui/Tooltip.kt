@@ -30,9 +30,9 @@ fun Tooltip(text: String?, content: @Composable () -> Unit) {
     TooltipArea(
         tooltip = {
             Box(
-                Modifier.clip(RoundedCornerShape(6.dp))
+                Modifier.clip(RoundedCornerShape(Tokens.RadiusChip))
                     .background(colors.panel)
-                    .border(1.dp, colors.onMuted.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
+                    .border(1.dp, colors.onMuted.copy(alpha = 0.3f), RoundedCornerShape(Tokens.RadiusChip))
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 Text(text, color = colors.onBase, fontSize = Tokens.FontSm)

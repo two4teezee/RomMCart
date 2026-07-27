@@ -58,6 +58,8 @@ val coreModule = module {
 
     // Networking
     single { RomMConnection(get()) }
+    single { dev.rommcart.core.update.UpdateChecker() }
+    single { dev.rommcart.core.gaming.ThisDayInGamingService() }
 
     // Services
     single { ActivityLog(get(named("appScope"))) }

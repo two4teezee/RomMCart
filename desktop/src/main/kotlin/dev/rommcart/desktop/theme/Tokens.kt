@@ -60,10 +60,14 @@ object Tokens {
     val OverlayEmphasis = Color(0xF2FFFFFF)
     val OverlayEmphasisText = Color(0xFF0A0A12)
 
-    // Radii
-    val RadiusArt = 8.dp
-    val RadiusCard = 14.dp
-    val RadiusPill = 100.dp
+    // Radii. One scale for every rounded corner in the app — prefer these over ad-hoc `*.dp` literals so
+    // "a medium corner" is defined once. Art < Chip < Card by intent, not just size.
+    val RadiusArt = 8.dp // box-art tiles / cover images
+    val RadiusCard = 14.dp // panels, dialogs, the floating dock, notification cards
+    val RadiusMd = 10.dp // dropdown menus, inset sub-cards inside a panel
+    val RadiusChip = 6.dp // chips, tooltips, compact/segmented buttons
+    val RadiusBar = 3.dp // progress-bar and thin track fills
+    val RadiusPill = 100.dp // fully-rounded pills (Play button, filter pills)
     val RadiusSm = 4.dp
 
     // Spacing (4px grid)

@@ -6,7 +6,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The dominant hue of the bundled app badge (`icon.png`), ~251° (its purple). The nav-rail icon is
+ * The dominant hue of the bundled app badge (`navrailbadge.png`), ~251° (its purple). The nav-rail icon is
  * hue-rotated from this toward the user's accent, so a purple accent leaves it unchanged and other
  * hues re-tint it while preserving its shading. See [hueRotationMatrix] / [hueRotationToward].
  */
