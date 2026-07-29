@@ -79,6 +79,17 @@ interface HomeWidget {
 val AllWidgets: List<HomeWidget> = listOf(RandomRecommenderWidget, LocalFilesWidget, ServerStorageWidget, LatestAchievementWidget, TodayInGamingHistoryWidget)
 
 /**
+ * [AllWidgets] arranged by the user's saved [order] (a list of widget ids): listed ids first in their
+ * saved order, then any widget not yet in the list in its registration order. Shared by the Home strip
+ * and the Settings reorder list so both agree on order.
+ */
+fun orderedWidgets(order: List<String>): List<HomeWidget> {
+    val byId = AllWidgets.associateBy { it.id }
+    val listed = order.mapNotNull { byId[it] }
+    return listed + AllWidgets.filter { it.id !in order }
+}
+
+/**
  * Standard widget frame: a translucent glass card that (optionally) is clickable + gamepad/keyboard
  * focusable and feeds the window backdrop on hover — the common case widgets build on. Mirrors
  * [dev.rommcart.desktop.theme.GlassPanel] but layers the subtle hover veil inside the rounded corners.
@@ -152,7 +163,9 @@ fun WidgetIconButton(
 @Composable
 fun WidgetRow(app: AppState) {
     val settings by app.settingsFlow.collectAsState()
-    val active = remember(settings.enabledWidgetIds) { AllWidgets.filter { it.id in settings.enabledWidgetIds } }
+    val active = remember(settings.enabledWidgetIds, settings.widgetOrder) {
+        orderedWidgets(settings.widgetOrder).filter { it.id in settings.enabledWidgetIds }
+    }
     if (active.isEmpty()) return
     FlowRow(
         Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, bottom = 8.dp),

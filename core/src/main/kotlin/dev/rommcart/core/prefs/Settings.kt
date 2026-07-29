@@ -136,6 +136,18 @@ data class AppSettings(
     val enabledWidgetIds: List<String> = listOf("random-recommender"),
     // Detailed-game-view widgets the user has enabled (by widget id). Default: the game links widget.
     val enabledGameWidgetIds: List<String> = listOf("game-links"),
+    // User-chosen display order of widgets (by id), independent of which are enabled. Ids not listed
+    // fall back to their registration order; an empty list means "registration order for all".
+    val widgetOrder: List<String> = emptyList(),
+    val gameWidgetOrder: List<String> = emptyList(),
+    // User-chosen top-to-bottom order of Home-screen sections (by section key, e.g. "continue",
+    // "recent", "platforms", "coll-<id>"). Keys not listed fall back to their default order.
+    val homeSectionOrder: List<String> = emptyList(),
+    // Background (blurred cover-art backdrop) appearance. Tint is 1..10 — how strongly the theme base
+    // (dark/light) washes over the art: 1 = none, 10 = nearly opaque, 7 matches the historical wash.
+    // Blur is 0..10 where 7 matches the historical fixed 42dp blur and 0 disables it.
+    val backdropTint: Int = 7,
+    val backdropBlur: Int = 7,
     // True once cached art has been relocated into the per-platform/per-game folder layout.
     val cacheLayoutMigrated: Boolean = false,
     // True once already-cached covers/backgrounds have been re-encoded to WebP to shrink them.

@@ -31,6 +31,17 @@ interface GameWidget {
 val AllGameWidgets: List<GameWidget> = listOf(GameLinksWidget, RelatedGamesWidget)
 
 /**
+ * [AllGameWidgets] arranged by the user's saved [order] (a list of widget ids): listed ids first in their
+ * saved order, then any not-yet-listed widget in registration order. Shared by the detail view and the
+ * Settings reorder list.
+ */
+fun orderedGameWidgets(order: List<String>): List<GameWidget> {
+    val byId = AllGameWidgets.associateBy { it.id }
+    val listed = order.mapNotNull { byId[it] }
+    return listed + AllGameWidgets.filter { it.id !in order }
+}
+
+/**
  * The Detailed Game View widget stack: renders the enabled game widgets stacked in a column, each sized
  * to the box-art column width by [WidgetHeight]. Emits nothing (not even the surrounding padding) when no
  * game widgets are enabled.
@@ -38,7 +49,9 @@ val AllGameWidgets: List<GameWidget> = listOf(GameLinksWidget, RelatedGamesWidge
 @Composable
 fun GameWidgetColumn(app: AppState, game: Game, modifier: Modifier = Modifier) {
     val settings by app.settingsFlow.collectAsState()
-    val active = remember(settings.enabledGameWidgetIds) { AllGameWidgets.filter { it.id in settings.enabledGameWidgetIds } }
+    val active = remember(settings.enabledGameWidgetIds, settings.gameWidgetOrder) {
+        orderedGameWidgets(settings.gameWidgetOrder).filter { it.id in settings.enabledGameWidgetIds }
+    }
     if (active.isEmpty()) return
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(WidgetGap)) {
         active.forEach { w ->
