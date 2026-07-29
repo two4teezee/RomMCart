@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -213,15 +215,18 @@ fun CardRow(
     onSecondary: ((Game) -> Unit)? = null,
     // Distinguishes this rail so a game appearing in several rails still yields unique morph-source ids.
     railKey: String = title,
+    // Optional drag handle rendered just before the section title (Home-screen section reordering).
+    handle: (@Composable () -> Unit)? = null,
 ) {
     if (games.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Text(
-            title,
-            color = LocalRomMCartColors.current.onBase,
-            fontSize = Tokens.FontXl,
-            modifier = Modifier.padding(start = Tokens.RowPad, bottom = 8.dp),
-        )
+        Row(
+            Modifier.padding(start = Tokens.RowPad, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (handle != null) { handle(); Spacer(Modifier.width(6.dp)) }
+            Text(title, color = LocalRomMCartColors.current.onBase, fontSize = Tokens.FontXl)
+        }
         LazyRow(contentPadding = PaddingValues(horizontal = Tokens.RowPad - 6.dp)) {
             items(games, key = { it.id }) { game ->
                 GameCard(

@@ -159,6 +159,10 @@ fun RootShell(app: AppState) {
         intensity = settings.boxArtInnerShadowIntensity,
         color = settings.boxArtInnerShadowColor?.toColorOrNull(),
     )
+    val backdropStyle = dev.rommcart.desktop.theme.BackdropStyle(
+        blur = settings.backdropBlur,
+        tint = settings.backdropTint,
+    )
 
     CompositionLocalProvider(
         LocalFocusActions provides focusActions,
@@ -167,6 +171,7 @@ fun RootShell(app: AppState) {
         LocalHighlightBorder provides borderConfig,
         LocalFocusGlow provides glowConfig,
         LocalBoxArtInnerShadow provides innerShadowConfig,
+        dev.rommcart.desktop.theme.LocalBackdropStyle provides backdropStyle,
         LocalBoxArtWidth provides settings.boxArtSize.width,
         LocalDoNotCropBoxArt provides settings.doNotCropBoxArt,
     ) {

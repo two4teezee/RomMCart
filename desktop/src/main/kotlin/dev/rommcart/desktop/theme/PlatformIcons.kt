@@ -75,6 +75,10 @@ fun rememberNavRailBadgePainter(): Painter? = rememberIconPainter("/icon/navrail
 @Composable
 fun rememberWindowIconPainter(): Painter? = rememberIconPainter("/icon/app.png")
 
+/** Bundled sample cover art used by the Theme preview (background + box-art sample). */
+@Composable
+fun rememberSampleBoxArtPainter(): Painter? = rememberIconPainter("/sample_boxart/jungle_commando.png")
+
 private fun loadPlatformIcon(slug: String): BitmapPainter? {
     // Prefer the colored raster icons. The SVGs style their fills via CSS <style> classes, which Skia's
     // SVGDOM doesn't parse (everything renders black), so SVG is only a last-resort fallback.

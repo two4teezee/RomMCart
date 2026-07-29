@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
@@ -75,36 +76,55 @@ fun GlassCard(
 }
 
 /**
+ * Backdrop appearance, set from Settings › Theme. [blur] is a 0..10 level (7 ≈ the historical fixed 42dp
+ * blur, 0 disables it); [tint] is a 1..10 level for how strongly the theme base washes over the art
+ * (1 = none, 10 = nearly opaque, 7 = the historical wash).
+ */
+data class BackdropStyle(val blur: Int = 7, val tint: Int = 7)
+
+/** Each blur level adds this much radius; level 7 lands on the historical 42dp default. */
+private val BackdropBlurPerLevel = 6.dp
+
+val LocalBackdropStyle = staticCompositionLocalOf { BackdropStyle() }
+
+/**
  * Dual-layer blurred cover-art backdrop that cross-fades when the focused/hovered
- * artwork changes. Mirrors RomM v2's .r-v2-bg layers.
+ * artwork changes. Mirrors RomM v2's .r-v2-bg layers. Blur level and background tint come from
+ * [LocalBackdropStyle] (Settings › Theme).
  */
 @Composable
 fun ArtBackdrop(
     painter: Painter?,
     modifier: Modifier = Modifier,
-    blurRadius: Dp = 42.dp,
     zoom: Float = 1f,
 ) {
     val colors = LocalRomMCartColors.current
+    val style = LocalBackdropStyle.current
+    val base = colors.base
+    val blurRadius = BackdropBlurPerLevel * style.blur.coerceIn(0, 10)
+    // Tint 1..10 scales the legibility wash: level 7 reproduces the historical 0.55/0.85/0.98 gradient,
+    // level 1 removes it (art fully visible), level 10 pushes it near-opaque.
+    val tintScale = (style.tint.coerceIn(1, 10) - 1) / 6f
     // clip so a >1 zoom (e.g. a platform icon blown up as texture) doesn't bleed past the backdrop.
-    Box(modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).background(colors.base)) {
+    Box(modifier.fillMaxSize().clip(androidx.compose.ui.graphics.RectangleShape).background(base)) {
         Crossfade(targetState = painter, label = "backdrop") { p ->
             if (p != null) {
                 androidx.compose.foundation.Image(
                     painter = p,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().scale(zoom).blur(blurRadius),
+                    modifier = Modifier.fillMaxSize().scale(zoom)
+                        .then(if (blurRadius > 0.dp) Modifier.blur(blurRadius) else Modifier),
                 )
             }
         }
-        // Gradient wash for legibility, darkened for a more subdued backdrop.
+        // Gradient wash for legibility, darkened for a more subdued backdrop, scaled by the tint level.
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    0f to colors.base.copy(alpha = 0.55f),
-                    0.6f to colors.base.copy(alpha = 0.85f),
-                    1f to colors.base.copy(alpha = 0.98f),
+                    0f to base.copy(alpha = (0.55f * tintScale).coerceIn(0f, 1f)),
+                    0.6f to base.copy(alpha = (0.85f * tintScale).coerceIn(0f, 1f)),
+                    1f to base.copy(alpha = (0.98f * tintScale).coerceIn(0f, 1f)),
                 ),
             ),
         )

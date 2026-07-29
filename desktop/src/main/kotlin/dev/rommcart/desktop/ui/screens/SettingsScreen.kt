@@ -51,9 +51,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.focusable
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,7 +75,10 @@ import dev.rommcart.core.prefs.ThemeMode
 import dev.rommcart.desktop.app.AppState
 import dev.rommcart.desktop.app.Screen
 import dev.rommcart.desktop.input.LocalFocusActions
+import androidx.compose.ui.graphics.painter.Painter
+import dev.rommcart.desktop.theme.ArtBackdrop
 import dev.rommcart.desktop.theme.BoxArtTile
+import dev.rommcart.desktop.theme.rememberSampleBoxArtPainter
 import dev.rommcart.desktop.theme.GlassPanel
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
@@ -429,6 +436,16 @@ private fun DisplaySection(app: AppState) {
                     SettingsDivider()
                     HighlightColorRow(app, settings.highlightColor)
                     SettingsDivider()
+                    BackgroundControl(app, settings.backdropTint, settings.backdropBlur)
+                    run {
+                        val atDefault = settings.backdropTint == BackdropTintDefault && settings.backdropBlur == BackdropBlurDefault
+                        SettingRow("Reset", "Restore the default tint and blur") {
+                            FilterChip("Reset to default", false, enabled = !atDefault, outlined = true) {
+                                app.settings.update { it.copy(backdropTint = BackdropTintDefault, backdropBlur = BackdropBlurDefault) }
+                            }
+                        }
+                    }
+                    SettingsDivider()
                     SettingToggle(
                         "Colorize RomMCart Icon",
                         "Tint the nav-rail badge toward your theme color",
@@ -510,14 +527,20 @@ private fun DisplaySection(app: AppState) {
 }
 
 /**
- * Live preview for the highlight/glow settings: a sample box art and a few buttons the user can hover or
- * focus to see the current border + glow. They use the same [isHighlighted]/[focusGlow]/[highlightBorder]
- * plumbing as the real UI, so they reflect the settings the moment they change.
+ * Live preview for the theme settings: the blurred/tinted background (reflecting the Background tint +
+ * blur, since [ArtBackdrop] reads the same [dev.rommcart.desktop.theme.LocalBackdropStyle]) behind a
+ * sample box art and a few buttons the user can hover or focus to see the current border + glow. They use
+ * the same [isHighlighted]/[focusGlow]/[highlightBorder] plumbing as the real UI, so everything reflects
+ * the settings the moment they change.
  */
 @Composable
 private fun HighlightPreview(modifier: Modifier = Modifier) {
     val colors = LocalRomMCartColors.current
+    val sampleCover = rememberSampleBoxArtPainter()
     GlassPanel(modifier.fillMaxWidth()) {
+        // Live background: the sample cover blurred + tinted per the current Background settings. Clipped
+        // to the panel by GlassPanel's rounded-corner clip.
+        ArtBackdrop(painter = sampleCover, modifier = Modifier.matchParentSize())
         // Contents vertically centred within the panel.
         Column(
             Modifier.fillMaxSize().padding(20.dp),
@@ -525,12 +548,12 @@ private fun HighlightPreview(modifier: Modifier = Modifier) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
-                "Hover or focus these to preview your highlight and glow.",
+                "Hover or focus these to preview your theme, background, highlight and glow.",
                 color = colors.onFaint,
                 fontSize = Tokens.FontXs,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
-            PreviewBoxArt()
+            PreviewBoxArt(sampleCover)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 PreviewPill("Play")
                 PreviewCircle(Icons.Filled.Download)
@@ -547,7 +570,7 @@ private fun HighlightPreview(modifier: Modifier = Modifier) {
 
 /** A focusable sample box art that zooms + highlights like a real GameCard cover. */
 @Composable
-private fun PreviewBoxArt() {
+private fun PreviewBoxArt(painter: Painter?) {
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
@@ -561,7 +584,7 @@ private fun PreviewBoxArt() {
         // Glow on its own layer scaled in lockstep with the art (matches GameCard).
         Box(Modifier.matchParentSize().scale(scale).focusGlow(interaction, RoundedCornerShape(Tokens.RadiusArt)))
         BoxArtTile(
-            painter = null,
+            painter = painter,
             title = "Sample Game",
             focused = highlighted,
             hovered = hovered,
@@ -673,7 +696,7 @@ private fun Color.toHsl(): Triple<Float, Float, Float> {
  * colour being followed; touching any bar commits an explicit colour built from all three channels.
  */
 @Composable
-private fun ColorSlider(label: String, colorHex: String?, resetLabel: String, onSet: (String?) -> Unit) {
+private fun ColorSlider(label: String, colorHex: String?, resetLabel: String, showReset: Boolean = true, onSet: (String?) -> Unit) {
     val colors = LocalRomMCartColors.current
     val current = colorHex?.toColorOrNull()
     val base = current ?: colors.primary
@@ -729,7 +752,7 @@ private fun ColorSlider(label: String, colorHex: String?, resetLabel: String, on
             onPick = { commit(h, s, snapUnit(it)) },
             onStep = { commit(h, s, snapUnit(l + it * (1f / ColorSliderSteps))) },
         )
-        FilterChip(resetLabel, false) { onSet(null) }
+        if (showReset) FilterChip(resetLabel, false) { onSet(null) }
     }
 }
 
@@ -764,7 +787,7 @@ private fun ChannelSlider(
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(caption, color = colors.onFaint, fontSize = Tokens.FontXs)
+        if (caption.isNotEmpty()) Text(caption, color = colors.onFaint, fontSize = Tokens.FontXs)
         Box(
             Modifier.fillMaxWidth().height(28.dp)
                 .focusGlow(interaction, shape)
@@ -854,31 +877,122 @@ private fun InterfaceSection(app: AppState) {
 @Composable
 private fun WidgetsSection(app: AppState) {
     val settings by app.settingsFlow.collectAsState()
+    val homeWidgets = remember(settings.widgetOrder) {
+        dev.rommcart.desktop.ui.widgets.orderedWidgets(settings.widgetOrder)
+            .map { WidgetRowInfo(it.id, it.title, it.description) }
+    }
+    val gameWidgets = remember(settings.gameWidgetOrder) {
+        dev.rommcart.desktop.ui.widgets.orderedGameWidgets(settings.gameWidgetOrder)
+            .map { WidgetRowInfo(it.id, it.title, it.description) }
+    }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
         item { SectionTitle("Widgets") }
         item {
-            SettingsGroup("Home screen widgets") {
-                dev.rommcart.desktop.ui.widgets.AllWidgets.forEachIndexed { i, w ->
-                    if (i > 0) SettingsDivider()
-                    SettingToggle(w.title, w.description, w.id in settings.enabledWidgetIds) {
-                        app.settings.update {
-                            val ids = it.enabledWidgetIds.toMutableList()
-                            if (w.id in ids) ids.remove(w.id) else ids.add(w.id)
-                            it.copy(enabledWidgetIds = ids)
-                        }
+            ReorderableWidgetGroup(
+                title = "Home screen widgets",
+                widgets = homeWidgets,
+                enabledIds = settings.enabledWidgetIds.toSet(),
+                onToggle = { id ->
+                    app.settings.update {
+                        val ids = it.enabledWidgetIds.toMutableList()
+                        if (id in ids) ids.remove(id) else ids.add(id)
+                        it.copy(enabledWidgetIds = ids)
                     }
-                }
-            }
+                },
+                onReorder = { ordered -> app.settings.update { it.copy(widgetOrder = ordered) } },
+            )
         }
         item {
-            SettingsGroup("Detailed game view widgets") {
-                dev.rommcart.desktop.ui.widgets.AllGameWidgets.forEachIndexed { i, w ->
-                    if (i > 0) SettingsDivider()
-                    SettingToggle(w.title, w.description, w.id in settings.enabledGameWidgetIds) {
-                        app.settings.update {
-                            val ids = it.enabledGameWidgetIds.toMutableList()
-                            if (w.id in ids) ids.remove(w.id) else ids.add(w.id)
-                            it.copy(enabledGameWidgetIds = ids)
+            ReorderableWidgetGroup(
+                title = "Detailed game view widgets",
+                widgets = gameWidgets,
+                enabledIds = settings.enabledGameWidgetIds.toSet(),
+                onToggle = { id ->
+                    app.settings.update {
+                        val ids = it.enabledGameWidgetIds.toMutableList()
+                        if (id in ids) ids.remove(id) else ids.add(id)
+                        it.copy(enabledGameWidgetIds = ids)
+                    }
+                },
+                onReorder = { ordered -> app.settings.update { it.copy(gameWidgetOrder = ordered) } },
+            )
+        }
+    }
+}
+
+/** Row metadata for the reorderable widget list — decoupled from the HomeWidget/GameWidget types. */
+private data class WidgetRowInfo(val id: String, val title: String, val description: String)
+
+/**
+ * A [SettingsGroup] of widget toggles, each with a left-edge drag handle for reordering. Dragging a
+ * handle reorders a local working copy live; the new order is persisted (via [onReorder]) on drop, and
+ * the display order feeds both this list and where the widgets actually render.
+ */
+@Composable
+private fun ReorderableWidgetGroup(
+    title: String,
+    widgets: List<WidgetRowInfo>,
+    enabledIds: Set<String>,
+    onToggle: (String) -> Unit,
+    onReorder: (List<String>) -> Unit,
+) {
+    // Local order drives the layout so a drag animates smoothly; it re-syncs from props between drags
+    // (so a toggle or a newly-registered widget still shows up) but is left alone mid-drag.
+    var order by remember { mutableStateOf(widgets) }
+    var draggingId by remember { mutableStateOf<String?>(null) }
+    var dragOffset by remember { mutableStateOf(0f) }
+    val heights = remember { mutableStateMapOf<String, Int>() }
+    LaunchedEffect(widgets, draggingId) { if (draggingId == null) order = widgets }
+
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        GroupCaption(title)
+        GlassPanel(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth()) {
+                order.forEachIndexed { index, w ->
+                    androidx.compose.runtime.key(w.id) {
+                        val dragging = draggingId == w.id
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .onSizeChanged { heights[w.id] = it.height }
+                                .zIndex(if (dragging) 1f else 0f)
+                                .graphicsLayer { translationY = if (dragging) dragOffset else 0f },
+                        ) {
+                            Column {
+                                WidgetReorderRow(
+                                    info = w,
+                                    enabled = w.id in enabledIds,
+                                    dragging = dragging,
+                                    onToggle = { onToggle(w.id) },
+                                    dragHandle = Modifier.pointerInput(w.id) {
+                                        detectDragGestures(
+                                            onDragStart = { draggingId = w.id; dragOffset = 0f },
+                                            onDragEnd = { draggingId = null; dragOffset = 0f; onReorder(order.map { it.id }) },
+                                            onDragCancel = { draggingId = null; dragOffset = 0f },
+                                        ) { change, delta ->
+                                            change.consume()
+                                            dragOffset += delta.y
+                                            val cur = order.indexOfFirst { it.id == w.id }
+                                            if (cur < 0) return@detectDragGestures
+                                            // Once dragged past half of a neighbour, swap with it and rebase the
+                                            // offset by that neighbour's height so the row stays under the cursor.
+                                            if (dragOffset < 0 && cur > 0) {
+                                                val above = heights[order[cur - 1].id] ?: 0
+                                                if (-dragOffset > above / 2f) {
+                                                    order = order.toMutableList().also { it.add(cur - 1, it.removeAt(cur)) }
+                                                    dragOffset += above
+                                                }
+                                            } else if (dragOffset > 0 && cur < order.lastIndex) {
+                                                val below = heights[order[cur + 1].id] ?: 0
+                                                if (dragOffset > below / 2f) {
+                                                    order = order.toMutableList().also { it.add(cur + 1, it.removeAt(cur)) }
+                                                    dragOffset -= below
+                                                }
+                                            }
+                                        }
+                                    },
+                                )
+                                if (index < order.lastIndex) SettingsDivider()
+                            }
                         }
                     }
                 }
@@ -887,10 +1001,125 @@ private fun WidgetsSection(app: AppState) {
     }
 }
 
+/** One widget row: a left-edge drag handle, the title/description, and the enable toggle. */
+@Composable
+private fun WidgetReorderRow(
+    info: WidgetRowInfo,
+    enabled: Boolean,
+    dragging: Boolean,
+    onToggle: () -> Unit,
+    dragHandle: Modifier,
+) {
+    val colors = LocalRomMCartColors.current
+    Row(
+        Modifier.fillMaxWidth()
+            // A dragged row lifts onto a subtle surface fill so it reads as detached from the list.
+            .background(if (dragging) colors.surface else Color.Transparent)
+            .padding(start = 8.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        dev.rommcart.desktop.ui.Tooltip("Drag to reorder") {
+            Box(dragHandle.size(28.dp), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.DragIndicator, "Drag to reorder", tint = colors.onFaint, modifier = Modifier.size(20.dp))
+            }
+        }
+        Column(Modifier.weight(1f).padding(start = 8.dp, end = 16.dp)) {
+            Text(info.title, color = colors.onBase, fontSize = Tokens.FontMd)
+            Text(info.description, color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 3.dp))
+        }
+        val interaction = rememberInteraction()
+        val focused = interaction.isHighlighted()
+        val shape = RoundedCornerShape(Tokens.RadiusPill)
+        Box(
+            Modifier.height(34.dp).focusGlow(interaction, shape).clip(shape)
+                .highlightBorder(focused, shape, colors.outline)
+                .focusItem(interaction, onConfirm = onToggle),
+            contentAlignment = Alignment.Center,
+        ) {
+            Switch(checked = enabled, onCheckedChange = null)
+        }
+    }
+}
+
 @Composable
 private fun HighlightColorRow(app: AppState, highlightColor: String?) {
-    ColorSlider("Theme Color", highlightColor, resetLabel = "Reset to default") { hex ->
+    // Reset lives in its own row (matching the Background subsection) rather than inline in the slider.
+    ColorSlider("Theme Color", highlightColor, resetLabel = "Default", showReset = false) { hex ->
         app.settings.update { it.copy(highlightColor = hex) }
+    }
+    SettingRow("Reset", "Restore the default theme color") {
+        FilterChip("Reset to default", false, enabled = highlightColor != null, outlined = true) {
+            app.settings.update { it.copy(highlightColor = null) }
+        }
+    }
+}
+
+/** Defaults for the Background subsection's tint and blur (mirroring [AppSettings]); used by its Reset. */
+private const val BackdropTintDefault = 7
+private const val BackdropBlurDefault = 7
+
+/**
+ * The Background control, styled like [ColorSlider] (Theme Color): a bold "Background" header over the
+ * Tint and Blur bars, each with a subtle caption + current level — matching the Color/Saturation/Contrast
+ * sliders. The Reset action sits in its own row below (see the caller).
+ */
+@Composable
+private fun BackgroundControl(app: AppState, tint: Int, blur: Int) {
+    val colors = LocalRomMCartColors.current
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Background", color = colors.onBase, fontSize = Tokens.FontMd)
+        LevelChannel(
+            caption = "Tint",
+            value = tint,
+            min = 1,
+            max = 10,
+            valueLabel = if (tint <= 1) "None" else "$tint",
+            gradient = remember(colors.surface, colors.onBase) { listOf(colors.onBase, colors.surface) },
+            onSet = { v -> app.settings.update { it.copy(backdropTint = v) } },
+        )
+        LevelChannel(
+            caption = "Blur",
+            value = blur,
+            min = 0,
+            max = 10,
+            valueLabel = if (blur <= 0) "None" else "$blur",
+            gradient = remember(colors.surface, colors.primary) { listOf(colors.primary, colors.surface) },
+            onSet = { v -> app.settings.update { it.copy(backdropBlur = v) } },
+        )
+    }
+}
+
+/**
+ * One integer-level bar within [BackgroundControl]: a subtle [caption] + current level over a
+ * [ChannelSlider], mirroring the captioned bars of [ColorSlider].
+ */
+@Composable
+private fun LevelChannel(
+    caption: String,
+    value: Int,
+    min: Int,
+    max: Int,
+    valueLabel: String,
+    gradient: List<Color>,
+    onSet: (Int) -> Unit,
+) {
+    val colors = LocalRomMCartColors.current
+    val span = (max - min).coerceAtLeast(1)
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(caption, color = colors.onFaint, fontSize = Tokens.FontXs)
+            Text(valueLabel, color = colors.onFaint, fontSize = Tokens.FontXs)
+        }
+        ChannelSlider(
+            caption = "",
+            gradient = gradient,
+            position = (value.coerceIn(min, max) - min).toFloat() / span,
+            onPick = { frac -> onSet((min + (frac * span).roundToInt()).coerceIn(min, max)) },
+            onStep = { delta -> onSet((value + delta).coerceIn(min, max)) },
+        )
     }
 }
 
