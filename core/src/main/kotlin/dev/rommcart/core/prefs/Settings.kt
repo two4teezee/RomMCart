@@ -140,6 +140,10 @@ data class AppSettings(
     // fall back to their registration order; an empty list means "registration order for all".
     val widgetOrder: List<String> = emptyList(),
     val gameWidgetOrder: List<String> = emptyList(),
+    // Sticky per-widget view toggles (e.g. the gaming-history "in library" switch, the server-storage
+    // "all platforms" filter), keyed "<widget id>.<toggle>". One map rather than a field per widget so a
+    // new toggle needs no settings change; an absent key means the widget's own default.
+    val widgetToggles: Map<String, Boolean> = emptyMap(),
     // User-chosen top-to-bottom order of Home-screen sections (by section key, e.g. "continue",
     // "recent", "platforms", "coll-<id>"). Keys not listed fall back to their default order.
     val homeSectionOrder: List<String> = emptyList(),

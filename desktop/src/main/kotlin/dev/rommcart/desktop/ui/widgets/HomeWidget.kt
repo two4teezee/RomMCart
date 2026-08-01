@@ -79,6 +79,23 @@ interface HomeWidget {
 val AllWidgets: List<HomeWidget> = listOf(RandomRecommenderWidget, LocalFilesWidget, ServerStorageWidget, LatestAchievementWidget, TodayInGamingHistoryWidget)
 
 /**
+ * A widget view toggle that survives a restart, stored in `AppSettings.widgetToggles` under
+ * "<widget id>.[name]" — so each widget's keys are namespaced and can't collide. Returns [default] until
+ * the user has flipped it. Pair with [setToggle]; the two are separate because the value is read from the
+ * settings flow (which drives recomposition) rather than held in local state.
+ */
+@Composable
+fun HomeWidget.toggleState(app: AppState, name: String, default: Boolean = false): Boolean {
+    val settings by app.settingsFlow.collectAsState()
+    return settings.widgetToggles["$id.$name"] ?: default
+}
+
+/** Persists a new value for the [toggleState] named [name] on this widget. */
+fun HomeWidget.setToggle(app: AppState, name: String, value: Boolean) {
+    app.settings.update { it.copy(widgetToggles = it.widgetToggles + ("$id.$name" to value)) }
+}
+
+/**
  * [AllWidgets] arranged by the user's saved [order] (a list of widget ids): listed ids first in their
  * saved order, then any widget not yet in the list in its registration order. Shared by the Home strip
  * and the Settings reorder list so both agree on order.
