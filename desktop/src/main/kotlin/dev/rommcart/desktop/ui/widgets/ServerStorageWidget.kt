@@ -19,7 +19,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +51,9 @@ object ServerStorageWidget : HomeWidget {
     override val description = "Your RomM library at a glance: counts and storage size, for synced or all platforms."
     override val size = WidgetSize.U1
 
+    /** Sticky scope filter: false = synced platforms only, true = every platform on the server. */
+    private const val TOGGLE_SHOW_ALL = "show-all"
+
     @Composable
     override fun Content(app: AppState, modifier: Modifier) {
         val colors = LocalRomMCartColors.current
@@ -61,7 +63,7 @@ object ServerStorageWidget : HomeWidget {
         val serverUrl = settings.serverUrl?.takeIf { it.isNotBlank() }
 
         // Scope: false = only synced platforms, true = every platform on the server.
-        var showAll by rememberSaveable { mutableStateOf(false) }
+        val showAll = toggleState(app, TOGGLE_SHOW_ALL)
         // Displayed frame; cycles counts (0) -> sizes (1) every ten seconds.
         var page by remember { mutableStateOf(0) }
         LaunchedEffect(Unit) {
@@ -130,7 +132,7 @@ object ServerStorageWidget : HomeWidget {
                         },
                         size = 26.dp,
                         iconSize = 15.dp,
-                    ) { showAll = !showAll }
+                    ) { setToggle(app, TOGGLE_SHOW_ALL, !showAll) }
                     if (serverUrl != null) {
                         WidgetIconButton(
                             Icons.Filled.OpenInBrowser,

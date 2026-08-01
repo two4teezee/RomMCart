@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -101,6 +100,7 @@ fun GameCard(
     // still follows plain focus/hover so mouse users keep the pop.
     val highlighted = interaction.isHighlighted()
     val painter = rememberLocalPainter(game.coverPath)
+    val platformIcon = dev.rommcart.desktop.theme.rememberPlatformIconPainter(game.platformSlug)
 
     // One animated scale drives both the art zoom and the badge nudge, so they stay in lock-step.
     val scale by animateFloatAsState(
@@ -157,17 +157,19 @@ fun GameCard(
             )
             val sizeMod = if (noCrop) Modifier.height(artHeight) else Modifier.fillMaxWidth()
             BoxArtTile(painter = painter, title = game.title, focused = highlighted, hovered = hovered, crop = !noCrop, aspectOverride = coverAspect, scaleOverride = scale, highlightColor = dev.rommcart.desktop.ui.highlightBorderColor(), highlightWidth = dev.rommcart.desktop.ui.highlightBorderWidth(), interactionSource = interaction, modifier = sizeMod.then(coverMorphMod))
-            if (game.isFavorite) {
+            // Platform badge, in the corner the favourite heart used to occupy. Drawn with Image rather
+            // than Icon because the bundled icons are full-colour rasters — tinting would flatten them.
+            if (platformIcon != null) {
                 Box(
                     Modifier.align(Alignment.TopEnd).badgeShift(sx = 1, sy = -1).padding(badgeInset)
                         .clip(CircleShape)
                         .background(colors.scrim)
                         .padding(badgePad),
                 ) {
-                    Icon(
-                        Icons.Filled.Favorite,
-                        contentDescription = "Favorite",
-                        tint = colors.favorite,
+                    androidx.compose.foundation.Image(
+                        platformIcon,
+                        contentDescription = game.platformSlug,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                         modifier = Modifier.size(badgeIcon),
                     )
                 }

@@ -668,9 +668,9 @@ class AppState(
     }
 
     /**
-     * MobyGames "This Day in Gaming" entries for the home widget (cached per day in the service). Wrapped
-     * in a [Result] because the feed is Cloudflare-gated and often unreachable — the widget shows a
-     * fallback link on failure.
+     * Games released on today's calendar day, for the home widget (cached per day in the service). Wrapped
+     * in a [Result] because it's a live call to Wikidata's public SPARQL endpoint, which can time out or
+     * rate-limit — the widget shows a fallback link on failure.
      */
     suspend fun fetchGamingHistory(): Result<List<dev.rommcart.core.gaming.GamingHistoryEntry>> =
         runCatching { thisDayInGaming.fetch() }

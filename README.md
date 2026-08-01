@@ -47,13 +47,56 @@ While RomMCart is intended to streamline all interactions with your RomM instanc
 | Packaging | Compose `jpackage` (MSI/DMG/DEB) |
 
 ## Installation
-To start using RomMCart, check out the Quick Start Guide in the docs. You can downloaded the latest release here.
+To start using RomMCart, simply download the right release for your OS, install it and follow the setup prompts. That's it!
 
 ## Supported Emulators
 
+RomMCart auto-detects these on startup (and on **Settings → Emulators → Rescan**) by probing the usual install locations for your OS plus your `PATH` — Program Files / LocalAppData / common portable roots on Windows, `/Applications` and Homebrew on macOS, and `/usr/bin`, `~/.local/bin`, and Flatpak exports on Linux. Anything not found automatically can be pointed at manually in Settings. For instance, if you used a portable installation for any given emulator, you'll have to add it manually.
+
+| Emulator | Systems |
+|----------|---------|
+| [RetroArch](https://www.retroarch.com/) | Universal — any system with a libretro core (see the default cores below) |
+| [Dolphin](https://dolphin-emu.org/) | GameCube · Wii |
+| [PCSX2](https://pcsx2.net/) | PlayStation 2 |
+| [DuckStation](https://www.duckstation.org/) | PlayStation |
+| [PPSSPP](https://www.ppsspp.org/) | PSP |
+| [RPCS3](https://rpcs3.net/) | PlayStation 3 |
+| [Ryujinx](https://ryujinx.app/) | Nintendo Switch |
+| [melonDS](https://melonds.kuribo64.net/) | Nintendo DS |
+| [mGBA](https://mgba.io/) | Game Boy · Game Boy Color · Game Boy Advance |
+| [Flycast](https://github.com/flyinghead/flycast) | Dreamcast · NAOMI · Atomiswave |
+| [Cemu](https://cemu.info/) | Wii U |
+| [xemu](https://xemu.app/) | Xbox |
+| [ares](https://ares-emu.net/) | NES · SNES · Nintendo 64 · Genesis/Mega Drive · Master System · Game Gear |
+
+When a platform has no explicit assignment, RomMCart prefers an installed standalone emulator that handles it, then falls back to RetroArch. Assignments and per-game overrides are configurable in Settings.
+
+<details>
+<summary><b>Default RetroArch cores per platform</b></summary>
+
+These are the suggested cores when RetroArch is the chosen emulator; each is overridable per platform and per game.
+
+| Platform | Core | Platform | Core |
+|----------|------|----------|------|
+| NES | `nestopia` | Dreamcast | `flycast` |
+| SNES | `snes9x` | PC Engine / TurboGrafx-16 | `mednafen_pce` |
+| Nintendo 64 | `mupen64plus_next` | Neo Geo | `fbneo` |
+| Game Boy / Color | `gambatte` | Arcade | `fbneo` |
+| Game Boy Advance | `mgba` | MAME | `mame` |
+| Nintendo DS | `melonds` | Atari 2600 | `stella` |
+| Genesis / Mega Drive | `genesis_plus_gx` | Atari 7800 | `prosystem` |
+| Master System | `genesis_plus_gx` | Atari Lynx | `handy` |
+| Game Gear | `genesis_plus_gx` | WonderSwan | `mednafen_wswan` |
+| Saturn | `mednafen_saturn` | Neo Geo Pocket | `mednafen_ngp` |
+| PlayStation | `swanstation` | 3DO | `opera` |
+| PSP | `ppsspp` | ColecoVision / MSX | `bluemsx` |
+| | | Commodore 64 | `vice_x64` |
+| | | Amiga | `puae` |
+
+</details>
 
 ## Contributing
-To contribute to RomMCart, please check CONTRIBUTING.md.
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) for setup, conventions, and the PR process.
 
 ## Documentation
 
