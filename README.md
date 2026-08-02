@@ -20,6 +20,11 @@ RomMCart is a desktop client for your [RomM](https://github.com/rommapp/romm) se
 While RomMCart is intended to streamline all interactions with your RomM instance, the UI always reads a local SQLite database so browsing, launching, and settings work with no server in sight; server actions degrade gracefully behind an offline badge when required.
 
 ## Preview
+<div align="center">
+
+<img src=".\github\resources\rommcart.gif" alt="RomMCart" />
+
+</div>
 
 ## Features
 - RomM connectivity with version detection and refresh-token support:
