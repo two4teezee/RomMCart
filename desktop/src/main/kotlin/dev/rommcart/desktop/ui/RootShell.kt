@@ -89,6 +89,10 @@ fun RootShell(app: AppState) {
 
     var quickMenuOpen by remember { mutableStateOf(false) }
 
+    // Settings section to open on the next Settings entry — set when the first-run wizard finishes into
+    // a specific tab, consumed by [SettingsScreen] on arrival.
+    var pendingSettingsSection by remember { mutableStateOf<dev.rommcart.desktop.ui.screens.SettingsSection?>(null) }
+
     // Global gamepad/abstract-input handler: nav via focus traversal, actions via
     // the focused element's registered callbacks, plus overlays/back/sections.
     DisposableEffect(dispatcher, focusManager) {
@@ -225,7 +229,7 @@ fun RootShell(app: AppState) {
                 },
         ) {
             if (screen is Screen.FirstRun) {
-                FirstRunScreen(app)
+                FirstRunScreen(app, onOpenSettings = { pendingSettingsSection = it; app.goTop(Screen.Settings) })
             } else {
                 // One full-window backdrop behind everything (incl. the translucent nav rail), so the
                 // art originates at the window's top-left and fills it. Screens register their art.
@@ -268,7 +272,11 @@ fun RootShell(app: AppState) {
                                     LocalNavAnimatedScope provides this@AnimatedContent,
                                 ) {
                                     stateHolder.SaveableStateProvider(screenKey(target)) {
-                                        ScreenContent(app, target)
+                                        ScreenContent(
+                                            app,
+                                            target,
+                                            pendingSettingsSection,
+                                        ) { pendingSettingsSection = null }
                                     }
                                 }
                             }
@@ -292,6 +300,7 @@ fun RootShell(app: AppState) {
             val saveConflicts by app.saveConflicts.collectAsState()
             val saveSyncFlash by app.saveSyncFlash.collectAsState()
             val mediaConvert by app.imageCache.convertProgress.collectAsState()
+            val syncTask by app.syncTask.collectAsState()
             val toast by app.toast.collectAsState()
             Column(
                 Modifier.align(Alignment.BottomEnd).padding(20.dp),
@@ -307,6 +316,7 @@ fun RootShell(app: AppState) {
                     saveSyncProgress,
                     saveConflicts.size,
                     mediaConvert,
+                    syncTask,
                     onResolveConflicts = { app.navigate(Screen.SaveSync) },
                 )
             }
@@ -346,7 +356,14 @@ private fun screenKey(s: Screen): String = when (s) {
 }
 
 @Composable
-private fun ScreenContent(app: AppState, screen: Screen) {
+private fun ScreenContent(
+    app: AppState,
+    screen: Screen,
+    // Settings deep-link (set by the first-run wizard's finish buttons), applied to the next Settings
+    // open and cleared once used. Kept out of [Screen] so nav-rail tab equality stays a plain object check.
+    pendingSettingsSection: dev.rommcart.desktop.ui.screens.SettingsSection? = null,
+    onSettingsSectionConsumed: () -> Unit = {},
+) {
     when (screen) {
         is Screen.Home -> HomeScreen(app)
         is Screen.Library -> LibraryScreen(app, null)
@@ -355,7 +372,7 @@ private fun ScreenContent(app: AppState, screen: Screen) {
         is Screen.CollectionView -> CollectionsScreen(app, screen.collectionId)
         is Screen.Downloads -> DownloadsScreen(app)
         is Screen.SaveSync -> SaveSyncScreen(app)
-        is Screen.Settings -> SettingsScreen(app)
+        is Screen.Settings -> SettingsScreen(app, pendingSettingsSection, onSettingsSectionConsumed)
         is Screen.Platforms -> PlatformsScreen(app)
         // key() so stepping game→game (Previous/Next) disposes the old subtree and builds fresh Skia
         // graphics layers, instead of recomposing in place — reusing the blurred backdrop + clip layers

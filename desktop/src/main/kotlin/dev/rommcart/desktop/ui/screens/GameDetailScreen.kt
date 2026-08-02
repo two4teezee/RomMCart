@@ -1419,29 +1419,37 @@ private fun CountBadge(text: String, selected: Boolean) {
 @Composable
 private fun OverviewTab(app: AppState, game: Game) {
     val colors = LocalRomMCartColors.current
-    // User collections this game belongs to (distinct from IGDB series/collections).
-    val memberCollections = remember(game.id) {
-        app.library.value.collections.filter { game.id in it.gameIds }.map { it.name }
+    // The user's own collections this game belongs to. Restricted to the same set the Collections view
+    // opens on (its "My Collections" category, hidden ones excluded, pinned first then by name): the
+    // derived genre / game-mode / series collections every game falls into automatically are already
+    // listed as their own rows in the info grid, so tiling them here would only repeat them.
+    // Collected rather than snapshotted, so editing membership from the picker panel updates this list.
+    val library by app.library.collectAsState()
+    val memberCollections = remember(library.collections, game.id) {
+        library.collections
+            .filter { game.id in it.gameIds && !it.isHidden && CollectionCategory.MINE.matches(it) }
+            .sortedWith(compareByDescending<dev.rommcart.core.model.Collection> { it.isPinned }.thenBy { it.name.lowercase() })
     }
     LazyColumn {
         item {
             Text(game.summary ?: "No description available.", color = colors.onMuted, fontSize = Tokens.FontMd)
             Spacer(Modifier.height(16.dp))
-            InfoGrid(game, memberCollections)
+            InfoGrid(app, game, memberCollections)
         }
     }
 }
 
 @Composable
-private fun InfoGrid(game: Game, memberCollections: List<String>) {
+private fun InfoGrid(app: AppState, game: Game, memberCollections: List<dev.rommcart.core.model.Collection>) {
     val platform = game.platformSlug
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         InfoRow("Platform", platform.ifBlank { "-" })
         InfoRowList("Genres", game.genreList)
         InfoRowList("Franchises", game.franchiseList)
         InfoRowList("Companies", game.companyList)
-        InfoRowList("Collections", game.collectionList)
-        InfoRowList("In collections", memberCollections)
+        // IGDB calls these collections, but they are series groupings — named apart from the user's own
+        // collections below, which the row at the foot of the grid covers.
+        InfoRowList("Series", game.collectionList)
         game.players?.let { InfoRow("Players", it) }
         InfoRowList("Game modes", game.gameModeList)
         InfoRowList("Regions", game.regionList)
@@ -1450,6 +1458,40 @@ private fun InfoGrid(game: Game, memberCollections: List<String>) {
         game.rating?.let { InfoRow("Rating", "%.1f".format(it)) }
         if (game.playTimeMinutes > 0) InfoRow("Play time", formatPlayTime(game.playTimeMinutes))
         if (game.achievementCount > 0) InfoRow("Achievements", "${game.earnedAchievementCount} / ${game.achievementCount}")
+        CollectionsInfoRow(app, memberCollections)
+    }
+}
+
+/**
+ * Last row of the info grid: the collections this game is in, as the same cards the Collections view
+ * lays out — cover mosaic, name, count and type — so they carry the identical focus chrome and confirm/
+ * pin behaviour. Renders nothing when the game is in no collection.
+ */
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun CollectionsInfoRow(app: AppState, collections: List<dev.rommcart.core.model.Collection>) {
+    if (collections.isEmpty()) return
+    val colors = LocalRomMCartColors.current
+    Row {
+        // Clear the card's own 6dp padding so the label sits level with the top of the artwork.
+        Text(
+            "Collections",
+            color = colors.onFaint,
+            fontSize = Tokens.FontSm,
+            modifier = Modifier.width(130.dp).padding(top = 6.dp),
+        )
+        FlowRow(Modifier.weight(1f)) {
+            collections.forEach { col ->
+                CollectionCard(
+                    col,
+                    // Distinct from the Collections grid's id for the same collection, so whichever card
+                    // the cursor is actually on owns the morph — see [CollectionCard].
+                    morphSourceId = "game-detail-coll-${col.id}",
+                    onOpen = { app.openCollection(col.id) },
+                    onPin = { app.pinCollection(col, !col.isPinned) },
+                )
+            }
+        }
     }
 }
 

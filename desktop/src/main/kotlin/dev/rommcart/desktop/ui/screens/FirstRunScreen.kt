@@ -1,18 +1,24 @@
 package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
@@ -38,6 +44,7 @@ import dev.rommcart.core.api.DeviceAuthChallenge
 import dev.rommcart.core.storage.StorageDir
 import dev.rommcart.desktop.app.AppState
 import dev.rommcart.desktop.app.Screen
+import dev.rommcart.desktop.theme.GlassCard
 import dev.rommcart.desktop.theme.GlassPanel
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
@@ -50,10 +57,16 @@ import dev.rommcart.desktop.util.QrCodes
 import kotlinx.coroutines.launch
 
 private enum class AuthMethod { PASSWORD, PAIRING, DEVICE }
-private enum class WizardStep { STORAGE, CONNECT, SYNC }
+private enum class WizardStep { STORAGE, CONNECT, PLATFORMS, COLLECTIONS, EMULATORS }
 
+private const val STEP_COUNT = 5
+
+/**
+ * [onOpenSettings] navigates to a specific Settings tab — used by the last step's finish buttons, which
+ * complete setup and drop the user straight into emulator or platform configuration.
+ */
 @Composable
-fun FirstRunScreen(app: AppState) {
+fun FirstRunScreen(app: AppState, onOpenSettings: (SettingsSection) -> Unit = {}) {
     // "Reconfigure" (Settings > Server) reuses this wizard once the app is already set up, so offer a way
     // back out. A genuine first run (firstRunComplete == false) has nowhere to return to — no cancel then.
     // Stable for this screen's lifetime: completeFirstRun() flips the flag and navigates away.
@@ -70,9 +83,24 @@ fun FirstRunScreen(app: AppState) {
     val conn by app.connectionState.collectAsState()
     var step by remember { mutableStateOf(WizardStep.STORAGE) }
 
-    // Advance to the sync step automatically once a connection is established.
+    // Advance to the sync steps automatically once a connection is established.
     LaunchedEffect(conn) {
-        if (conn is ConnectionState.Connected && step == WizardStep.CONNECT) step = WizardStep.SYNC
+        if (conn is ConnectionState.Connected && step == WizardStep.CONNECT) step = WizardStep.PLATFORMS
+    }
+
+    // The server catalog feeds both selection steps (platforms land in the library via
+    // fetchServerCatalog; collections come back in the result), so fetch it once when the platform
+    // step is first reached and hold it for the collection step.
+    var collections by remember { mutableStateOf<List<dev.rommcart.core.api.RomMCollection>>(emptyList()) }
+    var catalogLoaded by remember { mutableStateOf(false) }
+    var catalogError by remember { mutableStateOf<String?>(null) }
+    var catalogAttempt by remember { mutableStateOf(0) }
+    LaunchedEffect(step, catalogAttempt) {
+        if (step != WizardStep.PLATFORMS || catalogLoaded) return@LaunchedEffect
+        catalogError = null
+        app.fetchServerCatalog()
+            .onSuccess { collections = it.collections; catalogLoaded = true }
+            .onFailure { catalogError = it.message }
     }
 
     // Reconfigure-only escape hatch back to Settings (mouse); controller B already backs out. Passed into
@@ -88,7 +116,28 @@ fun FirstRunScreen(app: AppState) {
                 when (step) {
                     WizardStep.STORAGE -> StorageCard(app, onNext = { step = WizardStep.CONNECT }, onCancel = onCancel)
                     WizardStep.CONNECT -> ConnectCard(app, onBack = { step = WizardStep.STORAGE }, onCancel = onCancel)
-                    WizardStep.SYNC -> SyncCard(app, onBack = { step = WizardStep.CONNECT }, onCancel = onCancel)
+                    WizardStep.PLATFORMS -> PlatformsCard(
+                        app,
+                        loading = !catalogLoaded && catalogError == null,
+                        error = catalogError,
+                        onRetry = { catalogAttempt++ },
+                        onNext = { step = WizardStep.COLLECTIONS },
+                        onBack = { step = WizardStep.CONNECT },
+                        onCancel = onCancel,
+                    )
+                    WizardStep.COLLECTIONS -> CollectionsCard(
+                        app,
+                        collections = collections,
+                        onNext = { step = WizardStep.EMULATORS },
+                        onBack = { step = WizardStep.PLATFORMS },
+                        onCancel = onCancel,
+                    )
+                    WizardStep.EMULATORS -> EmulatorsCard(
+                        app,
+                        onOpenSettings = onOpenSettings,
+                        onBack = { step = WizardStep.COLLECTIONS },
+                        onCancel = onCancel,
+                    )
                 }
             }
         }
@@ -100,11 +149,13 @@ private fun StepHeader(step: WizardStep) {
     val colors = LocalRomMCartColors.current
     val (index, title, subtitle) = when (step) {
         WizardStep.STORAGE -> Triple(1, "Storage locations", "Choose where downloaded games, BIOS files, and cached art are kept.")
-        WizardStep.CONNECT -> Triple(2, "Connect to RomM", "Sign in to your RomM server, or continue in offline mode.")
-        WizardStep.SYNC -> Triple(3, "Choose what to sync", "Select the platforms and collections to keep in sync.")
+        WizardStep.CONNECT -> Triple(2, "Connect to RomM", "Sign in to your RomM server.")
+        WizardStep.PLATFORMS -> Triple(3, "Choose platforms to sync", "Select the platforms to keep in sync.")
+        WizardStep.COLLECTIONS -> Triple(4, "Choose collections to sync", "Follow the collections to keep in sync, then pull your library down.")
+        WizardStep.EMULATORS -> Triple(5, "Find your emulators", "Scan this PC for installed emulators. You can add more later in Settings.")
     }
     Column {
-        Text("STEP $index OF 3", color = colors.primary, fontSize = Tokens.FontXs, fontWeight = FontWeight.SemiBold)
+        Text("STEP $index OF $STEP_COUNT", color = colors.primary, fontSize = Tokens.FontXs, fontWeight = FontWeight.SemiBold)
         Text(title, color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
         Text(subtitle, color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 6.dp))
         StepDots(index)
@@ -115,7 +166,7 @@ private fun StepHeader(step: WizardStep) {
 private fun StepDots(active: Int) {
     val colors = LocalRomMCartColors.current
     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        (1..3).forEach { i ->
+        (1..STEP_COUNT).forEach { i ->
             Box(
                 Modifier.height(4.dp).width(if (i == active) 28.dp else 14.dp)
                     .clip(RoundedCornerShape(Tokens.RadiusPill))
@@ -169,10 +220,11 @@ private fun StorageRow(label: String, value: String, onPick: (String) -> Unit) {
 /**
  * Also reused standalone (outside the first-run wizard) as "Re-Enter Credentials" from
  * Settings > Server — see [ReEnterCredentialsDialog] — so a user can fix a bad password/pairing
- * code without repeating storage setup and platform selection.
+ * code without repeating storage setup and platform selection. [backLabel] names the leading ghost
+ * button, which steps back in the wizard but dismisses the standalone dialog.
  */
 @Composable
-fun ConnectCard(app: AppState, onBack: () -> Unit, showOfflineOption: Boolean = true, onCancel: (() -> Unit)? = null) {
+fun ConnectCard(app: AppState, onBack: () -> Unit, backLabel: String = "Back", onCancel: (() -> Unit)? = null) {
     val colors = LocalRomMCartColors.current
     val conn by app.connectionState.collectAsState()
 
@@ -245,12 +297,9 @@ fun ConnectCard(app: AppState, onBack: () -> Unit, showOfflineOption: Boolean = 
 
         Spacer(Modifier.height(20.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-            GhostButton(if (showOfflineOption) "Back" else "Close", Modifier.weight(1f)) { onBack() }
+            GhostButton(backLabel, Modifier.weight(1f)) { onBack() }
             if (onCancel != null) {
                 GhostButton("Cancel", Modifier.weight(1f)) { onCancel() }
-            }
-            if (showOfflineOption) {
-                GhostButton("Use offline (local only)", Modifier.weight(2f)) { app.completeFirstRun() }
             }
         }
     }
@@ -270,52 +319,189 @@ fun ReEnterCredentialsDialog(app: AppState, onDismiss: () -> Unit) {
                     fontSize = Tokens.FontSm,
                     modifier = Modifier.padding(top = 6.dp, bottom = 20.dp),
                 )
-                ConnectCard(app, onBack = onDismiss, showOfflineOption = false)
+                ConnectCard(app, onBack = onDismiss, backLabel = "Close")
             }
         }
     }
 }
 
 // ---------------------------------------------------------------------------
-// Step 3: Sync selection
+// Step 3: Platform selection
 // ---------------------------------------------------------------------------
 
+/**
+ * Platform half of the selective-sync picker. The catalog fetch lives in [FirstRunScreen] because the
+ * collection step reuses its result, so this step only renders the loading/error/ready states of it.
+ * Toggles persist immediately (as they do in the standalone panel); nothing syncs until step 4.
+ */
 @Composable
-private fun SyncCard(app: AppState, onBack: () -> Unit, onCancel: (() -> Unit)? = null) {
+private fun PlatformsCard(
+    app: AppState,
+    loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
+    onNext: () -> Unit,
+    onBack: () -> Unit,
+    onCancel: (() -> Unit)? = null,
+) {
     val colors = LocalRomMCartColors.current
-    var loading by remember { mutableStateOf(true) }
-    var collections by remember { mutableStateOf<List<dev.rommcart.core.api.RomMCollection>>(emptyList()) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        app.fetchServerCatalog()
-            .onSuccess { collections = it.collections; loading = false }
-            .onFailure { error = it.message; loading = false }
-    }
-
     Column {
         when {
             loading -> Text("Loading library from server...", color = colors.onMuted)
-            error != null -> Text("Couldn't load catalog: $error", color = Tokens.Danger)
+            error != null -> {
+                Text("Couldn't load catalog: $error", color = Tokens.Danger)
+                Spacer(Modifier.height(12.dp))
+                PrimaryButton("Retry") { onRetry() }
+            }
             else -> {
-                Box(Modifier.height(320.dp)) { SyncSelectionPanel(app, collections) }
+                Box(Modifier.height(320.dp)) {
+                    SyncSelectionPanel(app, collections = emptyList(), showCollections = false)
+                }
                 Spacer(Modifier.height(16.dp))
-                PrimaryButton("Sync selected & finish") {
-                    app.markSyncSelectionMade()
-                    app.completeFirstRun()
-                    app.syncLibrary()
+                PrimaryButton("Next") { onNext() }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        WizardBackRow(onBack, onCancel)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Step 4: Collection selection + sync
+// ---------------------------------------------------------------------------
+
+/**
+ * Collection half of the picker. Kicking the sync off here (rather than on step 3) keeps it to a
+ * single pass — [AppState.syncLibrary] pulls the enabled platforms *and* the followed collections —
+ * and it runs in the background while the emulator scan on step 5 finishes.
+ */
+@Composable
+private fun CollectionsCard(
+    app: AppState,
+    collections: List<dev.rommcart.core.api.RomMCollection>,
+    onNext: () -> Unit,
+    onBack: () -> Unit,
+    onCancel: (() -> Unit)? = null,
+) {
+    val colors = LocalRomMCartColors.current
+    Column {
+        Box(Modifier.height(320.dp)) {
+            if (collections.none { it.id != null && it.romCount > 0 }) {
+                Text("No collections on the server — nothing to follow.", color = colors.onMuted)
+            } else {
+                SyncSelectionPanel(app, collections = collections, showPlatforms = false)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        PrimaryButton("Sync selected & continue") {
+            app.markSyncSelectionMade()
+            app.syncLibrary()
+            onNext()
+        }
+        Spacer(Modifier.height(12.dp))
+        WizardBackRow(onBack, onCancel)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Step 5: Emulator scan
+// ---------------------------------------------------------------------------
+
+/** Scans for installed emulators on arrival, lists what turned up, and finishes the wizard. */
+@Composable
+private fun EmulatorsCard(
+    app: AppState,
+    onOpenSettings: (SettingsSection) -> Unit,
+    onBack: () -> Unit,
+    onCancel: (() -> Unit)? = null,
+) {
+    val colors = LocalRomMCartColors.current
+    val library by app.library.collectAsState()
+    val progress by app.syncProgress.collectAsState()
+    var scanning by remember { mutableStateOf(true) }
+    var scanCount by remember { mutableStateOf(0) }
+
+    LaunchedEffect(scanCount) {
+        scanning = true
+        app.scanEmulators()
+        scanning = false
+    }
+
+    // Every exit from the wizard completes setup first; the settings options then deep-link into the
+    // tab the user asked for instead of dumping them on Home to find it themselves.
+    fun finish(section: SettingsSection?) {
+        app.completeFirstRun()
+        section?.let(onOpenSettings)
+    }
+
+    val emulators = library.emulators
+    val listState = rememberLazyListState()
+    Column {
+        Box(Modifier.height(280.dp).fillMaxWidth()) {
+            when {
+                scanning -> Text("Scanning for installed emulators...", color = colors.onMuted)
+                emulators.isEmpty() -> Text(
+                    "No emulators found. Add them by hand any time from Settings > Emulators.",
+                    color = colors.onMuted,
+                )
+                else -> {
+                    LazyColumn(
+                        Modifier.fillMaxSize().padding(end = 14.dp),
+                        state = listState,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(emulators, key = { it.id }) { emu ->
+                            GlassCard(Modifier.fillMaxWidth()) {
+                                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                    Text(emu.name, color = colors.onBase, fontSize = Tokens.FontMd, fontWeight = FontWeight.SemiBold)
+                                    Text(emu.executablePath, color = colors.onFaint, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 3.dp))
+                                }
+                            }
+                        }
+                    }
+                    VerticalScrollbar(
+                        adapter = rememberScrollbarAdapter(listState),
+                        modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                    )
                 }
             }
         }
         Spacer(Modifier.height(12.dp))
-        if (onCancel != null) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                GhostButton("Back", Modifier.weight(1f)) { onBack() }
-                GhostButton("Cancel", Modifier.weight(1f)) { onCancel() }
-            }
-        } else {
-            GhostButton("Back", Modifier.fillMaxWidth()) { onBack() }
+        // The three ways out of setup, all of which complete the first run.
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GhostButton("Open Emulator Settings", Modifier.weight(1f)) { finish(SettingsSection.EMULATORS) }
+            GhostButton("Open Platform Settings", Modifier.weight(1f)) { finish(SettingsSection.PLATFORM) }
+            PrimaryButton("Close & Continue", Modifier.weight(1f)) { finish(null) }
         }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GhostButton(if (scanning) "Scanning..." else "Rescan", Modifier.weight(1f)) { if (!scanning) scanCount++ }
+            GhostButton("Back", Modifier.weight(1f)) { onBack() }
+            if (onCancel != null) GhostButton("Cancel", Modifier.weight(1f)) { onCancel() }
+        }
+        // The library sync kicked off on step 4 keeps running behind this step; say so rather than
+        // dropping the user into a half-populated library with no explanation.
+        if (progress.running) {
+            Text(
+                progress.message.ifBlank { "Syncing your library..." },
+                color = colors.onFaint,
+                fontSize = Tokens.FontXs,
+                modifier = Modifier.padding(top = 10.dp),
+            )
+        }
+    }
+}
+
+/** The Back (+ optional Cancel) ghost row shared by the wizard's later steps. */
+@Composable
+private fun WizardBackRow(onBack: () -> Unit, onCancel: (() -> Unit)?) {
+    if (onCancel != null) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GhostButton("Back", Modifier.weight(1f)) { onBack() }
+            GhostButton("Cancel", Modifier.weight(1f)) { onCancel() }
+        }
+    } else {
+        GhostButton("Back", Modifier.fillMaxWidth()) { onBack() }
     }
 }
 

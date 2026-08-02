@@ -130,7 +130,7 @@ Each maps to a `Screen` in `AppState`.
 
 | Screen file | Destination |
 |-------------|-------------|
-| [FirstRunScreen.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/screens/FirstRunScreen.kt) | First-run wizard (server URL + the three auth flows, or skip offline). |
+| [FirstRunScreen.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/screens/FirstRunScreen.kt) | First-run wizard: storage → connect (three auth flows) → platforms → collections → emulator scan. |
 | [HomeScreen.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/screens/HomeScreen.kt) | Home: continue-playing, recently-added, pinned collections, widgets. |
 | [LibraryScreen.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/screens/LibraryScreen.kt) + [LibraryList.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/screens/LibraryList.kt), [LibraryFilters.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/screens/LibraryFilters.kt), [GameCard.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/screens/GameCard.kt) | Library grid/list, filter side panel, game tile. |
 | [GameDetailScreen.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/screens/GameDetailScreen.kt) + [NotesTab.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/screens/NotesTab.kt) | Game detail with Overview/Achievements/Saves/Files/Media/Notes/Settings tabs, Play split-button. |

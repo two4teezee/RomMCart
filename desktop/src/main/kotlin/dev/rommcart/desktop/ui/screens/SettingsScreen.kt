@@ -101,7 +101,8 @@ import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
-private enum class SettingsSection(val label: String) {
+/** Not private: callers deep-link into a section (the first-run wizard's finish buttons). */
+enum class SettingsSection(val label: String) {
     SERVER("Server"), STORAGE("Storage"), DISPLAY("Theme"), INTERFACE("Interface"), WIDGETS("Widgets"), EMULATORS("Emulators"), PLATFORM("Platform Settings"), APP_SYNC("App Sync Options"), ABOUT("About")
 }
 
@@ -111,8 +112,17 @@ private fun SettingsSection.step(delta: Int): SettingsSection {
     return order[(ordinal + delta).coerceIn(0, order.lastIndex)]
 }
 
+/**
+ * [initialSection] deep-links straight into a tab (e.g. the first-run wizard finishing on
+ * "Open Emulator Settings"); [onInitialSectionConsumed] fires once so the target applies to this
+ * visit only and a later Settings open lands on the default tab.
+ */
 @Composable
-fun SettingsScreen(app: AppState) {
+fun SettingsScreen(
+    app: AppState,
+    initialSection: SettingsSection? = null,
+    onInitialSectionConsumed: () -> Unit = {},
+) {
     dev.rommcart.desktop.ui.hints.ScreenHints(
         dev.rommcart.desktop.input.InputButton.DPAD to "Navigate",
         dev.rommcart.desktop.input.InputButton.LB_RB to "Section",
@@ -122,7 +132,8 @@ fun SettingsScreen(app: AppState) {
     )
     val colors = LocalRomMCartColors.current
     val library by app.library.collectAsState()
-    var section by remember { mutableStateOf(SettingsSection.SERVER) }
+    var section by remember { mutableStateOf(initialSection ?: SettingsSection.SERVER) }
+    LaunchedEffect(Unit) { onInitialSectionConsumed() }
     // Triggers (LT/RT) step between the settings tabs, matching the game/platform detail views.
     dev.rommcart.desktop.input.ScreenInputHandler {
         when (it) {
@@ -1691,6 +1702,29 @@ private fun AppSyncSection(app: AppState) {
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(Tokens.SpaceLg)) {
         item { SectionTitle("App Sync Options") }
+        item {
+            // What the nav rail's Sync button does. Any combination is valid; enabled passes run in
+            // sequence on one press.
+            SettingsGroup("Sync button behavior") {
+                SettingToggle(
+                    "Sync all downloaded games",
+                    "Refresh metadata, saves and states for every game you have downloaded",
+                    settings.syncButtonDownloadedGames,
+                ) { app.settings.update { it.copy(syncButtonDownloadedGames = !it.syncButtonDownloadedGames) } }
+                SettingsDivider()
+                SettingToggle(
+                    "Sync selected platforms",
+                    "Pull the library for the platforms chosen in Platform Sync Options",
+                    settings.syncButtonSelectedPlatforms,
+                ) { app.settings.update { it.copy(syncButtonSelectedPlatforms = !it.syncButtonSelectedPlatforms) } }
+                SettingsDivider()
+                SettingToggle(
+                    "Sync selected collections",
+                    "Pull the collections followed in Collection Sync Options",
+                    settings.syncButtonSelectedCollections,
+                ) { app.settings.update { it.copy(syncButtonSelectedCollections = !it.syncButtonSelectedCollections) } }
+            }
+        }
         item {
             SettingsGroup("Save sync") {
                 SettingToggle("Save sync enabled", "Sync save files and save states with the server", settings.saveSyncEnabled) { app.settings.update { it.copy(saveSyncEnabled = !it.saveSyncEnabled) } }
