@@ -1,5 +1,13 @@
 package dev.rommcart.desktop.ui
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -43,10 +52,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.sin
 import dev.rommcart.core.model.DownloadItem
 import dev.rommcart.core.model.DownloadStatus
 import dev.rommcart.desktop.app.AppState
@@ -91,14 +111,11 @@ fun NavRail(app: AppState) {
             // Banner. Shown in its native artwork by default; the "Colorize RomMCart Icon" setting opts
             // into hue-rotating it toward the accent colour instead.
             if (appIcon != null) {
-                Image(
-                    appIcon,
-                    contentDescription = "RomMCart",
-                    modifier = Modifier.size(70.dp),
-                    contentScale = ContentScale.Fit,
+                FloatingAppBadge(
+                    painter = appIcon,
                     colorFilter = if (settings.colorizeAppIcon) {
                         androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                            dev.rommcart.desktop.theme.hueRotationToward(colors.primary),
+                            dev.rommcart.desktop.theme.appIconTintMatrix(colors.primary),
                         )
                     } else null,
                 )
@@ -126,11 +143,126 @@ fun NavRail(app: AppState) {
             NavButton(item.label, item.icon, activeTab == item.screen) { app.goTop(item.screen) }
         }
         Spacer(Modifier.weight(1f))
-        // Action button (not a destination): reconciles downloaded games' metadata, saves + states,
-        // and (optionally) media. Progress shows in the floating dock.
-        val syncingDownloaded by app.syncingDownloaded.collectAsState()
-        NavButton(if (syncingDownloaded) "Syncing…" else "Sync Downloaded Games", Icons.Filled.Sync, selected = false) { app.syncDownloaded() }
+        // Action button (not a destination). What it syncs is the user's choice — the "Sync button
+        // behavior" toggles in Settings › App Sync Options pick any combination of the selected
+        // platforms, the followed collections, and the downloaded games. Progress shows in the
+        // floating dock.
+        val syncRunning by app.syncRunning.collectAsState()
+        NavButton(if (syncRunning) "Syncing…" else "Sync", Icons.Filled.Sync, selected = false) { app.runSyncButton() }
         NavButton("Settings", Icons.Filled.Settings, activeTab == Screen.Settings) { app.goTop(Screen.Settings) }
+    }
+}
+
+/** How far the badge tips away from the cursor, in degrees, at the very edge of the artwork. */
+private const val BadgeMaxTilt = 10f
+
+/**
+ * The app badge at the top of the rail, rendered as if it were hovering a few millimetres off the
+ * panel: it drifts on a slow sine bob, and under the mouse it tips away from the cursor in 3D —
+ * whichever corner the pointer is over sinks, as though it were being leaned on — while the badge as
+ * a whole settles slightly toward the panel. The shadow underneath tightens and darkens as it sinks,
+ * which is what sells the height; it is drawn as a separate (untransformed) layer so it never
+ * inherits the badge's tilt.
+ *
+ * Pointer handling sits on the outer, untransformed [Box] on purpose — hit-testing the moving layer
+ * instead would make the badge flicker in and out of hover as it slides out from under the cursor.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun FloatingAppBadge(painter: Painter, colorFilter: androidx.compose.ui.graphics.ColorFilter?) {
+    val density = LocalDensity.current
+    val badgePx = with(density) { 70.dp.toPx() }
+    val bobPx = with(density) { 2.5.dp.toPx() }
+    // Kept small on purpose: the sink is the supporting cue, the tilt is the effect.
+    val sinkPx = with(density) { 3.dp.toPx() }
+
+    var hovered by remember { mutableStateOf(false) }
+    // Cursor position within the badge, normalised to [-1, 1] on each axis from the centre.
+    var pointer by remember { mutableStateOf(Offset.Zero) }
+
+    val bobPhase by rememberInfiniteTransition(label = "badgeBob").animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(3800, easing = LinearEasing)),
+        label = "badgeBobPhase",
+    )
+    // 0 = floating free, 1 = fully pushed down. Slightly bouncy so it rebounds when the cursor leaves.
+    val press by animateFloatAsState(
+        targetValue = if (hovered) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 300f),
+        label = "badgePress",
+    )
+    // Tilt tracks the cursor continuously. Stiff and near-critically damped: loose enough to smooth the
+    // gaps between pointer samples, tight enough that the badge feels stuck to the cursor rather than
+    // swinging after it. The wobble belongs on the release, which [press] handles.
+    val tiltSpec = spring<Float>(dampingRatio = 0.9f, stiffness = 700f)
+    val tiltX by animateFloatAsState(if (hovered) -pointer.y * BadgeMaxTilt else 0f, tiltSpec, label = "badgeTiltX")
+    val tiltY by animateFloatAsState(if (hovered) pointer.x * BadgeMaxTilt else 0f, tiltSpec, label = "badgeTiltY")
+
+    // The bob fades out as the badge is pressed down — a pinned object shouldn't still be drifting.
+    val bob = sin(bobPhase) * bobPx * (1f - press)
+    val lift = bob + sinkPx * press
+
+    // Enter carries a position too — track it there as well, or entering fast leaves the badge tilting
+    // from dead centre until the next move sample arrives.
+    val track: (PointerEvent) -> Unit = { e ->
+        val p = e.changes.first().position
+        pointer = Offset(
+            ((p.x / badgePx) * 2f - 1f).coerceIn(-1f, 1f),
+            ((p.y / badgePx) * 2f - 1f).coerceIn(-1f, 1f),
+        )
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(70.dp)
+                .onPointerEvent(PointerEventType.Enter) { hovered = true; track(it) }
+                .onPointerEvent(PointerEventType.Exit) { hovered = false }
+                .onPointerEvent(PointerEventType.Move) { track(it) },
+        ) {
+            Image(
+                painter,
+                contentDescription = "RomMCart",
+                modifier = Modifier.fillMaxSize().graphicsLayer {
+                    // Compose already scales this by density (the default is 8f), so pass a bare number.
+                    // Pulling the camera nearer than the default deepens the perspective, which is what
+                    // makes the tilt read as a solid object turning rather than a flat skew.
+                    cameraDistance = 5f
+                    rotationX = tiltX
+                    rotationY = tiltY
+                    translationY = lift
+                    // Receding under the cursor also means getting a touch smaller.
+                    val s = 1f - 0.03f * press
+                    scaleX = s
+                    scaleY = s
+                },
+                contentScale = ContentScale.Fit,
+                colorFilter = colorFilter,
+            )
+        }
+        // Contact shadow. Wide and soft while the badge hangs high, small and dark once it's pressed
+        // down, and nudged toward whichever side the badge is leaning.
+        val elevation = ((1f - press) * (1f - 0.2f * (bob / bobPx))).coerceIn(0f, 1f)
+        val shadowScale = 0.72f + 0.28f * elevation
+        val shadowAlpha = 0.30f - 0.14f * elevation
+        Canvas(
+            Modifier.width(46.dp).height(9.dp).graphicsLayer {
+                translationX = tiltY / BadgeMaxTilt * 3.dp.toPx()
+            },
+        ) {
+            val r = size.width / 2f * shadowScale
+            val brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                colors = listOf(
+                    androidx.compose.ui.graphics.Color.Black.copy(alpha = shadowAlpha),
+                    androidx.compose.ui.graphics.Color.Transparent,
+                ),
+                center = center,
+                radius = r.coerceAtLeast(1f),
+            )
+            // Squash the circle into an ellipse so it reads as a shadow cast on the panel, not a disc.
+            scale(scaleX = 1f, scaleY = size.height / size.width, pivot = center) {
+                drawCircle(brush, radius = r, center = center)
+            }
+        }
     }
 }
 
@@ -200,6 +332,7 @@ fun ProgressDock(
     saveSync: dev.rommcart.desktop.app.SaveSyncProgress,
     conflictCount: Int,
     mediaConvert: dev.rommcart.core.cache.ImageCache.ConvertProgress,
+    task: dev.rommcart.desktop.app.SyncTaskProgress,
     onResolveConflicts: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -207,7 +340,7 @@ fun ProgressDock(
     val activeDownloads = queue.filter {
         it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.EXTRACTING || it.status == DownloadStatus.QUEUED
     }
-    if (!sync.running && activeDownloads.isEmpty() && !saveSync.running && conflictCount <= 0 && !mediaConvert.running) return
+    if (!sync.running && activeDownloads.isEmpty() && !saveSync.running && conflictCount <= 0 && !mediaConvert.running && !task.running) return
 
     Column(
         modifier
@@ -238,6 +371,16 @@ fun ProgressDock(
                 title = saveSync.message.ifBlank { "Syncing saves…" },
                 detail = if (saveSync.total > 0) "${saveSync.done}/${saveSync.total}" else null,
                 fraction = saveSync.fraction,
+            )
+        }
+        // The tail phases of a sync run (media fetches, achievement refresh) — one generic line so the
+        // dock keeps reporting for as long as the rail's Sync button says it is working.
+        if (task.running) {
+            ProgressRow(
+                icon = Icons.Filled.Sync,
+                title = task.message.ifBlank { "Syncing…" },
+                detail = if (task.total > 0) "${task.done}/${task.total}" else null,
+                fraction = task.fraction,
             )
         }
         if (mediaConvert.running) {

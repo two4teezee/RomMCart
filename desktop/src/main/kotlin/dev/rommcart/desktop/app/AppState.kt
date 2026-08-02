@@ -73,6 +73,20 @@ data class SaveSyncProgress(
     val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else -1f
 }
 
+/**
+ * A phase of a sync run that has no dedicated dock row of its own (media fetches, achievement refresh).
+ * One generic line so the dock keeps reporting for as long as the Sync button says it is working.
+ */
+data class SyncTaskProgress(
+    val running: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val message: String = "",
+) {
+    /** 0f..1f, or -1f while the total isn't known (renders as an indeterminate bar). */
+    val fraction: Float get() = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else -1f
+}
+
 /** A transient post-sync flash message; [error] picks the icon/colour (check vs error). */
 data class SaveSyncFlashState(val message: String, val error: Boolean = false)
 
@@ -419,45 +433,50 @@ class AppState(
     // -- Actions -------------------------------------------------------------
 
     fun syncLibrary() {
-        scope.launch {
-            val result = librarySync.syncLibrary()
-            result.onSuccess {
+        scope.launch { runLibrarySync() }
+    }
+
+    /** The body of [syncLibrary], suspending so callers can chain passes — see [runSyncButton]. */
+    private suspend fun runLibrarySync() {
+        librarySync.syncLibrary().onSuccess {
+            imageCache.refreshMissing()
+            reloadLibrary()
+            showToast("Library synced")
+            // Once covers have finished caching, build each collection's mosaic thumbnail.
+            scope.launch(Dispatchers.IO) {
+                withTimeoutOrNull(60_000) { imageCache.pending.first { it == 0 } }
+                collectionCovers.regenerateAll()
+                reloadLibrary()
+            }
+            // Opt-in: pull every synced game's full media set locally (potentially large).
+            if (settings.current.autoDownloadMediaOnSync) {
+                scope.launch(Dispatchers.IO) {
+                    gameDao.getAllVisible().forEach { runCatching { downloadManager.downloadAllMedia(it) } }
+                }
+            }
+        }.onFailure { showToast("Sync failed: ${it.message}") }
+    }
+
+    /** Syncs only the followed collections (their ROMs + collection metadata), not the whole library. */
+    fun syncCollections() {
+        scope.launch { runCollectionSync() }
+    }
+
+    /** The body of [syncCollections], suspending so callers can chain passes — see [runSyncButton]. */
+    private suspend fun runCollectionSync() {
+        librarySync.syncCollectionsOnly()
+            .onSuccess {
                 imageCache.refreshMissing()
                 reloadLibrary()
-                showToast("Library synced")
-                // Once covers have finished caching, build each collection's mosaic thumbnail.
+                showToast("Collections synced")
+                // Once covers finish caching, rebuild each collection's mosaic thumbnail.
                 scope.launch(Dispatchers.IO) {
                     withTimeoutOrNull(60_000) { imageCache.pending.first { it == 0 } }
                     collectionCovers.regenerateAll()
                     reloadLibrary()
                 }
-                // Opt-in: pull every synced game's full media set locally (potentially large).
-                if (settings.current.autoDownloadMediaOnSync) {
-                    scope.launch(Dispatchers.IO) {
-                        gameDao.getAllVisible().forEach { runCatching { downloadManager.downloadAllMedia(it) } }
-                    }
-                }
-            }.onFailure { showToast("Sync failed: ${it.message}") }
-        }
-    }
-
-    /** Syncs only the followed collections (their ROMs + collection metadata), not the whole library. */
-    fun syncCollections() {
-        scope.launch {
-            librarySync.syncCollectionsOnly()
-                .onSuccess {
-                    imageCache.refreshMissing()
-                    reloadLibrary()
-                    showToast("Collections synced")
-                    // Once covers finish caching, rebuild each collection's mosaic thumbnail.
-                    scope.launch(Dispatchers.IO) {
-                        withTimeoutOrNull(60_000) { imageCache.pending.first { it == 0 } }
-                        collectionCovers.regenerateAll()
-                        reloadLibrary()
-                    }
-                }
-                .onFailure { showToast("Sync failed: ${it.message}") }
-        }
+            }
+            .onFailure { showToast("Sync failed: ${it.message}") }
     }
 
     /** Syncs a single platform's ROMs from the server, leaving the rest of the library untouched. */
@@ -474,11 +493,16 @@ class AppState(
         }
     }
 
-    private val _syncingDownloaded = MutableStateFlow(false)
-    val syncingDownloaded: StateFlow<Boolean> = _syncingDownloaded.asStateFlow()
+    // True while the Sync button's run is in flight — any of its passes, not just the downloaded one —
+    // so the rail can show progress and a second press is ignored until it finishes.
+    private val _syncRunning = MutableStateFlow(false)
+    val syncRunning: StateFlow<Boolean> = _syncRunning.asStateFlow()
 
     private val _saveSyncProgress = MutableStateFlow(SaveSyncProgress())
     val saveSyncProgress: StateFlow<SaveSyncProgress> = _saveSyncProgress.asStateFlow()
+
+    private val _syncTask = MutableStateFlow(SyncTaskProgress())
+    val syncTask: StateFlow<SyncTaskProgress> = _syncTask.asStateFlow()
 
     // A short-lived "saves synced" message shown in the dock after a sync completes, then auto-cleared
     // (the UI fades it out). Used for the automatic post-play sync.
@@ -539,32 +563,90 @@ class AppState(
      * their saves — no full library scan.
      */
     fun syncDownloaded() {
-        if (_syncingDownloaded.value) return
+        if (_syncRunning.value) return
         scope.launch(Dispatchers.IO) {
-            val downloaded = gameDao.getAllVisible().filter { it.isDownloaded }
-            when {
-                downloaded.isEmpty() -> { showToast("No downloaded games to sync"); return@launch }
-                !connection.isConnected -> { showToast("Not connected to the server"); return@launch }
-            }
-            _syncingDownloaded.value = true
+            _syncRunning.value = true
             try {
-                librarySync.syncGames(downloaded)
-                downloaded.forEach { runCatching { saveSyncEngine.syncGame(it); saveSyncEngine.uploadChangedStates(it) } }
-                // Honor the auto-media preference here too — re-read each game so we use the media
-                // URLs the sync just refreshed, rather than the pre-sync snapshot.
-                if (settings.current.autoDownloadMediaOnDownload) {
-                    downloaded.forEach { g -> gameDao.getById(g.id)?.let { runCatching { downloadManager.downloadAllMedia(it) } } }
-                }
-                // Pull fresh RA earned state + badge art, so achievements unlocked since the last sync
-                // show up here rather than only when a game's detail view is opened.
-                runCatching { achievementService.refreshProgression() }
-                runCatching { achievementService.refreshForGames(downloaded.mapNotNull { gameDao.getById(it.id) }) }
-                reloadLibrary()
-                showToast("Synced ${downloaded.size} downloaded game${if (downloaded.size == 1) "" else "s"}")
+                runDownloadedSync()
             } finally {
-                _syncingDownloaded.value = false
+                _syncRunning.value = false
             }
         }
+    }
+
+    /**
+     * The nav rail's Sync button. Runs whichever passes the "Sync button behavior" settings enable, in
+     * sequence rather than concurrently — each pass writes the library DB, and a full platform sync
+     * landing on top of a downloaded-games sync would have them fighting over the same rows.
+     */
+    fun runSyncButton() {
+        if (_syncRunning.value) return
+        val prefs = settings.current
+        if (!prefs.syncButtonDownloadedGames && !prefs.syncButtonSelectedPlatforms && !prefs.syncButtonSelectedCollections) {
+            showToast("No sync actions enabled — pick one in Settings › App Sync Options")
+            return
+        }
+        scope.launch(Dispatchers.IO) {
+            _syncRunning.value = true
+            try {
+                // Platforms first: it can pull in games the collection pass then groups, and both can
+                // add games the downloaded pass would otherwise miss on this run.
+                if (prefs.syncButtonSelectedPlatforms) runLibrarySync()
+                if (prefs.syncButtonSelectedCollections) runCollectionSync()
+                if (prefs.syncButtonDownloadedGames) runDownloadedSync()
+            } finally {
+                _syncRunning.value = false
+            }
+        }
+    }
+
+    /**
+     * The downloaded-games pass. Reports its own reasons for doing nothing (empty/offline).
+     *
+     * Every phase drives a dock row, because the metadata phase is the *short* one: reconciling saves
+     * and refreshing achievements each make a round trip per game, so a dock that went quiet after the
+     * metadata pass left the rail claiming "Syncing…" over what looked like an idle app.
+     */
+    private suspend fun runDownloadedSync() {
+        val downloaded = gameDao.getAllVisible().filter { it.isDownloaded }
+        when {
+            downloaded.isEmpty() -> { showToast("No downloaded games to sync"); return }
+            !connection.isConnected -> { showToast("Not connected to the server"); return }
+        }
+        try {
+            // Metadata/props — reports through librarySync's own progress flow (the dock's sync row).
+            librarySync.syncGames(downloaded)
+
+            // Saves + states, one round trip per game. The save-sync row already exists for exactly
+            // this, and is what [syncAllSaves] drives.
+            _saveSyncProgress.value = SaveSyncProgress(running = true, total = downloaded.size, message = "Syncing saves…")
+            downloaded.forEachIndexed { index, g ->
+                _saveSyncProgress.value = SaveSyncProgress(running = true, done = index, total = downloaded.size, message = "Syncing saves — ${g.title}")
+                runCatching { saveSyncEngine.syncGame(g); saveSyncEngine.uploadChangedStates(g) }
+            }
+            _saveSyncProgress.value = SaveSyncProgress(running = false)
+
+            // Honor the auto-media preference here too — re-read each game so we use the media
+            // URLs the sync just refreshed, rather than the pre-sync snapshot.
+            if (settings.current.autoDownloadMediaOnDownload) {
+                downloaded.forEachIndexed { index, g ->
+                    _syncTask.value = SyncTaskProgress(running = true, done = index, total = downloaded.size, message = "Downloading media — ${g.title}")
+                    gameDao.getById(g.id)?.let { runCatching { downloadManager.downloadAllMedia(it) } }
+                }
+            }
+            // Pull fresh RA earned state + badge art, so achievements unlocked since the last sync
+            // show up here rather than only when a game's detail view is opened. No per-game callback
+            // to count against, so this line runs indeterminate.
+            _syncTask.value = SyncTaskProgress(running = true, message = "Refreshing achievements…")
+            runCatching { achievementService.refreshProgression() }
+            runCatching { achievementService.refreshForGames(downloaded.mapNotNull { gameDao.getById(it.id) }) }
+        } finally {
+            // Clear both rows even if a phase throws, so a failure can't strand the dock mid-report.
+            _saveSyncProgress.value = SaveSyncProgress(running = false)
+            _syncTask.value = SyncTaskProgress(running = false)
+        }
+        reloadLibrary()
+        showToast("Synced ${downloaded.size} downloaded game${if (downloaded.size == 1) "" else "s"}")
     }
 
     fun download(game: Game) {
@@ -1108,10 +1190,20 @@ class AppState(
         settings.update { it.copy(syncSelectionMade = true) }
     }
 
+    /**
+     * Scans for installed emulators and returns every emulator known afterwards. Suspends — unlike
+     * [detectEmulators] — so the first-run wizard can drive its own scanning/results UI instead of
+     * relying on a toast.
+     */
+    suspend fun scanEmulators(): List<Emulator> = withContext(Dispatchers.IO) {
+        val emulators = emulatorDetector.detectAndStore()
+        reloadLibrary()
+        emulators
+    }
+
     fun detectEmulators() {
-        scope.launch(Dispatchers.IO) {
-            emulatorDetector.detectAndStore()
-            reloadLibrary()
+        scope.launch {
+            scanEmulators()
             showToast("Emulator scan complete")
         }
     }

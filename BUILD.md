@@ -118,11 +118,14 @@ Remove-Item -Recurse -Force "$env:APPDATA\RomMCart" -ErrorAction SilentlyContinu
 
 ## 5. Manual testing
 
-### A. Offline / no server (fastest smoke test)
+### A. Offline / no server
 
-1. `./gradlew :desktop:run`.
-2. On the First-Run wizard, click **Skip (offline / local only)**.
-3. You should land on Home with an "Offline" badge. Navigation, Settings, theme
+The First-Run wizard requires a server connection to get through — there is no
+offline skip — so reach the offline state by completing setup against a server
+once (section B), then relaunching with the server stopped or unreachable.
+
+1. `./gradlew :desktop:run` with the server down.
+2. You should land on Home with an "Offline" badge. Navigation, Settings, theme
    switching, and Quick Menu (press **F**) / Quick Settings (press **G**) all
    work without a server.
 
@@ -145,7 +148,11 @@ docker instructions (see the cloned `../romm` repo or
      paste the code.
    - **QR / Device** — RomM 5.0+ only; scan the QR with your phone or open the
      shown URL and enter the code.
-3. On success you'll see "Connected"; click **Finish & sync**.
+3. On success you'll see "Connected" and the wizard advances to the selection
+   steps: pick **platforms**, then **collections** → **Sync selected &
+   continue**, then let the **emulator scan** run and pick one of the finish
+   options — **Open Emulator Settings**, **Open Platform Settings**, or
+   **Close & Continue**.
 4. Verify:
    - **Home / Library** populate with platforms and games; cover art downloads
      into the image cache and renders.

@@ -10,14 +10,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -193,13 +194,21 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
                             dev.rommcart.desktop.ui.IndexedGrid(
                                 gridState = gridState,
                                 sortKeys = gridCollections.map { it.name },
-                                columns = GridCells.Adaptive(220.dp),
+                                // Same cell floor as the library grid: a card's 6dp padding sits inside the
+                                // box-art width, so collections pack at the density games do and the two
+                                // views' artwork reads at one size.
+                                columns = GridCells.Adaptive(minSize = LocalBoxArtWidth.current),
                                 modifier = Modifier.fillMaxSize().padding(start = Tokens.RowPad - 6.dp),
                                 showAlphabet = true,
                                 descending = !sortAscending,
                             ) {
                                 items(gridCollections, key = { "${it.type}-${it.id}" }) { col ->
-                                    CollectionTile(col, onOpen = { app.openCollection(col.id) }, onPin = { app.pinCollection(col, !col.isPinned) })
+                                    CollectionCard(
+                                        col,
+                                        morphSourceId = "coll-grid-${col.id}",
+                                        onOpen = { app.openCollection(col.id) },
+                                        onPin = { app.pinCollection(col, !col.isPinned) },
+                                    )
                                 }
                             }
                         }
@@ -272,14 +281,32 @@ private fun CollectionDetailScreen(app: AppState, col: Collection) {
     }
 }
 
+/**
+ * A collection as a box-art card, laid out exactly like a [GameCard] in the library: the composed mosaic
+ * cover (already rendered 2:3 by `CollectionCoverComposer`) at the current box-art size, its name
+ * underneath, and the same focus zoom, glow, highlight border and hover backdrop. The one rendering of a
+ * collection as a card — the Collections grid and the game detail view's membership row both use it, so
+ * they stay identical (open on confirm, pin on secondary).
+ *
+ * [morphSourceId] is a unique per-instance id (e.g. "coll-grid-7") that enables the cover morph into the
+ * expanded collection view, exactly as [GameCard] does for a ROM cover. Only the last hovered/focused
+ * card paints the shared key, which is what keeps it unique: the same collection can be on screen twice
+ * at once — the Collections grid and a game's overview row — and a card for the collection a game was
+ * opened *from* would otherwise collide with the collection view's own cover mid-transition. Null (the
+ * default) = no morph.
+ */
 @Composable
-private fun CollectionTile(col: Collection, onOpen: () -> Unit, onPin: () -> Unit) {
+internal fun CollectionCard(col: Collection, morphSourceId: String? = null, onOpen: () -> Unit, onPin: () -> Unit) {
     val colors = LocalRomMCartColors.current
+    val cardWidth = LocalBoxArtWidth.current
+    val noCrop = LocalDoNotCropBoxArt.current
+    // The mosaic is composed at a true 2:3, so "no crop" changes nothing about its shape — it only moves
+    // the card to sizing by height, which is what keeps it in step with the game cards beside it.
+    val artHeight = (cardWidth - 12.dp) / Tokens.BoxArtRatio
+    val badgeScale = (cardWidth / 150.dp).coerceIn(0.8f, 1.4f)
     val interaction = rememberInteraction()
     val focused = interaction.isFocused()
     val hovered = interaction.isHovered()
-    // Accent border on controller focus / mouse hover (per the highlight settings) — the glow was already
-    // here; this adds the matching border so collection tiles highlight like every other card.
     val highlighted = interaction.isHighlighted()
     val scale by animateFloatAsState(
         targetValue = if (focused || hovered) Tokens.FocusScale else 1f,
@@ -287,43 +314,79 @@ private fun CollectionTile(col: Collection, onOpen: () -> Unit, onPin: () -> Uni
         label = "collectionScale",
     )
     val cover = rememberLocalPainter(col.coverPath)
-    val shape = RoundedCornerShape(Tokens.RadiusCard)
-    Box(
-        Modifier.padding(6.dp).scale(scale).fillMaxWidth().height(120.dp)
-            .focusGlow(interaction, shape)
+
+    // Pre-tag the hovered/focused card as the morph source — a frame or more before the click — so the
+    // cover is already a shared element on the transition's first frame and the morph plays in full.
+    val cursorHere = focused || hovered
+    androidx.compose.runtime.LaunchedEffect(cursorHere, morphSourceId) {
+        if (cursorHere && morphSourceId != null) dev.rommcart.desktop.ui.clickedMorphSource.value = morphSourceId
+    }
+    val morphEnabled = morphSourceId != null && morphSourceId == dev.rommcart.desktop.ui.clickedMorphSource.value
+
+    Column(
+        Modifier.width(cardWidth)
+            // A zoomed card draws above its neighbours, so the enlarged art is never clipped by the cards
+            // composed after it.
+            .zIndex(if (scale > 1f) 1f else 0f)
+            .padding(6.dp)
             .hoverBackdrop(col.coverPath?.let { BackdropSource(coverPath = it) })
-            .clip(shape)
-            .background(if (focused) colors.surfaceStrong else colors.surface)
-            .highlightBorder(highlighted, shape, androidx.compose.ui.graphics.Color.Transparent, 0.dp)
-            .focusItem(interaction, onConfirm = onOpen, onSecondary = onPin)
-            .padding(16.dp),
+            // Claim the morph on activation too, so a confirm that never passed through hover (controller
+            // focus arriving with the click) still morphs.
+            .focusItem(
+                interaction,
+                onConfirm = { morphSourceId?.let { dev.rommcart.desktop.ui.clickedMorphSource.value = it }; onOpen() },
+                onSecondary = onPin,
+            ),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            // Mosaic thumbnail tiled from up to four member covers (falls back to a blank tile). Tagged
-            // as the morph source into the expanded collection view's cover.
+        // Glow traces the art only (not the name below it), on its own layer scaled in lockstep with the
+        // tile — otherwise the focus zoom grows the art over the glow and hides it.
+        Box {
             Box(
-                Modifier.fillMaxHeight().aspectRatio(2f / 3f)
-                    .collectionCoverSharedElement(col.id)
-                    .clip(RoundedCornerShape(8.dp)).background(colors.base),
-            ) {
-                if (cover != null) {
-                    androidx.compose.foundation.Image(
-                        cover,
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
+                Modifier.matchParentSize()
+                    .scale(scale)
+                    .focusGlow(interaction, RoundedCornerShape(Tokens.RadiusArt)),
+            )
+            BoxArtTile(
+                painter = cover,
+                title = col.name,
+                focused = highlighted,
+                hovered = hovered,
+                crop = !noCrop,
+                aspectOverride = Tokens.BoxArtRatio,
+                scaleOverride = scale,
+                highlightColor = dev.rommcart.desktop.ui.highlightBorderColor(),
+                highlightWidth = dev.rommcart.desktop.ui.highlightBorderWidth(),
+                interactionSource = interaction,
+                modifier = (if (noCrop) Modifier.height(artHeight) else Modifier.fillMaxWidth())
+                    .then(Modifier.collectionCoverSharedElement(if (morphEnabled) col.id else null)),
+            )
+            // Pinned marker, in the corner a game card gives its platform badge, and scaled the same way
+            // so it stays proportional across Small/Normal/Large.
+            if (col.isPinned) {
+                Box(
+                    Modifier.align(Alignment.TopEnd)
+                        .padding(6.dp * badgeScale)
+                        .clip(CircleShape)
+                        .background(colors.scrim)
+                        .padding(4.dp * badgeScale),
+                ) {
+                    Icon(
+                        Icons.Filled.PushPin,
+                        contentDescription = "Pinned",
+                        tint = colors.primary,
+                        modifier = Modifier.size(15.dp * badgeScale),
                     )
                 }
             }
-            Column(Modifier.weight(1f)) {
-                Text(col.name, color = colors.onBase, fontWeight = FontWeight.SemiBold, fontSize = Tokens.FontLg, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text("${col.gameIds.size} games", color = colors.onFaint, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 4.dp))
-                Text(collectionTypeLabel(col.type), color = colors.accent, fontSize = Tokens.FontXs, modifier = Modifier.padding(top = 4.dp))
-            }
         }
-        if (col.isPinned) {
-            Icon(Icons.Filled.PushPin, contentDescription = "Pinned", tint = colors.primary, modifier = Modifier.align(Alignment.TopEnd))
-        }
+        Text(
+            col.name,
+            color = if (focused || hovered) colors.onBase else colors.onMuted,
+            fontSize = Tokens.FontSm,
+            maxLines = 2,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 6.dp),
+        )
     }
 }
 

@@ -124,6 +124,13 @@ data class AppSettings(
     val autoDownloadMediaOnDownload: Boolean = false,
     // When ON, a library sync downloads all media for every synced game (large storage footprint).
     val autoDownloadMediaOnSync: Boolean = false,
+    // Which passes the nav rail's Sync button runs. Independent toggles rather than a mode, so one press
+    // can cover any combination; they run in sequence. "Selected platforms"/"selected collections" mean
+    // the choices already made in Platform Sync Options / Collection Sync Options. With all three off the
+    // button has nothing to do and says so.
+    val syncButtonDownloadedGames: Boolean = true,
+    val syncButtonSelectedPlatforms: Boolean = false,
+    val syncButtonSelectedCollections: Boolean = false,
     // Selective collection sync: RomM collection ids the user chose to follow.
     val followedCollectionRommIds: List<Long> = emptyList(),
     // When ON, followed collections show (and can download) every member game regardless of
