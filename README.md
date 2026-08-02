@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src=".\desktop\packaging\RomMCart.png" alt="RomMCart" width="128" />
+<img src="desktop/packaging/RomMCart.png" alt="RomMCart" width="128" />
 
 # RomMCart
 
@@ -20,9 +20,10 @@ RomMCart is a desktop client for your [RomM](https://github.com/rommapp/romm) se
 While RomMCart is intended to streamline all interactions with your RomM instance, the UI always reads a local SQLite database so browsing, launching, and settings work with no server in sight; server actions degrade gracefully behind an offline badge when required.
 
 ## Preview
+
 <div align="center">
 
-<img src=".\github\resources\rommcart.gif" alt="RomMCart" />
+<img src=".github/resources/rommcart.gif" alt="RomMCart" />
 
 </div>
 
