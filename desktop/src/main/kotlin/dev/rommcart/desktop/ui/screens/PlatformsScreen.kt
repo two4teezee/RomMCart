@@ -1,6 +1,7 @@
 package dev.rommcart.desktop.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +36,7 @@ import dev.rommcart.desktop.theme.ArtBackdrop
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.rememberPlatformIconPainter
+import dev.rommcart.desktop.ui.dragScroll
 
 private enum class PlatformsTab { PLATFORMS, SYNC }
 
@@ -86,7 +88,8 @@ fun PlatformsScreen(app: AppState) {
                         LazyVerticalGrid(
                             columns = GridCells.Adaptive(minSize = 176.dp),
                             state = gridState,
-                            modifier = Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp, vertical = 14.dp),
+                            modifier = Modifier.fillMaxSize().padding(horizontal = Tokens.RowPad - 6.dp, vertical = 14.dp)
+                                .dragScroll(gridState, Orientation.Vertical),
                             contentPadding = PaddingValues(bottom = 48.dp),
                         ) {
                             items(platforms, key = { it.id }) { platform ->

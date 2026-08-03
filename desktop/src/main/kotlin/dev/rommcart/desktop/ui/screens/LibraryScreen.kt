@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
@@ -52,6 +53,7 @@ import dev.rommcart.desktop.app.Screen
 import dev.rommcart.desktop.theme.ArtBackdrop
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.dragScroll
 import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
 import dev.rommcart.desktop.ui.hoverHighlight
@@ -322,7 +324,8 @@ private fun JustifiedGameGrid(
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(start = Tokens.RowPad - 6.dp, end = 14.dp),
+                    modifier = Modifier.fillMaxSize().padding(start = Tokens.RowPad - 6.dp, end = 14.dp)
+                        .dragScroll(listState, Orientation.Vertical),
                     contentPadding = PaddingValues(bottom = 48.dp),
                 ) {
                     // `item {}` per row (in a plain loop) registers virtualized intervals without pulling in
