@@ -54,6 +54,7 @@ import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.rememberLocalPainter
 import dev.rommcart.desktop.ui.BackdropSource
+import dev.rommcart.desktop.ui.dragScroll
 import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
 import dev.rommcart.desktop.ui.highlightBorder
@@ -290,7 +291,12 @@ private fun PlatformRow(app: AppState, platforms: List<Platform>, handle: (@Comp
             if (handle != null) { handle(); Spacer(Modifier.width(6.dp)) }
             Text("Platforms", color = colors.onBase, fontSize = Tokens.FontXl)
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = Tokens.RowPad - 6.dp)) {
+        val rowState = rememberLazyListState()
+        LazyRow(
+            Modifier.dragScroll(rowState),
+            state = rowState,
+            contentPadding = PaddingValues(horizontal = Tokens.RowPad - 6.dp),
+        ) {
             items(platforms, key = { it.id }) { platform ->
                 PlatformTile(platform) { app.navigate(Screen.PlatformLibrary(platform.id)) }
             }
