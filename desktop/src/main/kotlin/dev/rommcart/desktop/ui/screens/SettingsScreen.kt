@@ -147,11 +147,20 @@ fun SettingsScreen(
         // Backdrop (a random platform icon at 300%) is drawn by the window-level BackdropLayer.
         dev.rommcart.desktop.ui.RegisterBackdrop(rememberRandomPlatformIcon(library.browsablePlatforms), zoom = 3f)
         Row(Modifier.fillMaxSize()) {
-            Column(Modifier.width(220.dp).fillMaxHeight().padding(Tokens.SpaceLg), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Both columns start at ScreenHeaderTop so "Settings" and the selected section's title sit on
+            // the same line as each other — and as the Library/Platforms/Collections headers.
+            Column(
+                Modifier.width(220.dp).fillMaxHeight()
+                    .padding(start = Tokens.SpaceLg, end = Tokens.SpaceLg, bottom = Tokens.SpaceLg, top = Tokens.ScreenHeaderTop),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text("Settings", color = colors.onBase, fontSize = Tokens.Font2xl, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
                 SettingsSection.entries.forEach { s -> SidebarItem(s.label, section == s) { section = s } }
             }
-            Box(Modifier.weight(1f).fillMaxHeight().padding(Tokens.SpaceXl)) {
+            Box(
+                Modifier.weight(1f).fillMaxHeight()
+                    .padding(start = Tokens.SpaceXl, end = Tokens.SpaceXl, bottom = Tokens.SpaceXl, top = Tokens.ScreenHeaderTop),
+            ) {
                 when (section) {
                     SettingsSection.SERVER -> ServerSection(app)
                     SettingsSection.STORAGE -> StorageSection(app)

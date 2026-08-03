@@ -152,7 +152,7 @@ fun LibraryBrowser(
         // An 18dp gap sits between the toolbar and the first box-art row: 8dp here plus the grid's 10dp
         // top inset (headroom for the hover zoom). Under a header that already shows the name (the
         // platform view) the top pad also shrinks so the toolbar tucks up close under the tab bar.
-        Row(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = if (showHeaderTitle) Tokens.RowPad else 14.dp, bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = if (showHeaderTitle) Tokens.ScreenHeaderTop else 14.dp, bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             // fill = false keeps short titles compact (chips stay grouped next to them); long platform
             // names are capped to the leftover space and truncate instead of pushing the chips off-screen.
             // The title is suppressed when a host screen (e.g. the platform detail view) already shows the
