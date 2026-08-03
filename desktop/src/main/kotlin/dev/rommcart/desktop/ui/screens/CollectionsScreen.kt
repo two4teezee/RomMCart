@@ -141,7 +141,7 @@ fun CollectionsScreen(app: AppState, collectionId: Long? = null) {
     Box(Modifier.fillMaxSize()) {
         dev.rommcart.desktop.ui.RegisterBackdrop(rememberRandomBoxArt(backdropGames))
         Column(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = 18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = Tokens.ScreenHeaderTop)) {
                 Text("Collections", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
                 Text("${filtered.size} collections", color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 2.dp))
                 Spacer(Modifier.height(12.dp))

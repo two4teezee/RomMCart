@@ -66,7 +66,7 @@ fun PlatformsScreen(app: AppState) {
         // Backdrop (a random platform icon at 300%) is drawn by the window-level BackdropLayer.
         dev.rommcart.desktop.ui.RegisterBackdrop(rememberRandomPlatformIcon(platforms), zoom = 3f)
         Column(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = 18.dp)) {
+            Column(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = Tokens.ScreenHeaderTop)) {
                 Text("Platforms", color = colors.onBase, fontSize = Tokens.Font3xl, fontWeight = FontWeight.Bold)
                 Text("${platforms.size} platforms", color = colors.onMuted, fontSize = Tokens.FontSm, modifier = Modifier.padding(top = 2.dp))
                 Spacer(Modifier.height(12.dp))

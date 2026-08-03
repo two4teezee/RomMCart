@@ -14,7 +14,7 @@ RomMCart's visual language is RomM v2's **"glass over dark artwork"**: a near-bl
 - **Ratings/trophies:** `RatingGold`, `TrophyAmber`, `ProgressionBlue`.
 - **Cover-overlay tokens** (`OverlayScrim`, `OverlayEmphasis`, `OverlayEmphasisText`) — fixed white-on-art values that **never** theme-flip, for chrome that sits on top of artwork (e.g. the Play pill).
 - **Radii:** `RadiusArt` (8) · `RadiusChip` (6) · `RadiusMd` (10) · `RadiusCard` (14) · `RadiusBar` (3) · `RadiusPill` (100) · `RadiusSm` (4). Prefer these over ad-hoc `.dp` literals — see [Radius scale](#radius-scale).
-- **Spacing** on a 4px grid: `SpaceXs` (4) → `SpaceXxl` (36), plus `RowPad`, `NavHeight`.
+- **Spacing** on a 4px grid: `SpaceXs` (4) → `SpaceXxl` (36), plus `RowPad`, `NavHeight`, and `ScreenHeaderTop` (the shared top inset that keeps every top-level screen's title on the same line).
 - **Type scale** (dense, 13px body): `FontXs` (10.5) → `Font4xl` (38).
 - **Box art:** `BoxArtRatio` (2:3), `FocusScale` (1.08), `UnfocusedSaturation`, `GlowAlphaFocused`.
 

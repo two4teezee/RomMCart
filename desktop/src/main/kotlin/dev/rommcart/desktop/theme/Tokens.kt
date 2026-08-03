@@ -80,6 +80,13 @@ object Tokens {
     val RowPad = 36.dp
     val NavHeight = 58.dp
 
+    /**
+     * Top inset for a top-level screen's header, so the Library, Platforms, Collections, and Settings
+     * titles all sit on the same line as you switch between them. Tied to [RowPad] so the header's
+     * distance from the top matches the body gutter's distance from the sides.
+     */
+    val ScreenHeaderTop = RowPad
+
     // Type scale (dense; 13px body)
     val FontXs = 10.5.sp
     val FontSm = 12.sp
