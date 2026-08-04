@@ -519,7 +519,15 @@ private fun ActionRow(
             focusRequester = if (downloaded) primaryFocus else null,
         )
         DownloadControl(app, game, onShowFiles, focusRequester = if (!downloaded) primaryFocus else null)
-        CircleAction(Icons.Filled.Share, "Share", enabled = false) {}
+        // Opens the game's page in the RomM web UI (`/rom/{id}`); inactive when the server URL isn't
+        // configured or the game was never matched to a server ROM.
+        val settings by app.settingsFlow.collectAsState()
+        val romUrl = settings.serverUrl?.trim()?.takeIf { it.isNotBlank() }
+            ?.let { base -> game.rommId?.let { "${base.removeSuffix("/")}/rom/$it" } }
+        CircleAction(
+            Icons.Filled.Share, "Open in RomM", enabled = romUrl != null,
+            tooltip = if (romUrl != null) "Open in RomM" else "Open in RomM (server not configured)",
+        ) { romUrl?.let { app.openUrl(it) } }
         CircleAction(
             if (game.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
             "Favorite", active = game.isFavorite, tooltip = "Favorite",

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
@@ -42,6 +43,7 @@ import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.rememberLocalPainter
 import dev.rommcart.desktop.ui.BackdropSource
+import dev.rommcart.desktop.ui.dragScroll
 import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
 import dev.rommcart.desktop.ui.gameCoverSharedElement
@@ -229,7 +231,12 @@ fun CardRow(
             if (handle != null) { handle(); Spacer(Modifier.width(6.dp)) }
             Text(title, color = LocalRomMCartColors.current.onBase, fontSize = Tokens.FontXl)
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = Tokens.RowPad - 6.dp)) {
+        val rowState = rememberLazyListState()
+        LazyRow(
+            Modifier.dragScroll(rowState),
+            state = rowState,
+            contentPadding = PaddingValues(horizontal = Tokens.RowPad - 6.dp),
+        ) {
             items(games, key = { it.id }) { game ->
                 GameCard(
                     game,

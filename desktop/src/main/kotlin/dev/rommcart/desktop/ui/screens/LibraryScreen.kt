@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
@@ -52,6 +53,7 @@ import dev.rommcart.desktop.app.Screen
 import dev.rommcart.desktop.theme.ArtBackdrop
 import dev.rommcart.desktop.theme.LocalRomMCartColors
 import dev.rommcart.desktop.theme.Tokens
+import dev.rommcart.desktop.ui.dragScroll
 import dev.rommcart.desktop.ui.focusGlow
 import dev.rommcart.desktop.ui.focusItem
 import dev.rommcart.desktop.ui.hoverHighlight
@@ -152,7 +154,7 @@ fun LibraryBrowser(
         // An 18dp gap sits between the toolbar and the first box-art row: 8dp here plus the grid's 10dp
         // top inset (headroom for the hover zoom). Under a header that already shows the name (the
         // platform view) the top pad also shrinks so the toolbar tucks up close under the tab bar.
-        Row(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = if (showHeaderTitle) Tokens.RowPad else 14.dp, bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = Tokens.RowPad, end = Tokens.RowPad, top = if (showHeaderTitle) Tokens.ScreenHeaderTop else 14.dp, bottom = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             // fill = false keeps short titles compact (chips stay grouped next to them); long platform
             // names are capped to the leftover space and truncate instead of pushing the chips off-screen.
             // The title is suppressed when a host screen (e.g. the platform detail view) already shows the
@@ -322,7 +324,8 @@ private fun JustifiedGameGrid(
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().padding(start = Tokens.RowPad - 6.dp, end = 14.dp),
+                    modifier = Modifier.fillMaxSize().padding(start = Tokens.RowPad - 6.dp, end = 14.dp)
+                        .dragScroll(listState, Orientation.Vertical),
                     contentPadding = PaddingValues(bottom = 48.dp),
                 ) {
                     // `item {}` per row (in a plain loop) registers virtualized intervals without pulling in

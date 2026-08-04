@@ -3,6 +3,7 @@ package dev.rommcart.desktop.ui.screens
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +47,7 @@ import dev.rommcart.desktop.theme.Tokens
 import dev.rommcart.desktop.theme.rememberLocalPainter
 import dev.rommcart.desktop.ui.AlphabetIndexBar
 import dev.rommcart.desktop.ui.BackdropSource
+import dev.rommcart.desktop.ui.dragScroll
 import dev.rommcart.desktop.ui.hoverBackdrop
 import java.time.Instant
 import java.time.ZoneId
@@ -123,7 +125,11 @@ fun CollectionListView(
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(colors.onFaint.copy(alpha = 0.2f)))
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(end = 14.dp)) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().padding(end = 14.dp)
+                        .dragScroll(listState, Orientation.Vertical),
+                ) {
                     items(collections, key = { "${it.type}-${it.id}" }) { col ->
                         CollectionListRow(col, onOpen, onPin)
                         Box(Modifier.fillMaxWidth().height(1.dp).background(colors.onFaint.copy(alpha = 0.08f)))

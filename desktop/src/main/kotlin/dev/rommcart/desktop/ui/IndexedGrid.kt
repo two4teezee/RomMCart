@@ -3,6 +3,7 @@ package dev.rommcart.desktop.ui
 import androidx.compose.foundation.VerticalScrollbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,7 +73,10 @@ fun IndexedGrid(
             LazyVerticalGrid(
                 columns = columns,
                 state = gridState,
-                modifier = Modifier.fillMaxSize().padding(end = 14.dp),
+                // dragScroll sits inside the scrollbar gutter's padding, so grabbing the bar itself still
+                // drags the bar rather than the content.
+                modifier = Modifier.fillMaxSize().padding(end = 14.dp)
+                    .dragScroll(gridState, Orientation.Vertical),
                 contentPadding = contentPadding,
                 content = content,
             )

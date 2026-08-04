@@ -15,7 +15,7 @@
 </div>
 
 ## Overview
-RomMCart is a desktop client for your [RomM](https://github.com/rommapp/romm) server. It reuses and draws inspiration from [Argosy Launcher](https://github.com/rommapp/argosy-launcher)'s many features while replacing  Android-specific pieces with desktop equivalents, and is designed to be driven equally well by mouse, keyboard, or gamepad.
+RomMCart is a desktop client for your [RomM](https://github.com/rommapp/romm) server. Similar to other existing projects, it reuses and draws inspiration from [Argosy Launcher](https://github.com/rommapp/argosy-launcher)'s many features while replacing  Android-specific pieces with desktop equivalents. RomMCart is designed to be driven equally well by mouse & keyboard or gamepad, and is deployable to Windows, macOS and Linux.
 
 While RomMCart is intended to streamline all interactions with your RomM instance, the UI always reads a local SQLite database so browsing, launching, and settings work with no server in sight; server actions degrade gracefully behind an offline badge when required.
 
@@ -23,7 +23,7 @@ While RomMCart is intended to streamline all interactions with your RomM instanc
 
 <div align="center">
 
-<img src=".github/resources/rommcart.gif" alt="RomMCart" />
+<img src="https://github.com/user-attachments/assets/dba6a970-8439-4cc7-a80e-f365b255c72e" alt="RomMCart" />
 
 </div>
 
