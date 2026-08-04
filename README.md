@@ -23,7 +23,7 @@ While RomMCart is intended to streamline all interactions with your RomM instanc
 
 <div align="center">
 
-<img src=".github/resources/rommcart.gif" alt="RomMCart" />
+<img src="https://github.com/user-attachments/assets/dba6a970-8439-4cc7-a80e-f365b255c72e" alt="RomMCart" />
 
 </div>
 
