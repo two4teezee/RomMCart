@@ -32,7 +32,8 @@ While RomMCart is intended to streamline all interactions with your RomM instanc
     - Paginated library sync — platforms, ROMs, collections, firmware, and more.
     - Persistent and configurable download queue with resumable workers.
     - Archive extraction, zip-as-ROM passthrough, and automatic local assembly for multi-disc games.
-    - Bidirectional save sync using RomM's API
+    - Bidirectional save sync using RomM's API, with multi-device conflict
+      detection — another device's newer save is never silently replaced
     - Media viewer and RetroAchievements
 - Emulator auto-detection (RetroArch, Dolphin, PCSX2, DuckStation, PPSSPP, RPCS3, Ryujinx, melonDS, mGBA, Flycast, Cemu, xemu, ares…), as well as per-platform/per-game assignment/configurations.
 - Unified mouse/keyboard/gamepad input, modality-aware focus, spatial navigation.
