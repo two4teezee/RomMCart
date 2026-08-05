@@ -1210,8 +1210,9 @@ private fun EmulatorsSection(app: AppState) {
     }
 }
 
+/** Shared across the screens in this package (emulator removal, forcing a save upload over another device). */
 @Composable
-private fun ConfirmDialog(
+internal fun ConfirmDialog(
     title: String,
     message: String,
     confirmLabel: String,

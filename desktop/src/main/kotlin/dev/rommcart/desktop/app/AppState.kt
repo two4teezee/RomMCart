@@ -1326,6 +1326,10 @@ class AppState(
         scope.launch { saveSyncEngine.resolveConflict(record, keepLocal) }
     }
 
+    /** Both sides of a save conflict, so the resolution UI can describe what the user is choosing between. */
+    suspend fun saveConflictDetail(record: dev.rommcart.core.model.SaveSyncRecord) =
+        saveSyncEngine.conflictDetail(record)
+
     // -- Storage -------------------------------------------------------------
 
     fun storageDir(kind: StorageDir): String = storageManager.currentDir(kind)

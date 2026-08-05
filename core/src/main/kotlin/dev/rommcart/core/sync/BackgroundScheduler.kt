@@ -39,7 +39,7 @@ class BackgroundScheduler(
     private suspend fun syncAllSaves() {
         // Sync saves for downloaded games only (those with a local path).
         gameDao.getAllVisible().filter { it.isDownloaded && it.rommId != null }.forEach { game ->
-            saveSyncEngine.syncGame(game)
+            saveSyncEngine.syncGame(game, skipIfBusy = true)
         }
     }
 
