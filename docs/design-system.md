@@ -71,6 +71,7 @@ Reach for these before hand-rolling a surface. All live in [`theme/Components.kt
 | `ProgressDock`, `ToastFlash`/`SaveSyncFlash` ([ui/Nav.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/Nav.kt)) | The **one** standardized bottom-right notification/progress surface. Route all transient feedback here — don't invent new toasts. |
 | `OfflineBadge` ([ui/Nav.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/Nav.kt)) | The connection-lost indicator. |
 | `Tooltip` ([ui/Tooltip.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/Tooltip.kt)) | Hover tooltip; passing a null/blank label renders content unwrapped. |
+| `ConfirmDialog` ([ui/screens/SettingsScreen.kt](../desktop/src/main/kotlin/dev/rommcart/desktop/ui/screens/SettingsScreen.kt)) | Scrim + `GlassPanel` confirm/cancel modal for destructive or irreversible actions (removing an emulator, forcing a save upload over another device's copy). `internal`, shared across `ui.screens` — move it to `theme/Components.kt` if anything outside that package needs it. |
 
 ## Focus & input chrome
 

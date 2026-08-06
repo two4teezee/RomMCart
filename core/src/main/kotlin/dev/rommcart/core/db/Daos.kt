@@ -1051,16 +1051,21 @@ class SaveSyncDao(private val db: Database) {
         }
     }
 
-    /** Distinct game ids that have at least one record of [kind] (for library "has saves/states" filters). */
+    /**
+     * Distinct game ids that have at least one record of [kind] (for library "has saves/states" filters).
+     * Tombstones (localPath IS NULL — a record kept only for its sync baseline after its file went
+     * missing) don't count: the filter means "files on this device".
+     */
     fun gameIdsWith(kind: SaveKind): Set<Long> = db.read { c ->
-        c.prepareStatement("SELECT DISTINCT gameId FROM save_sync WHERE kind=?").use { ps ->
+        c.prepareStatement("SELECT DISTINCT gameId FROM save_sync WHERE kind=? AND localPath IS NOT NULL").use { ps ->
             ps.setString(1, kind.name)
             ps.executeQuery().use { rs -> buildSet { while (rs.next()) add(rs.getLong(1)) } }
         }
     }
 
+    /** Conflicts awaiting a decision. Tombstones are excluded — with no local file there's no "keep local" to choose. */
     fun getConflicts(): List<SaveSyncRecord> = db.read { c ->
-        c.prepareStatement("SELECT * FROM save_sync WHERE status='CONFLICT'").use { ps ->
+        c.prepareStatement("SELECT * FROM save_sync WHERE status='CONFLICT' AND localPath IS NOT NULL").use { ps ->
             ps.executeQuery().use { rs -> buildList { while (rs.next()) add(map(rs)) } }
         }
     }

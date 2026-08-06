@@ -20,7 +20,7 @@ Run from the repo root (`.\gradlew.bat` on Windows). Gradle 8.9 is fetched by th
 
 ```bash
 ./gradlew :desktop:run              # run the app (opens at 1440x900 + tray icon)
-./gradlew :core:test                # unit tests (only :core has them)
+./gradlew :core:test                # unit tests (:core holds nearly all of them)
 ./gradlew check                     # compile + tests
 ./gradlew :core:compileKotlin       # compile one module
 ./gradlew resetData                 # wipe DB + settings + image cache (keeps ROMs)
@@ -28,9 +28,9 @@ Run from the repo root (`.\gradlew.bat` on Windows). Gradle 8.9 is fetched by th
 ./gradlew --stop                    # kill a stuck Gradle daemon
 ```
 
-Run a single test class:
+Run a single test class (note the package is `dev.rommcart.core`, not `...core.api`):
 ```bash
-./gradlew :core:test --tests "dev.rommcart.core.api.RomMCapabilitiesTest"
+./gradlew :core:test --tests "dev.rommcart.core.RomMCapabilitiesTest"
 ```
 
 Packaging (`jpackage` only builds for the host OS): `:desktop:createDistributable` (bundled JRE, no installer), `:desktop:packageMsi` / `packageDmg` / `packageDeb`. CI ([.github/workflows/release.yml](.github/workflows/release.yml)) builds all three on separate runners, triggered by a `v*` tag.
@@ -73,7 +73,23 @@ The `:desktop` module supplies a Skia-based `ImageReencoder` implementing a `:co
 
 ## Testing
 
-Tests are `kotlin.test` + JUnit in `core/src/test/`. Only `:core` currently has tests (`RomMCapabilitiesTest`, `TextUtilsTest`, `DatabaseTest`). Prefer adding coverage there against `Database.openInMemory()` rather than in the UI module. HTML report: `core/build/reports/tests/test/index.html`.
+Tests are `kotlin.test` + JUnit, almost entirely in `core/src/test/` (`:desktop` has only `MarkdownTest`). Prefer adding coverage in `:core` against `Database.openInMemory()` rather than in the UI module. HTML report: `core/build/reports/tests/test/index.html`.
+
+There is **no mocking framework and no HTTP-mocking library** — `testImplementation(kotlin("test"))` is the only test dependency, and there's no `kotlinx-coroutines-test` either (so `runBlocking`, not `runTest`). `RomMApi` is a final class that builds a real OkHttp client in its constructor and isn't registered in Koin, so anything that talks to the server can't be tested directly. The established way around this is to **extract the decision logic into a pure function and test that** — see `ThisDayInGamingService.parse` (fed a string fixture) and `SaveUploadPolicy` (pure value types), leaving only IO plumbing untested.
+
+Current core tests:
+
+| Test | Covers |
+|------|--------|
+| `DatabaseTest` | Platform/Game/Collection DAOs over `Database.openInMemory()`. |
+| `SaveUploadPolicyTest` | Save-sync upload/conflict decisions, incl. the "never force without head-ownership" invariant sweep. |
+| `SaveSyncDaoTombstoneTest` | Tombstoned save records keep their sync baseline and stay out of file-facing queries. |
+| `RomMCapabilitiesTest` | Server-version feature gating. |
+| `ContentHashTest` | File/zip content hashing. |
+| `TextUtilsTest` | Search normalization, sort titles, year extraction. |
+| `SemVerTest` | Update-check version comparison. |
+| `ThisDayInGamingServiceTest` | SPARQL response parsing from a fixture. |
+| `GamingHistoryMatcherTest` | Matching history entries to library games. |
 
 ## License
 

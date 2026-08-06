@@ -43,7 +43,7 @@ class SaveWatcher(
                 while (true) {
                     val key = ws.take()
                     if (key.pollEvents().isNotEmpty()) {
-                        engine.scanLocal(game)
+                        engine.rescanLocal(game)
                     }
                     if (!key.reset()) break
                 }

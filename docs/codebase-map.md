@@ -65,7 +65,8 @@ Reference-only, gitignored, **not part of the build**: `argosy-launcher/` (the A
 ### savesync/ — save/state reconciliation
 | File | Responsibility |
 |------|----------------|
-| [SaveSyncEngine.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveSyncEngine.kt) | Bidirectional sync: negotiate API on ≥ 4.9, hash-based legacy path otherwise; surfaces conflicts. |
+| [SaveSyncEngine.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveSyncEngine.kt) | Bidirectional sync: negotiate API on ≥ 4.9, hash-based legacy path otherwise; surfaces conflicts. Serialized per game by a `Mutex`. |
+| [SaveUploadPolicy.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveUploadPolicy.kt) | Pure upload/download/conflict decision + the record-tombstone rule. Owns the "never force past RomM's upload guard without head-ownership" invariant — see [core-services.md](core-services.md#the-upload-guard--read-this-before-touching-any-upload-path). |
 | [SaveHandlers.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveHandlers.kt) | Pluggable per-emulator save-path discovery; `LocalSave` model. |
 | [StandaloneSaveConventions.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/StandaloneSaveConventions.kt) | Save/state path conventions for standalone emulators. |
 | [DuckStationCatalog.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/DuckStationCatalog.kt) | DuckStation's game-id → memory-card mapping. |

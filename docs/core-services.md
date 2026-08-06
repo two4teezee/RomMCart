@@ -57,10 +57,31 @@ Bidirectional reconciliation of save files and save states with RomM. Two paths,
 - **Negotiate API (RomM ≥ 4.9):** the server participates in change detection and is trusted for hashes.
 - **Legacy hash path (< 4.9):** the client hashes local saves ([`ContentHash`](../core/src/main/kotlin/dev/rommcart/core/savesync/ContentHash.kt)) and reconciles against server metadata itself.
 
-Records carry a `SaveSyncStatus` (`SYNCED`, `LOCAL_NEWER`, `SERVER_NEWER`, `CONFLICT`, `UNKNOWN`); `CONFLICT`s are surfaced to the UI for the user to resolve (Keep Local / Keep Server) on the Save Sync screen and via the persistent conflict card in the progress dock.
+Records carry a `SaveSyncStatus` (`SYNCED`, `CONFLICT`, `UNKNOWN` — `LOCAL_NEWER`/`SERVER_NEWER` are declared but never written or read); `CONFLICT`s are surfaced to the UI for the user to resolve (Keep Local / Keep Server) on the Save Sync screen and via the persistent conflict card in the progress dock. The conflict flow is seeded from the DB at construction, so conflicts recorded in an earlier run show up on a cold start.
+
+### The upload guard — read this before touching any upload path
+
+RomM's `POST /api/saves` refuses an `overwrite=false` upload with **409** when the calling device isn't current on the newest save in the slot. That refusal is the *only* cross-device protection at upload time; `overwrite=true` disables it, and disables the server's content dedupe along with it.
+
+**Automatic uploads must never send `overwrite=true`.** It is reserved for explicit, already-confirmed user intent — resolving a conflict as Keep Local, or a manual upload the user confirmed past a divergence warning — which `uploadSave` takes as its `force` parameter.
+
+A 409 is ambiguous on its face: it fires both when our sync bookkeeping is merely stale *and* when another device pushed progress we have never seen. A missing device-sync row proves nothing on its own. The safe discriminator is **head-ownership** — the slot's newest save is demonstrably ours, by the server's own `device_syncs[].is_current`, by row identity (`serverSaveId == head.id`), or by content matching our baseline (`lastUploadedHash`).
+
+That decision lives in [`SaveUploadPolicy`](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveUploadPolicy.kt) — a pure, fully-tested function over value types; the engine only performs the IO around it. Its invariant is that `Upload(overwrite = true)` is never returned unless head-ownership holds. Put new reconciliation logic there rather than inlining decisions into the engine.
+
+Two details that bite:
+
+- **Slot matching is strict.** The server's guard and its dedupe both query `Save.slot == slot`, and SQL never matches a NULL slot against a named one — so null-slot archival saves are invisible to the guard. `slotViewOf` mirrors that exactly; folding them in would invent conflicts. The *download* selection deliberately keeps the looser `(slot ?: "autosave")` folding, since pulling an archival save is still legitimate.
+- **`GET /api/saves` populates `device_syncs` only when passed a `device_id`** (and the token holds `devices.read`). That's what makes the guard predictable instead of something discovered by being rejected. `fetchServerSaves` falls back to a device-less fetch on 403/404 and loses only the preflight.
+
+### Concurrency and record lifetime
+
+- **One lock per game.** Every public entry point takes it; internal helpers use an unlocked `*Internal` form, because `Mutex` is not reentrant. This keeps the background scheduler, `SaveWatcher`, and user-initiated syncs from interleaving on the same game. It serializes *this process only* — it does not close the cross-device race (RomM's API has no compare-and-swap) and does not cover two launcher instances on one SQLite file.
+- **Missing files tombstone; they don't vanish.** A record whose local file disappears keeps its row with `localPath = null` when it has sync history, because `lastUploadedHash` is the only baseline three-way resolution has — deleting it makes the next sync read the file as "changed, no baseline". Anything that means *files on this device* must therefore filter `localPath != null`: `snapshot`, `localRecordCount`, the negotiate inventory, and the `gameIdsWith` / `getConflicts` queries all do.
 
 Supporting pieces:
 
+- [`SaveUploadPolicy`](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveUploadPolicy.kt) — the pure upload/download/conflict decision described above, plus the tombstone rule. Covered by `SaveUploadPolicyTest`.
 - [`SaveHandlers`](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveHandlers.kt)
   + [`StandaloneSaveConventions`](../core/src/main/kotlin/dev/rommcart/core/savesync/StandaloneSaveConventions.kt)
   + [`DuckStationCatalog`](../core/src/main/kotlin/dev/rommcart/core/savesync/DuckStationCatalog.kt) — pluggable per-emulator discovery of where saves/states live on disk (a

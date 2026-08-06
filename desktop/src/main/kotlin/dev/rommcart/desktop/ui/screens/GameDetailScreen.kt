@@ -1693,6 +1693,8 @@ private fun SavesTab(app: AppState, game: Game) {
     var busy by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
     var kind by remember(game.id) { mutableStateOf(dev.rommcart.core.model.SaveKind.SAVE) }
+    // Set when a manual upload would bury another device's diverged save — the user confirms first.
+    var pendingForce by remember(game.id) { mutableStateOf<dev.rommcart.core.savesync.SaveSyncEngine.ConflictDetail?>(null) }
     val connectionState by app.connectionState.collectAsState()
     val sessionExpired = connectionState is dev.rommcart.core.api.ConnectionState.SessionExpired
 
@@ -1871,14 +1873,21 @@ private fun SavesTab(app: AppState, game: Game) {
                                 LocalSaveRow(record, canUpload = snap.connected && game.rommId != null && !busy) {
                                     busy = true
                                     app.scope.launch {
-                                        val result = if (kind == dev.rommcart.core.model.SaveKind.SAVE) {
+                                        if (kind == dev.rommcart.core.model.SaveKind.SAVE) {
                                             app.saveSyncEngine.uploadLocalSave(game, record)
+                                                .onSuccess { result ->
+                                                    if (result is dev.rommcart.core.savesync.SaveSyncEngine.ManualUploadResult.NeedsConfirmation) {
+                                                        pendingForce = result.detail
+                                                    } else {
+                                                        app.showToast("Uploaded ${record.fileName}")
+                                                    }
+                                                }
+                                                .onFailure { app.showToast("Upload failed: ${it.message}") }
                                         } else {
                                             app.saveSyncEngine.uploadLocalState(game, record)
+                                                .onSuccess { app.showToast("Uploaded ${record.fileName}") }
+                                                .onFailure { app.showToast("Upload failed: ${it.message}") }
                                         }
-                                        result
-                                            .onSuccess { app.showToast("Uploaded ${record.fileName}") }
-                                            .onFailure { app.showToast("Upload failed: ${it.message}") }
                                         refresh++; busy = false
                                     }
                                 }
@@ -1892,6 +1901,31 @@ private fun SavesTab(app: AppState, game: Game) {
                 }
             }
         }
+    }
+
+    pendingForce?.let { detail ->
+        val from = detail.serverDeviceName?.let { "\"$it\"" } ?: "another device"
+        val serverWhen = detail.serverUpdatedAt?.let { " (${shortDate(it)})" } ?: ""
+        ConfirmDialog(
+            title = "Replace the server's save?",
+            message = "The copy of ${detail.record.fileName} on the server came from $from and has changed since this " +
+                "device last synced$serverWhen — ${formatSaveBytes(detail.serverSizeBytes ?: 0).ifBlank { "unknown size" }} " +
+                "there against ${formatSaveBytes(detail.localSizeBytes ?: 0).ifBlank { "unknown size" }} here. " +
+                "Uploading makes your local copy the current save for every device.",
+            confirmLabel = "Upload anyway",
+            onConfirm = {
+                val record = detail.record
+                pendingForce = null
+                busy = true
+                app.scope.launch {
+                    app.saveSyncEngine.uploadLocalSave(game, record, force = true)
+                        .onSuccess { app.showToast("Uploaded ${record.fileName}") }
+                        .onFailure { app.showToast("Upload failed: ${it.message}") }
+                    refresh++; busy = false
+                }
+            },
+            onCancel = { pendingForce = null },
+        )
     }
 }
 
@@ -2410,7 +2444,7 @@ private fun LocalSaveRow(
     }
 }
 
-private fun formatSaveBytes(bytes: Long): String {
+internal fun formatSaveBytes(bytes: Long): String {
     if (bytes <= 0) return ""
     val units = listOf("B", "KB", "MB")
     var v = bytes.toDouble(); var u = 0
@@ -2418,5 +2452,5 @@ private fun formatSaveBytes(bytes: Long): String {
     return "%.0f %s".format(v, units[u])
 }
 
-private fun shortDate(iso: String): String =
+internal fun shortDate(iso: String): String =
     iso.substringBefore('T').ifBlank { iso }.take(10)
