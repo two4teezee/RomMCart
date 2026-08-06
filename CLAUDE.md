@@ -85,6 +85,7 @@ Current core tests:
 | `SaveUploadPolicyTest` | Save-sync upload/conflict decisions, incl. the "never force without head-ownership" invariant sweep. |
 | `SaveSyncDaoTombstoneTest` | Tombstoned save records keep their sync baseline and stay out of file-facing queries. |
 | `RomMCapabilitiesTest` | Server-version feature gating. |
+| `RetroArchCoreFoldersTest` | `retroarch.cfg` discovery across install layouts, per-core sort flags, `corename` lookup. |
 | `ContentHashTest` | File/zip content hashing. |
 | `TextUtilsTest` | Search normalization, sort titles, year extraction. |
 | `SemVerTest` | Update-check version comparison. |
