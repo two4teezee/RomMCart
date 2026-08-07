@@ -219,8 +219,27 @@ next launch starts at the First-Run wizard. (Windows only.)
 ./gradlew :desktop:packageDeb
 ```
 
-For signed installers with delta auto-updates across all three OSes, consider
-[Hydraulic Conveyor](https://conveyor.hydraulic.dev/).
+### Release assets and in-app update
+
+CI publishes each installer as `RomMCart-<version>-<os>-<arch>.<ext>` plus a `SHA256SUMS.txt`. That
+naming is a **contract**: Settings → About matches release assets by the `-<os>-<arch>.<ext>` suffix
+to offer an in-app update, and refuses to install anything whose hash isn't in the manifest. If you
+change the naming in [release.yml](.github/workflows/release.yml), change `PlatformTarget` with it.
+
+Two things that are easy to break:
+
+- **`-PpackageVersion` must strictly increase between releases.** CI passes `1.0.<run_number>`; it is
+  deliberately unrelated to the tag. Deriving it from the tag would map `0.1-beta.1` and `0.1-beta.2`
+  to the same MSI ProductVersion, and Windows then refuses the major upgrade — silently breaking
+  in-app updates for every Windows user. The version users see comes from `-PappVersion`.
+- **Nothing is code-signed.** The checksum protects against corrupted or tampered downloads, not
+  against a compromised release pipeline. macOS in-app update works unsigned only because the app
+  downloads the DMG itself, so `com.apple.quarantine` is never attached and Gatekeeper doesn't gate
+  it. For real signing (Apple Developer ID + notarization, Windows Authenticode) with delta updates
+  across all three OSes, consider [Hydraulic Conveyor](https://conveyor.hydraulic.dev/).
+
+To exercise the update flow without cutting real releases, set `ROMMCART_UPDATE_REPO=<owner>/<fork>`
+and publish two test releases there.
 
 ## 7. Troubleshooting
 

@@ -89,6 +89,8 @@ Current core tests:
 | `ContentHashTest` | File/zip content hashing. |
 | `TextUtilsTest` | Search normalization, sort titles, year extraction. |
 | `SemVerTest` | Update-check version comparison. |
+| `PlatformTargetTest` | Which release asset suffix a given OS/arch wants. |
+| `UpdateAssetTest` | Release-asset matching and `SHA256SUMS.txt` parsing for the in-app updater. |
 | `ThisDayInGamingServiceTest` | SPARQL response parsing from a fixture. |
 | `GamingHistoryMatcherTest` | Matching history entries to library games. |
 

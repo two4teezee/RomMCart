@@ -16,7 +16,14 @@ object BuildInfo {
     }
 
     val version: String = props.getProperty("version").takeUnless { it.isNullOrBlank() } ?: "dev"
-    val repo: String = props.getProperty("repo").takeUnless { it.isNullOrBlank() } ?: "two4teezee/RomMCart"
+
+    /**
+     * The repo the update check hits. `ROMMCART_UPDATE_REPO` overrides it so the download-and-install
+     * flow can be exercised against a scratch fork without cutting releases on the real repo.
+     */
+    val repo: String = System.getenv("ROMMCART_UPDATE_REPO").takeUnless { it.isNullOrBlank() }
+        ?: props.getProperty("repo").takeUnless { it.isNullOrBlank() }
+        ?: "two4teezee/RomMCart"
 
     /** True for an un-versioned local build — the update check treats it as informational only. */
     val isDev: Boolean get() = version == "dev"

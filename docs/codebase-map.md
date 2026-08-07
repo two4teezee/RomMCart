@@ -87,6 +87,16 @@ Reference-only, gitignored, **not part of the build**: `argosy-launcher/` (the A
 | [util/TextUtils.kt](../core/src/main/kotlin/dev/rommcart/core/util/TextUtils.kt) | Search normalization, sort-title article stripping, year extraction. |
 | [di/CoreModule.kt](../core/src/main/kotlin/dev/rommcart/core/di/CoreModule.kt) | The Koin `coreModule`. |
 
+### update/ — in-app update
+Registered in `desktopModule`, not `coreModule` — they need `BuildInfo.repo`, which only `:desktop` generates.
+
+| File | Responsibility |
+|------|----------------|
+| [update/UpdateChecker.kt](../core/src/main/kotlin/dev/rommcart/core/update/UpdateChecker.kt) | Lists GitHub releases (pre-releases included — `/releases/latest` skips them), picks the platform's installer asset, reads `SHA256SUMS.txt`. |
+| [update/SemVer.kt](../core/src/main/kotlin/dev/rommcart/core/update/SemVer.kt) | SemVer precedence comparison for "is this newer". |
+| [update/PlatformTarget.kt](../core/src/main/kotlin/dev/rommcart/core/update/PlatformTarget.kt) | Which release asset suffix this machine wants, and where the app is installed (`jpackage.app-path`). |
+| [update/UpdateInstaller.kt](../core/src/main/kotlin/dev/rommcart/core/update/UpdateInstaller.kt) | Downloads + SHA-256 verifies the installer, then spawns a detached helper that installs and relaunches once we exit. Windows (`msiexec`) and macOS (bundle swap) only; Linux `.deb` needs root, so those users get the browser. |
+
 ## `:desktop` — `desktop/src/main/kotlin/dev/rommcart/desktop/`
 
 ### Entry & app state

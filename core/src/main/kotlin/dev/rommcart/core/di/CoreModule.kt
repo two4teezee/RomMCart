@@ -58,8 +58,9 @@ val coreModule = module {
 
     // Networking
     single { RomMConnection(get()) }
-    single { dev.rommcart.core.update.UpdateChecker() }
     single { dev.rommcart.core.gaming.ThisDayInGamingService() }
+    // UpdateChecker/UpdateInstaller are registered in desktopModule instead — they need BuildInfo's
+    // repo slug, which only :desktop generates.
 
     // Services
     single { ActivityLog(get(named("appScope"))) }

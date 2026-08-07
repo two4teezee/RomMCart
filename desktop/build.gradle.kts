@@ -63,9 +63,11 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi, TargetFormat.Dmg, TargetFormat.Deb)
             packageName = "RomMCart"
-            // jpackage requires a numeric MAJOR.MINOR.PATCH with MAJOR > 0. Release tags (e.g.
-            // 1.0.0-alpha.1) map to this numeric version via -PpackageVersion in CI; falls back to
-            // 1.0.0 for local builds.
+            // jpackage requires a numeric MAJOR.MINOR.PATCH with MAJOR > 0, and Windows additionally
+            // requires it to strictly increase between releases or the MSI won't perform a major
+            // upgrade (which would break in-app updates). CI passes 1.0.<run_number> via
+            // -PpackageVersion for exactly that reason — see .github/workflows/release.yml. This is
+            // NOT the version users see; that's -PappVersion, baked in via generateBuildInfo above.
             packageVersion = (project.findProperty("packageVersion") as String?) ?: "1.0.0"
             description = "A desktop client for RomM: sync, download, and launch your game library."
             vendor = "RomMCart"

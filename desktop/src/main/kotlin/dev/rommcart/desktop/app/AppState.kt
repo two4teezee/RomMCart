@@ -134,6 +134,7 @@ class AppState(
     private val backgroundScheduler: BackgroundScheduler,
     private val storageManager: StorageManager,
     private val updateChecker: dev.rommcart.core.update.UpdateChecker,
+    private val updateInstaller: dev.rommcart.core.update.UpdateInstaller,
     private val thisDayInGaming: dev.rommcart.core.gaming.ThisDayInGamingService,
     val scope: CoroutineScope,
 ) {
@@ -744,8 +745,48 @@ class AppState(
     fun checkForUpdates(currentVersion: String) {
         if (_updateStatus.value is dev.rommcart.core.update.UpdateStatus.Checking) return
         _updateStatus.value = dev.rommcart.core.update.UpdateStatus.Checking
+        updateInstaller.reset()
         scope.launch {
             _updateStatus.value = updateChecker.check(currentVersion)
+        }
+    }
+
+    // -- In-app update install -----------------------------------------------
+
+    /** Progress of the download-verify-install flow behind the About tab's Install button. */
+    val updateInstallState: StateFlow<dev.rommcart.core.update.UpdateInstallState> = updateInstaller.state
+
+    private var updateDownloadJob: kotlinx.coroutines.Job? = null
+
+    /** Downloads and verifies [asset]; the UI then offers "Restart & Install". */
+    fun downloadUpdate(asset: dev.rommcart.core.update.UpdateAsset, version: String) {
+        if (updateDownloadJob?.isActive == true) return
+        updateDownloadJob = scope.launch(Dispatchers.IO) { updateInstaller.download(asset, version) }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadJob?.cancel()
+        updateDownloadJob = null
+    }
+
+    /**
+     * Hands the verified installer to the OS and exits so it can replace this installation. The helper
+     * waits for this process to disappear before touching anything, then relaunches us — so the
+     * teardown here mirrors [factoryReset]: stop background work and release the DB and the
+     * single-instance lock, or the relaunched app can't start.
+     */
+    fun applyUpdate(file: java.io.File) {
+        scope.launch(Dispatchers.IO) {
+            updateInstaller.stageInstall(file)
+                .onFailure { showToast(it.message ?: "Couldn't start the update") }
+                .onSuccess {
+                    runCatching {
+                        backgroundScheduler.stop()
+                        database.close()
+                        dev.rommcart.desktop.util.SingleInstance.release()
+                    }
+                    kotlin.system.exitProcess(0)
+                }
         }
     }
 

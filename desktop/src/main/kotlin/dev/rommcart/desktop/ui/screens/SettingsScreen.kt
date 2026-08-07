@@ -1836,26 +1836,62 @@ private fun AboutSection(app: AppState) {
 }
 
 /**
- * The version row's trailing control: a status line plus the "Check for Updates" button. When a newer
- * release is found, a "Download" chip opens its GitHub release page in the browser.
+ * The version row's trailing control: a status line plus the "Check for Updates" button.
+ *
+ * When a newer release is found we offer to install it in place — download, verify, restart — but only
+ * where that can actually work: a packaged build (jpackage sets `jpackage.app-path`) on Windows or
+ * macOS, where the release publishes both a matching installer and a checksum to verify it against.
+ * Everything else (Linux, `./gradlew :desktop:run`, releases predating the updater) falls back to the
+ * original behaviour of opening the release page in a browser.
  */
 @Composable
 private fun UpdateControl(app: AppState) {
     val colors = LocalRomMCartColors.current
     val status by app.updateStatus.collectAsState()
+    val install by app.updateInstallState.collectAsState()
     val checking = status is dev.rommcart.core.update.UpdateStatus.Checking
 
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        when (val s = status) {
-            is dev.rommcart.core.update.UpdateStatus.UpToDate ->
-                Text("You're up to date", color = colors.onMuted, fontSize = Tokens.FontSm)
-            is dev.rommcart.core.update.UpdateStatus.Available -> {
-                Text("Update available — ${s.version}", color = colors.accent, fontSize = Tokens.FontSm)
-                FilterChip("Download", false) { app.openUrl(s.url) }
+        // The install flow owns the row once it's underway; the check status is behind it.
+        when (val i = install) {
+            is dev.rommcart.core.update.UpdateInstallState.Downloading -> {
+                val pct = (i.fraction * 100).toInt()
+                Text(
+                    if (i.fraction < 0) "Downloading…" else "Downloading… $pct%",
+                    color = colors.onMuted,
+                    fontSize = Tokens.FontSm,
+                )
+                FilterChip("Cancel", false) { app.cancelUpdateDownload() }
             }
-            is dev.rommcart.core.update.UpdateStatus.Failed ->
-                Text("Couldn't check", color = Tokens.Warning, fontSize = Tokens.FontSm)
-            else -> {}
+            is dev.rommcart.core.update.UpdateInstallState.Verifying ->
+                Text("Verifying…", color = colors.onMuted, fontSize = Tokens.FontSm)
+            is dev.rommcart.core.update.UpdateInstallState.Ready -> {
+                Text("Ready to install ${i.version}", color = colors.accent, fontSize = Tokens.FontSm)
+                FilterChip("Restart & Install", false) { app.applyUpdate(i.file) }
+            }
+            is dev.rommcart.core.update.UpdateInstallState.Failed -> {
+                Text(i.message, color = Tokens.Warning, fontSize = Tokens.FontSm)
+                (status as? dev.rommcart.core.update.UpdateStatus.Available)?.let { s ->
+                    FilterChip("Download", false) { app.openUrl(s.url) }
+                }
+            }
+            else -> when (val s = status) {
+                is dev.rommcart.core.update.UpdateStatus.UpToDate ->
+                    Text("You're up to date", color = colors.onMuted, fontSize = Tokens.FontSm)
+                is dev.rommcart.core.update.UpdateStatus.Available -> {
+                    Text("Update available — ${s.version}", color = colors.accent, fontSize = Tokens.FontSm)
+                    val asset = s.asset.takeIf { dev.rommcart.core.update.PlatformTarget.supportsInAppInstall }
+                    if (asset != null) {
+                        FilterChip("Install", false) { app.downloadUpdate(asset, s.version) }
+                        FilterChip("Notes", false) { app.openUrl(s.url) }
+                    } else {
+                        FilterChip("Download", false) { app.openUrl(s.url) }
+                    }
+                }
+                is dev.rommcart.core.update.UpdateStatus.Failed ->
+                    Text("Couldn't check", color = Tokens.Warning, fontSize = Tokens.FontSm)
+                else -> {}
+            }
         }
         FilterChip(if (checking) "Checking…" else "Check for Updates", false, outlined = true) {
             if (!checking) app.checkForUpdates(dev.rommcart.desktop.app.BuildInfo.version)

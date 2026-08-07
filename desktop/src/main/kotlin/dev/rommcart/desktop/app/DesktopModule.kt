@@ -11,6 +11,11 @@ val desktopModule = module {
     single { InputDispatcher() }
     single<dev.rommcart.core.cache.ImageReencoder> { dev.rommcart.desktop.theme.SkiaImageReencoder() }
 
+    // Registered here rather than in coreModule so they can be given BuildInfo.repo — the generated
+    // build-info.properties lives in :desktop, and this keeps the repo slug in one place.
+    single { dev.rommcart.core.update.UpdateChecker(BuildInfo.repo) }
+    single { dev.rommcart.core.update.UpdateInstaller(get()) }
+
     single {
         AppState(
             settings = get(),
@@ -36,6 +41,7 @@ val desktopModule = module {
             backgroundScheduler = get(),
             storageManager = get(),
             updateChecker = get(),
+            updateInstaller = get(),
             thisDayInGaming = get(),
             scope = get<CoroutineScope>(named("appScope")),
         )
