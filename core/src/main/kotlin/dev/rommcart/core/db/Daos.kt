@@ -850,6 +850,7 @@ class EmulatorDao(private val db: Database) {
         statesDir = rs.getString("statesDir"),
         systemDir = rs.getString("systemDir"),
         manuallyAdded = rs.getInt("manuallyAdded") == 1,
+        dirsUserEdited = rs.getInt("dirsUserEdited") == 1,
         sortOrder = rs.getInt("sortOrder"),
     )
 
@@ -865,31 +866,50 @@ class EmulatorDao(private val db: Database) {
         }
     }
 
-    /** Full upsert — overwrites every editable field, including the directory paths. Used by manual add/edit. */
+    /**
+     * Full upsert — overwrites every editable field, including the directory paths. Used by manual
+     * add/edit only ([dev.rommcart.desktop.app.AppState] `addEmulatorManually` / `updateEmulator`).
+     *
+     * Sets `dirsUserEdited` unconditionally rather than reading it off [e]: reaching this method *is*
+     * the user editing the paths, so making it structural means a future caller cannot forget to mark
+     * the row and have detection quietly overwrite the correction on next boot.
+     */
     fun upsert(e: Emulator) = db.write { c ->
         // New rows are appended (max order + 1); existing rows keep their order.
         c.prepareStatement(
             """
-            INSERT INTO emulators(id, name, executablePath, kind, coresDir, savesDir, statesDir, systemDir, manuallyAdded, sortOrder)
-            VALUES(?,?,?,?,?,?,?,?,?, COALESCE((SELECT MAX(sortOrder) + 1 FROM emulators), 0))
+            INSERT INTO emulators(id, name, executablePath, kind, coresDir, savesDir, statesDir, systemDir, manuallyAdded, dirsUserEdited, sortOrder)
+            VALUES(?,?,?,?,?,?,?,?,?,1, COALESCE((SELECT MAX(sortOrder) + 1 FROM emulators), 0))
             ON CONFLICT(id) DO UPDATE SET name=excluded.name, executablePath=excluded.executablePath, kind=excluded.kind,
-                coresDir=excluded.coresDir, savesDir=excluded.savesDir, statesDir=excluded.statesDir, systemDir=excluded.systemDir
+                coresDir=excluded.coresDir, savesDir=excluded.savesDir, statesDir=excluded.statesDir, systemDir=excluded.systemDir,
+                dirsUserEdited=1
             """.trimIndent(),
         ).use { ps -> bindEmulator(ps, e); ps.executeUpdate() }
     }
 
     /**
-     * Upsert used by auto-detection (rescan, and the boot-time scan): sets directory defaults only
-     * on first insert, and never overwrites them again — otherwise a user's manual corrections to
-     * coresDir/savesDir/etc. via the edit dialog would get silently wiped out on every app launch.
-     * executablePath/name/kind still refresh (e.g. if the app was reinstalled at a new location).
+     * Upsert used by auto-detection (rescan, and the boot-time scan).
+     *
+     * Refreshes the directory columns on rows the user has never hand-corrected, and leaves them alone
+     * on rows where `dirsUserEdited` is set. That split is the point: detection now resolves paths from
+     * the user's real `retroarch.cfg` (see
+     * [dev.rommcart.core.emulator.RetroArchCoreFolders]), so a corrected resolution has to be able to
+     * reach an install that was detected by an older version — while a manual correction stays the
+     * user's last word, since it is their only recourse when our resolution is wrong.
+     *
+     * `COALESCE(excluded.X, X)` keeps a stored value when this scan could not resolve one, so an
+     * emulator temporarily missing its config does not get its directories blanked.
      */
     fun upsertDetected(e: Emulator) = db.write { c ->
         c.prepareStatement(
             """
-            INSERT INTO emulators(id, name, executablePath, kind, coresDir, savesDir, statesDir, systemDir, manuallyAdded, sortOrder)
-            VALUES(?,?,?,?,?,?,?,?,?, COALESCE((SELECT MAX(sortOrder) + 1 FROM emulators), 0))
-            ON CONFLICT(id) DO UPDATE SET name=excluded.name, executablePath=excluded.executablePath, kind=excluded.kind
+            INSERT INTO emulators(id, name, executablePath, kind, coresDir, savesDir, statesDir, systemDir, manuallyAdded, dirsUserEdited, sortOrder)
+            VALUES(?,?,?,?,?,?,?,?,?,0, COALESCE((SELECT MAX(sortOrder) + 1 FROM emulators), 0))
+            ON CONFLICT(id) DO UPDATE SET name=excluded.name, executablePath=excluded.executablePath, kind=excluded.kind,
+                coresDir=CASE WHEN dirsUserEdited=1 THEN coresDir ELSE COALESCE(excluded.coresDir, coresDir) END,
+                savesDir=CASE WHEN dirsUserEdited=1 THEN savesDir ELSE COALESCE(excluded.savesDir, savesDir) END,
+                statesDir=CASE WHEN dirsUserEdited=1 THEN statesDir ELSE COALESCE(excluded.statesDir, statesDir) END,
+                systemDir=CASE WHEN dirsUserEdited=1 THEN systemDir ELSE COALESCE(excluded.systemDir, systemDir) END
             """.trimIndent(),
         ).use { ps -> bindEmulator(ps, e); ps.executeUpdate() }
     }

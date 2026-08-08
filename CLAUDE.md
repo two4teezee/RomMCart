@@ -68,6 +68,21 @@ Windows is primary; macOS/Linux differences are isolated behind adapters — kee
 - `EmulatorDetector` / `EmulatorRegistry` — where emulators are found per OS.
 - `SaveHandlers` / `StandaloneSaveConventions` — per-emulator save file locations.
 - `AppPaths` — app data / cache / ROM / BIOS directories per OS.
+- `RetroArchConfig` / `RetroArchCoreFolders` — RetroArch's save/state/system directories. The parsing and
+  the directory math are OS-agnostic (ported from `config_file.c` / `runloop.c`); what stays per-OS is
+  `platformDefaultRoot`, which answers the common case where the config sets nothing at all.
+
+**Resolving a RetroArch save directory** goes through one precedence ladder, first hit wins, in
+`RetroArchCoreFolders.saveRoot` + `applySorting`: a manual Settings override, then
+`savefiles_in_content_dir` (the ROM's own folder), then `savefile_directory`, then the per-OS platform
+default; then the content-sort stage, then the core-sort stage. Anything unresolvable **drops to the
+platform default rather than emitting a computed path** — looking in the wrong folder is visible and
+harmless, writing a save to a confidently wrong path is neither.
+
+Detected directories are refreshed on rescan **only where `Emulator.dirsUserEdited` is unset**. Going
+through `EmulatorDao.upsert` (the Settings edit dialog) sets that flag in SQL, not from the model, so a
+correction can never be silently overwritten; `upsertDetected` refreshes everything else, which is how a
+corrected resolution reaches an install that was first detected by an older build.
 
 The `:desktop` module supplies a Skia-based `ImageReencoder` implementing a `:core` interface — the same pattern to follow when core needs a platform capability it can't implement itself.
 
@@ -82,10 +97,14 @@ Current core tests:
 | Test | Covers |
 |------|--------|
 | `DatabaseTest` | Platform/Game/Collection DAOs over `Database.openInMemory()`. |
+| `EmulatorDaoTest` | The `dirsUserEdited` refresh rule: detection corrects untouched rows, never hand-edited ones. |
 | `SaveUploadPolicyTest` | Save-sync upload/conflict decisions, incl. the "never force without head-ownership" invariant sweep. |
 | `SaveSyncDaoTombstoneTest` | Tombstoned save records keep their sync baseline and stay out of file-facing queries. |
 | `RomMCapabilitiesTest` | Server-version feature gating. |
-| `RetroArchCoreFoldersTest` | `retroarch.cfg` discovery across install layouts, per-core sort flags, `corename` lookup. |
+| `RetroArchConfigTest` | RetroArch's own `config_file.c` grammar: dropped lines, first-key-wins, `:`/`~` expansion, unset spellings. |
+| `RetroArchCoreFoldersTest` | `retroarch.cfg` discovery across install layouts, the save-root precedence ladder, both sort stages, cache invalidation, `corename` lookup. |
+| `AtlasDataTest` | The vendored emu-atlas firmware table and core rule cards load at the expected schema. |
+| `FirmwareVerifierTest` | BIOS verdicts: verified / mismatch / unchecked / unknown, incl. non-comparable containers. |
 | `ContentHashTest` | File/zip content hashing. |
 | `TextUtilsTest` | Search normalization, sort titles, year extraction. |
 | `SemVerTest` | Update-check version comparison. |
@@ -97,3 +116,10 @@ Current core tests:
 ## License
 
 GPL-3.0 (derivative of Argosy Launcher). Keep new files compatible.
+
+`core/src/main/resources/atlas/` holds world knowledge vendored from
+[emu-atlas](https://github.com/danielcopper/emu-atlas) (MIT, compatible inbound; its notice ships beside
+the data): the firmware identity table and per-core save rule cards. We do not depend on emu-atlas —
+it is a Python library with no Windows or macOS path knowledge. Refresh with
+`python3 scripts/sync_atlas_data.py`, which is also what `.github/workflows/atlas-sync.yml` runs weekly to
+open a PR. **Never hand-edit those files**; `AtlasDataTest` fails closed on an unrecognised schema.

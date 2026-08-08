@@ -51,6 +51,7 @@ Run these from the repository root.
 | Run unit tests | `./gradlew :core:test` |
 | Full check (compile + tests) | `./gradlew check` |
 | Clean | `./gradlew clean` |
+| Refresh vendored emu-atlas data | `python3 scripts/sync_atlas_data.py` |
 
 On Windows use `.\gradlew.bat` instead of `./gradlew`.
 
@@ -70,6 +71,12 @@ Current coverage:
   extraction.
 - `DatabaseTest` — in-memory SQLite round-trips: platform/game upsert idempotency,
   search, per-platform ROM id tracking, and per-platform deletion.
+- `RetroArchConfigTest` / `RetroArchCoreFoldersTest` — RetroArch's `config_file.c`
+  grammar and the save-directory precedence ladder. See
+  [docs/emulator-paths.md](docs/emulator-paths.md).
+- `EmulatorDaoTest` — whether auto-detection may refresh a row's directory columns.
+- `AtlasDataTest` / `FirmwareVerifierTest` — the vendored emu-atlas data and the
+  four-state BIOS verdicts.
 
 An HTML report is written to `core/build/reports/tests/test/index.html`.
 
@@ -179,6 +186,27 @@ docker instructions (see the cloned `../romm` repo or
 
 If no emulator is found for a platform, launching shows a "No emulator
 configured" dialog linking to Settings.
+
+**Save directories** are read from the emulator's own config, so they need
+exercising against a real RetroArch — unit tests cannot reach this:
+
+1. In RetroArch, set a custom **Saves** directory. Relaunch RomMCart (detection
+   runs on boot) and check Settings → RetroArch shows your path.
+2. Enable **Sort saves into folders by core** and **Sort saves by content**, then
+   reopen the emulator's edit dialog — a note under the field states the layout.
+   Save in-game and confirm the file lands at `<root>/<rom folder>/<corename>/`.
+3. Enable **Save files in content directory** and confirm saves appear beside the
+   ROM.
+4. Type a path into the Saves field, save, and relaunch — a manual correction
+   must survive detection.
+5. On a stock install that has never had a directory setting touched, resolution
+   must be unchanged from before. That is the majority case.
+6. **Windows portable only:** confirm `savefile_directory = ":\saves"` resolves
+   against the executable's folder rather than being treated as a literal path.
+
+Game detail → **Save Data** → **Open Local Folder** reveals the resolved folder
+for whichever of Saves/States is selected — the quickest way to see what the
+ladder decided.
 
 ### D. Fresh-install reset
 

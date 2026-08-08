@@ -1746,6 +1746,18 @@ private fun SavesTab(app: AppState, game: Game) {
                     }
                 }
             }
+            // Follows the Saves/States toggle: the two live in different directories, and for RetroArch
+            // each resolves through its own config keys and sort settings.
+            if (snap.hasEmulator) {
+                FilterChip("Open Local Folder", false, outlined = true) {
+                    // Resolving the folder touches the filesystem (it reads retroarch.cfg and creates the
+                    // directory), so keep it off the EDT rather than doing it in the click handler.
+                    app.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        val folder = app.saveSyncEngine.saveFolderFor(game, kind)
+                        if (folder != null) app.openFolder(folder) else app.showToast("Couldn't locate that folder")
+                    }
+                }
+            }
             if (snap.connected && game.rommId != null) {
                 FilterChip(if (busy) "Working..." else "Sync now", false, outlined = true) {
                     if (!busy) {

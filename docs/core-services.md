@@ -10,7 +10,7 @@ Pulls the catalog from RomM and upserts it into SQLite so the UI can render offl
 
 - Paginated ROM sync, platforms, and collections (user / smart / virtual / favorites).
 - Locally-derived virtual collections and favorites.
-- Firmware discovery per platform.
+- Firmware discovery per platform (verification and placement into the emulator's system directory are covered in [emulator-paths.md](emulator-paths.md)).
 - Multi-disc consolidation (grouping disc files under one game).
 
 Emits `SyncProgress` (platform counts + per-platform game counts) which the `ProgressDock` renders. The upserts are idempotent — re-syncing never duplicates rows (covered by `DatabaseTest`).
@@ -42,7 +42,8 @@ Download items move through `DownloadStatus` (`QUEUED → DOWNLOADING → EXTRAC
 The launch path spans four files:
 
 - [`EmulatorRegistry`](../core/src/main/kotlin/dev/rommcart/core/emulator/EmulatorRegistry.kt) — static knowledge of known emulators (RetroArch, Dolphin, PCSX2, DuckStation, PPSSPP, RPCS3, Ryujinx, melonDS, mGBA, Flycast, Cemu, xemu, ares, …) and platform→core mappings.
-- [`EmulatorDetector`](../core/src/main/kotlin/dev/rommcart/core/emulator/EmulatorDetector.kt) — scans the machine (Program Files / LocalAppData / portable roots / PATH on Windows; PATH + conventional locations on macOS/Linux) and records what it finds in the `emulators` table. Triggered by Settings → Emulators → Rescan.
+- [`EmulatorDetector`](../core/src/main/kotlin/dev/rommcart/core/emulator/EmulatorDetector.kt) — scans the machine (Program Files / LocalAppData / portable roots / PATH on Windows; PATH + conventional locations on macOS/Linux) and records what it finds in the `emulators` table. Triggered by Settings → Emulators → Rescan, and on every boot. Directory columns are refreshed only where `Emulator.dirsUserEdited` is unset, so a manual correction is never silently overwritten.
+- [`RetroArchConfig`](../core/src/main/kotlin/dev/rommcart/core/emulator/RetroArchConfig.kt) / [`RetroArchCoreFolders`](../core/src/main/kotlin/dev/rommcart/core/emulator/RetroArchCoreFolders.kt) — where a RetroArch install keeps saves, states and BIOS, read from the user's real `retroarch.cfg` through a precedence ladder. **[emulator-paths.md](emulator-paths.md) is required reading before changing any of it.**
 - [`GameLauncher`](../core/src/main/kotlin/dev/rommcart/core/emulator/GameLauncher.kt) — resolves the assigned emulator/core for a game (per-game override → per-platform assignment), builds the command line, and launches via `ProcessBuilder`. Returns a `LaunchResult` (launched, needs-disc-pick, no-emulator, …). A disc picker appears for multi-disc games lacking an `.m3u`.
 - [`PlaySessionTracker`](../core/src/main/kotlin/dev/rommcart/core/emulator/PlaySessionTracker.kt) — watches the launched process; on exit records a `PlaySession`, updates play stats, and (on RomM ≥ 4.9) batches sessions to the server. It fires **start/end hooks** that save-sync subscribes to for pre-launch / post-session sync.
 
@@ -85,7 +86,9 @@ Supporting pieces:
 - [`SaveHandlers`](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveHandlers.kt)
   + [`StandaloneSaveConventions`](../core/src/main/kotlin/dev/rommcart/core/savesync/StandaloneSaveConventions.kt)
   + [`DuckStationCatalog`](../core/src/main/kotlin/dev/rommcart/core/savesync/DuckStationCatalog.kt) — pluggable per-emulator discovery of where saves/states live on disk (a
-  cross-platform seam).
+  cross-platform seam). The RetroArch handler resolves a root from the emulator's config and the per-game
+  leaf at call time, because `savefiles_in_content_dir` and the content sort stage make the answer a
+  function of *which ROM is running* — see [emulator-paths.md](emulator-paths.md).
 - [`SaveWatcher`](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveWatcher.kt) — `java.nio.WatchService` folder watching during an active session (replacing Android's `FileObserver`), so post-session sync uploads the latest.
 
 **Timing:** `PlaySessionTracker`'s hooks drive a sync *before* launch (pull latest) and *after* the session ends (push local changes) automatically; the "Save Sync" action runs a bulk reconciliation on demand.

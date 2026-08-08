@@ -18,6 +18,7 @@ import dev.rommcart.core.db.PlaySessionDao
 import dev.rommcart.core.db.SaveSyncDao
 import dev.rommcart.core.activity.ActivityLog
 import dev.rommcart.core.download.DownloadManager
+import dev.rommcart.core.download.FirmwareInstaller
 import dev.rommcart.core.emulator.EmulatorDetector
 import dev.rommcart.core.emulator.GameLauncher
 import dev.rommcart.core.emulator.PlaySessionTracker
@@ -67,7 +68,8 @@ val coreModule = module {
     single { ImageCache(get(), get(), get(), get(), get(), get(), get(named("appScope"))) }
     single { MediaStore(get(), get()) }
     single { LibrarySync(get(), get(), get(), get(), get(), get(), get()) }
-    single { DownloadManager(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(named("appScope"))) }
+    single { FirmwareInstaller(get(), get()) }
+    single { DownloadManager(get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(), get(named("appScope"))) }
     single { EmulatorDetector(get()) }
     single { GameLauncher(get(), get(), get(), get(), get()) }
     single { PlaySessionTracker(get(), get(), get(), get(), get(named("appScope"))) }

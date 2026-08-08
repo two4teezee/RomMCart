@@ -129,8 +129,9 @@ class RetroArchCoreFoldersTest {
 
     @Test
     fun byContentFlagsAreNotMistakenForTheCoreSortFlags() {
-        // Keys are matched by prefix, and real configs list sort_savefiles_by_content_enable
-        // alphabetically ahead of sort_savefiles_enable — a looser match would read the wrong one.
+        // Real configs list sort_savefiles_by_content_enable alphabetically ahead of
+        // sort_savefiles_enable, so the old prefix match read the wrong one. RetroArchConfig keys on
+        // the whole graph run, which is what makes these distinct.
         val (root, cores) = installRoot()
         writeCfg(
             File(root, "retroarch.cfg"),
@@ -202,5 +203,133 @@ class RetroArchCoreFoldersTest {
         File(root, "info/gambatte_libretro.info").writeText("""display_name = "Nintendo - Game Boy"""")
 
         assertNull(RetroArchCoreFolders.coreName(cores, "gambatte"))
+    }
+
+    // --- the save-root ladder -------------------------------------------------------------------
+
+    @Test
+    fun savefileDirectoryFromTheConfigBeatsThePlatformDefault() {
+        // The bug this fixes: a user who set a custom save path in RetroArch had every save missed,
+        // because detection hardcoded <installDir>/saves and never read the key.
+        val (root, cores) = installRoot()
+        writeCfg(File(root, "retroarch.cfg"), """savefile_directory = "/mnt/my-saves"""")
+
+        assertEquals(File("/mnt/my-saves"), RetroArchCoreFolders.saveRoot(cores, root, SaveKind.SAVE))
+    }
+
+    @Test
+    fun unsetSavefileDirectoryFallsBackToThePlatformDefault() {
+        // The stock case, and the one no config can answer — this is the behaviour that must not change.
+        val (root, cores) = installRoot()
+        writeCfg(File(root, "retroarch.cfg"), """savefile_directory = "default"""")
+
+        assertEquals(File(root, "saves"), RetroArchCoreFolders.saveRoot(cores, root, SaveKind.SAVE))
+        assertEquals(File(root, "states"), RetroArchCoreFolders.saveRoot(cores, root, SaveKind.STATE))
+    }
+
+    @Test
+    fun noConfigAtAllStillAnswersWithThePlatformDefault() {
+        // Never return a computed path we aren't sure of: an unreadable config drops to what this app
+        // did before it read configs at all, which is visible and harmless when wrong.
+        val (root, cores) = installRoot()
+
+        assertEquals(File(root, "saves"), RetroArchCoreFolders.saveRoot(cores, root, SaveKind.SAVE))
+    }
+
+    @Test
+    fun appRelativeSaveDirResolvesAgainstTheExecutable() {
+        // ":\saves" is the stock spelling on Windows portable — our primary platform's common case,
+        // and the one emu-atlas returns unresolved because it cannot know which binary runs.
+        val (root, cores) = installRoot()
+        writeCfg(File(root, "retroarch.cfg"), """savefile_directory = ":\saves"""")
+        val exe = File(root, "retroarch.exe").apply { writeText("") }
+
+        assertEquals(
+            File(root, "saves"),
+            RetroArchCoreFolders.saveRoot(cores, root, SaveKind.SAVE, exe.absolutePath),
+        )
+    }
+
+    @Test
+    fun appRelativeSaveDirWithoutAnExecutableFallsBackRatherThanInventingAPath() {
+        val (root, cores) = installRoot()
+        writeCfg(File(root, "retroarch.cfg"), """savefile_directory = ":\saves"""")
+
+        assertEquals(File(root, "saves"), RetroArchCoreFolders.saveRoot(cores, root, SaveKind.SAVE))
+    }
+
+    @Test
+    fun savefilesInContentDirOverridesEveryPathKey() {
+        val (root, cores) = installRoot()
+        writeCfg(
+            File(root, "retroarch.cfg"),
+            """savefiles_in_content_dir = "true"""",
+            """savefile_directory = "/mnt/ignored"""",
+        )
+        val content = File(root, "roms/snes").apply { mkdirs() }
+
+        assertEquals(content, RetroArchCoreFolders.saveRoot(cores, root, SaveKind.SAVE, contentDir = content))
+        // States have their own key, so the saves setting must not leak across.
+        assertEquals(File(root, "states"), RetroArchCoreFolders.saveRoot(cores, root, SaveKind.STATE))
+    }
+
+    // --- the two sorting stages -----------------------------------------------------------------
+
+    @Test
+    fun contentComponentIsAppliedBeforeTheCoreComponent() {
+        // RetroArch's order (runloop.c:8822-8841). Getting it backwards puts saves in
+        // <root>/mGBA/Zelda instead of <root>/Zelda/mGBA.
+        val (root, cores) = installRoot()
+        writeCfg(
+            File(root, "retroarch.cfg"),
+            """sort_savefiles_by_content_enable = "true"""",
+            """sort_savefiles_enable = "true"""",
+        )
+        val saves = File(root, "saves")
+
+        assertEquals(
+            File(File(saves, "Zelda"), "mGBA"),
+            RetroArchCoreFolders.applySorting(saves, cores, SaveKind.SAVE, "Zelda", "mGBA"),
+        )
+    }
+
+    @Test
+    fun eachSortingStageIsAppliedOnlyWhenItsFlagIsOn() {
+        val (root, cores) = installRoot()
+        writeCfg(File(root, "retroarch.cfg"), """sort_savefiles_enable = "true"""")
+        val saves = File(root, "saves")
+
+        assertEquals(
+            File(saves, "mGBA"),
+            RetroArchCoreFolders.applySorting(saves, cores, SaveKind.SAVE, "Zelda", "mGBA"),
+        )
+    }
+
+    @Test
+    fun aSortingStageWhoseInputIsUnknownIsSkippedNotFilledWithAPlaceholder() {
+        // A core whose .info was never downloaded has no corename. Appending "<library_name>" or the
+        // raw core id would send the save to a folder RetroArch never uses.
+        val (root, cores) = installRoot()
+        writeCfg(File(root, "retroarch.cfg"), *sortOn)
+        val saves = File(root, "saves")
+
+        assertEquals(saves, RetroArchCoreFolders.applySorting(saves, cores, SaveKind.SAVE, null, null))
+    }
+
+    // --- freshness ------------------------------------------------------------------------------
+
+    @Test
+    fun editingTheConfigInvalidatesTheCachedLayout() {
+        // These values drive writes. Serving a stale root after the user flips a setting mid-session
+        // would land every subsequent save in the wrong folder until restart.
+        val (root, cores) = installRoot()
+        val cfg = File(root, "retroarch.cfg")
+        writeCfg(cfg, """savefile_directory = "/mnt/first"""")
+        assertEquals(File("/mnt/first"), RetroArchCoreFolders.saveRoot(cores, root, SaveKind.SAVE))
+
+        writeCfg(cfg, """savefile_directory = "/mnt/second-and-longer"""")
+        cfg.setLastModified(cfg.lastModified() + 2000)
+
+        assertEquals(File("/mnt/second-and-longer"), RetroArchCoreFolders.saveRoot(cores, root, SaveKind.SAVE))
     }
 }

@@ -210,6 +210,15 @@ data class Emulator(
     val statesDir: String? = null,
     val systemDir: String? = null,
     val manuallyAdded: Boolean = false,
+    /**
+     * The user has corrected the directory fields by hand, so auto-detection must leave them alone.
+     *
+     * Distinct from [manuallyAdded], which marks a manually *added emulator* — an auto-detected one can
+     * have hand-edited paths too. Without this, detection has no way to tell its own earlier output from
+     * a correction, so it could either never refresh (and never deliver a fix) or always refresh (and
+     * silently wipe the only recourse a user has when our resolution is wrong).
+     */
+    val dirsUserEdited: Boolean = false,
     val sortOrder: Int = 0,
 )
 

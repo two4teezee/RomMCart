@@ -12,7 +12,9 @@ build.gradle.kts, settings.gradle.kts, gradle.properties
 gradlew, gradlew.bat
 README.md, BUILD.md, CLAUDE.md, LICENSE
 docs/            this documentation
-.github/workflows/release.yml   native installer builds (Win/mac/Linux)
+scripts/         sync_atlas_data.py — refreshes the vendored emu-atlas data
+.github/workflows/release.yml      native installer builds (Win/mac/Linux)
+.github/workflows/atlas-sync.yml   weekly PR refreshing the vendored emu-atlas data
 ```
 
 Reference-only, gitignored, **not part of the build**: `argosy-launcher/` (the Android app this is ported from) and `romm/` (the RomM server + API contract). Consult them when porting logic or checking the API shape. 
@@ -51,6 +53,8 @@ Reference-only, gitignored, **not part of the build**: `argosy-launcher/` (the A
 | [DownloadManager.kt](../core/src/main/kotlin/dev/rommcart/core/download/DownloadManager.kt) | Persistent queue, N concurrent workers, resumable (Range/206) transfers, storage gating, post-download extraction + m3u assembly. |
 | [Extractor.kt](../core/src/main/kotlin/dev/rommcart/core/download/Extractor.kt) | zip/7z/tar/xz/zstd extraction; zip-as-ROM passthrough for arcade etc. |
 | [M3uManager.kt](../core/src/main/kotlin/dev/rommcart/core/download/M3uManager.kt) | Local `.m3u` playlist assembly for multi-disc games once all discs are present. |
+| [FirmwareVerifier.kt](../core/src/main/kotlin/dev/rommcart/core/download/FirmwareVerifier.kt) | BIOS checks against the vendored identity table. Four verdicts (verified / mismatch / unchecked / unknown), never a boolean. |
+| [FirmwareInstaller.kt](../core/src/main/kotlin/dev/rommcart/core/download/FirmwareInstaller.kt) | Copies BIOS from the app's store into each RetroArch install's `system_directory` — the folder the emulator actually reads. |
 
 ### emulator/ — launching
 | File | Responsibility |
@@ -58,7 +62,9 @@ Reference-only, gitignored, **not part of the build**: `argosy-launcher/` (the A
 | [GameLauncher.kt](../core/src/main/kotlin/dev/rommcart/core/emulator/GameLauncher.kt) | Builds the command line and launches via `ProcessBuilder`; returns `LaunchResult`. |
 | [EmulatorDetector.kt](../core/src/main/kotlin/dev/rommcart/core/emulator/EmulatorDetector.kt) | Scans the machine for installed emulators (Program Files / LocalAppData / PATH / conventional locations). |
 | [EmulatorRegistry.kt](../core/src/main/kotlin/dev/rommcart/core/emulator/EmulatorRegistry.kt) | Static knowledge: known emulators, platform→core mappings. |
-| [RetroArchCoreFolders.kt](../core/src/main/kotlin/dev/rommcart/core/emulator/RetroArchCoreFolders.kt) | Locating RetroArch cores per OS. |
+| [RetroArchConfig.kt](../core/src/main/kotlin/dev/rommcart/core/emulator/RetroArchConfig.kt) | `retroarch.cfg` parsing, ported from RetroArch's own `config_file.c` grammar; `:` / `~` expansion and the three "unset" spellings. |
+| [RetroArchCoreFolders.kt](../core/src/main/kotlin/dev/rommcart/core/emulator/RetroArchCoreFolders.kt) | The save/state/system directory ladder + both sort stages, and `corename` lookup from `<core>_libretro.info`. See [emulator-paths.md](emulator-paths.md). |
+| [atlas/AtlasData.kt](../core/src/main/kotlin/dev/rommcart/core/emulator/atlas/AtlasData.kt) | Loads the vendored emu-atlas data (`core/src/main/resources/atlas/`): firmware identities + per-core save rule cards. Fail-closed on schema. |
 | [PlaySessionTracker.kt](../core/src/main/kotlin/dev/rommcart/core/emulator/PlaySessionTracker.kt) | Watches the launched process; on exit records a `PlaySession`, updates stats, batches to RomM (≥ 4.9). Fires start/end hooks for save-sync. |
 | [MacAppBundle.kt](../core/src/main/kotlin/dev/rommcart/core/emulator/MacAppBundle.kt) | Resolves the executable inside a macOS `.app`. |
 
@@ -67,11 +73,11 @@ Reference-only, gitignored, **not part of the build**: `argosy-launcher/` (the A
 |------|----------------|
 | [SaveSyncEngine.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveSyncEngine.kt) | Bidirectional sync: negotiate API on ≥ 4.9, hash-based legacy path otherwise; surfaces conflicts. Serialized per game by a `Mutex`. |
 | [SaveUploadPolicy.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveUploadPolicy.kt) | Pure upload/download/conflict decision + the record-tombstone rule. Owns the "never force past RomM's upload guard without head-ownership" invariant — see [core-services.md](core-services.md#the-upload-guard--read-this-before-touching-any-upload-path). |
-| [SaveHandlers.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveHandlers.kt) | Pluggable per-emulator save-path discovery; `LocalSave` model. |
+| [SaveHandlers.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveHandlers.kt) | Pluggable per-emulator save-path discovery; `LocalSave` model. The RetroArch handler resolves the per-game leaf at call time — see [emulator-paths.md](emulator-paths.md). |
 | [StandaloneSaveConventions.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/StandaloneSaveConventions.kt) | Save/state path conventions for standalone emulators. |
 | [DuckStationCatalog.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/DuckStationCatalog.kt) | DuckStation's game-id → memory-card mapping. |
 | [SaveWatcher.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveWatcher.kt) | `WatchService` folder watching during a session (replaces `FileObserver`). |
-| [ContentHash.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/ContentHash.kt) | Hashing for the legacy reconciliation path. |
+| [ContentHash.kt](../core/src/main/kotlin/dev/rommcart/core/savesync/ContentHash.kt) | Hashing for the legacy reconciliation path (server-compatible, zip-aware), plus `rawDigests` — raw whole-file digests used by firmware verification. |
 
 ### cache/, achievement/, storage/, prefs/, activity/, util/
 | File | Responsibility |

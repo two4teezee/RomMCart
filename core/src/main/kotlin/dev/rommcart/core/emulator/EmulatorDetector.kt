@@ -3,6 +3,7 @@ package dev.rommcart.core.emulator
 import dev.rommcart.core.db.EmulatorDao
 import dev.rommcart.core.model.Emulator
 import dev.rommcart.core.model.EmulatorKind
+import dev.rommcart.core.model.SaveKind
 import dev.rommcart.core.util.AppPaths
 import java.io.File
 
@@ -44,18 +45,34 @@ class EmulatorDetector(private val emulatorDao: EmulatorDao) {
             else -> findCoresDir(installDir)?.absolutePath
         }
         val macDocs = if (isMacBundle) MacAppBundle.retroArchDocumentsDir() else null
-        // Standalone emulators get a best-effort default too (see StandaloneSaveConventions),
-        // so newly auto-detected entries have an editable starting point in Settings rather than
-        // silently relying on a lazily-computed fallback the user never sees.
+        // The root RetroArch's own platform defaults hang off: the .app bundle on macOS (whose data lives
+        // outside it), otherwise the folder holding the executable.
+        val installRoot = if (isMacBundle) exe else installDir
+
+        // For RetroArch these come from the user's real retroarch.cfg where it sets them, falling back to
+        // the platform default when it doesn't — which is the stock case, and the one no config can answer.
+        // Standalone emulators get a best-effort default too (see StandaloneSaveConventions), so newly
+        // auto-detected entries have an editable starting point in Settings rather than silently relying
+        // on a lazily-computed fallback the user never sees.
+        fun retroArchDir(kind: SaveKind, fallbackLeaf: String): String =
+            RetroArchCoreFolders.saveRoot(coresDir, installRoot, kind, exe.absolutePath)?.absolutePath
+                ?: (macDocs?.resolve(fallbackLeaf) ?: File(installDir, fallbackLeaf)).absolutePath
+
         val savesDir = if (known.isRetroArch) {
-            (macDocs?.resolve("saves") ?: File(installDir, "saves")).absolutePath
+            retroArchDir(SaveKind.SAVE, "saves")
         } else {
             dev.rommcart.core.savesync.StandaloneSaveConventions.defaultSavesDir(known.id, installDir).absolutePath
         }
         val statesDir = if (known.isRetroArch) {
-            (macDocs?.resolve("states") ?: File(installDir, "states")).absolutePath
+            retroArchDir(SaveKind.STATE, "states")
         } else {
             dev.rommcart.core.savesync.StandaloneSaveConventions.defaultStatesDir(known.id, installDir).absolutePath
+        }
+        val systemDir = if (known.isRetroArch) {
+            RetroArchCoreFolders.layoutFor(coresDir, exe.absolutePath).systemDirectory
+                ?: (macDocs?.resolve("system") ?: File(installDir, "system")).absolutePath
+        } else {
+            null
         }
         return Emulator(
             id = known.id,
@@ -65,7 +82,7 @@ class EmulatorDetector(private val emulatorDao: EmulatorDao) {
             coresDir = coresDir,
             savesDir = savesDir,
             statesDir = statesDir,
-            systemDir = if (known.isRetroArch) (macDocs?.resolve("system") ?: File(installDir, "system")).absolutePath else null,
+            systemDir = systemDir,
         )
     }
 

@@ -263,6 +263,7 @@ private val SCHEMA = listOf(
         statesDir TEXT,
         systemDir TEXT,
         manuallyAdded INTEGER NOT NULL DEFAULT 0,
+        dirsUserEdited INTEGER NOT NULL DEFAULT 0,
         sortOrder INTEGER NOT NULL DEFAULT 0
     )
     """,
@@ -303,6 +304,11 @@ private val SCHEMA = listOf(
 /** Additive migrations applied to existing databases; failures (e.g. duplicate column) are ignored. */
 private val MIGRATIONS = listOf(
     "ALTER TABLE emulators ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0",
+    // Defaults to 0 on every pre-existing row, which is deliberate: those rows hold directories written
+    // by an older detection that never read retroarch.cfg, so the next scan should correct them. A user
+    // who hand-edited an auto-detected emulator before this column existed loses that edit once — the
+    // old schema kept no record distinguishing it from detection's own output.
+    "ALTER TABLE emulators ADD COLUMN dirsUserEdited INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE games ADD COLUMN collections TEXT",
     "ALTER TABLE games ADD COLUMN manualUrl TEXT",
     "ALTER TABLE collections ADD COLUMN addedAt INTEGER NOT NULL DEFAULT 0",

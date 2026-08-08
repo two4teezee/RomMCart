@@ -8,7 +8,7 @@ How RomMCart persists state locally and talks to a RomM server. The two are deli
 
 - **One shared `Connection`, guarded by a single lock.** `read {}` / `write {}` both `synchronized` on it; SQLite serializes writes anyway, and this keeps the DAO layer trivially thread-safe.
 - **Pragmas on open:** `journal_mode=WAL`, `foreign_keys=ON`, `synchronous=NORMAL`.
-- **Schema** is created and migrated in `migrate()` on open; `SCHEMA_VERSION` tracks it and the `schema_meta` table records the applied version.
+- **Schema** is created and migrated in `migrate()` on open; `SCHEMA_VERSION` tracks it and the `schema_meta` table records the applied version. Migrations are a flat list of additive `ALTER TABLE`s run under `runCatching` on every open — `SCHEMA_VERSION` does **not** gate them, so adding a column means appending to `MIGRATIONS` and nothing else.
 - **`openInMemory()`** gives tests a real SQLite DB with no filesystem — the entire persistence + sync layer is headlessly testable this way (see `DatabaseTest`).
 - **`remapPathPrefix(table, column, old, new)`** rewrites stored absolute-path prefixes when the user relocates a storage root (used by `StorageManager`).
 
@@ -17,6 +17,12 @@ How RomMCart persists state locally and talks to a RomM server. The two are deli
 `platforms`, `games`, `game_files`, `collections`, `collection_games`, `firmware`,
 `downloads`, `achievements`, `emulators`, `emulator_configs`, `play_sessions`,
 `save_sync`, and `schema_meta`.
+
+`emulators` carries two separate provenance flags, easy to confuse: **`manuallyAdded`** marks an emulator
+the user added by hand, while **`dirsUserEdited`** marks one whose directory columns the user corrected —
+an auto-detected emulator can have hand-edited paths. Only the second gates whether auto-detection may
+refresh `coresDir` / `savesDir` / `statesDir` / `systemDir`. See
+[emulator-paths.md](emulator-paths.md#how-a-corrected-resolution-reaches-existing-installs).
 
 ### DAOs
 
@@ -32,7 +38,7 @@ Upserts are written to be idempotent (re-sync doesn't duplicate); `GameDao`suppo
 
 Keep these two layers distinct:
 
-- **Domain models** — [`model/Models.kt`](../core/src/main/kotlin/dev/rommcart/core/model/Models.kt). What the app and UI use: `Platform`, `Game`, `GameFile`, `Collection` (`CollectionType`: USER / VIRTUAL / SMART / FAVORITE), `Firmware`, `DownloadItem` (`DownloadKind`, `DownloadStatus`), `Achievement`, `Emulator` (`EmulatorKind`: RETROARCH / STANDALONE), `EmulatorConfig`, `PlaySession`, `SaveSyncRecord` (`SaveKind`: SAVE / STATE; `SaveSyncStatus`: UNKNOWN / SYNCED / LOCAL_NEWER / SERVER_NEWER / CONFLICT).
+- **Domain models** — [`model/Models.kt`](../core/src/main/kotlin/dev/rommcart/core/model/Models.kt). What the app and UI use: `Platform`, `Game`, `GameFile`, `Collection` (`CollectionType`: USER / VIRTUAL / SMART / FAVORITE), `Firmware`, `DownloadItem` (`DownloadKind`, `DownloadStatus`), `Achievement`, `Emulator` (`EmulatorKind`: RETROARCH / STANDALONE; `manuallyAdded` vs `dirsUserEdited`), `EmulatorConfig`, `PlaySession`, `SaveSyncRecord` (`SaveKind`: SAVE / STATE; `SaveSyncStatus`: UNKNOWN / SYNCED / LOCAL_NEWER / SERVER_NEWER / CONFLICT).
 - **Wire DTOs** — [`api/RomMModels.kt`](../core/src/main/kotlin/dev/rommcart/core/api/RomMModels.kt). `@Serializable` types matching RomM's JSON exactly. The API/sync layer maps DTOs → domain models before anything reaches the DB or UI. Don't leak DTOs into the UI.
 
 ## RomM API client

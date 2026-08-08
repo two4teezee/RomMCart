@@ -40,6 +40,7 @@ class DownloadManager(
     private val gameFileDao: GameFileDao,
     private val platformDao: PlatformDao,
     private val firmwareDao: FirmwareDao,
+    private val firmwareInstaller: FirmwareInstaller,
     private val imageCache: dev.rommcart.core.cache.ImageCache,
     private val mediaStore: dev.rommcart.core.cache.MediaStore,
     private val activityLog: dev.rommcart.core.activity.ActivityLog,
@@ -337,6 +338,9 @@ class DownloadManager(
         when (item.kind) {
             DownloadKind.FIRMWARE -> {
                 firmwareDao.setLocalPath(item.rommId, target.absolutePath)
+                // The BIOS folder is our store, not a place any emulator reads. Mirror into each
+                // RetroArch install's system_directory or the download accomplishes nothing.
+                runCatching { firmwareInstaller.syncToEmulatorSystemDirs() }
                 return
             }
             else -> {}

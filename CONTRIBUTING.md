@@ -86,6 +86,14 @@ Skimming the docs first will save you a review round-trip. Start at
    implement, define an interface in `:core` and supply it from `:desktop` (see
    the Skia-based `ImageReencoder`).
 
+### Vendored data
+
+`core/src/main/resources/atlas/` holds world knowledge vendored from
+[emu-atlas](https://github.com/danielcopper/emu-atlas) (MIT): firmware byte identities and per-core save
+rule cards. **Never hand-edit those files** — run `python3 scripts/sync_atlas_data.py`, which validates the
+declared schema versions and rewrites `PROVENANCE.json`. A weekly workflow does the same and opens a PR.
+Background and the reasoning behind the pin: [docs/emulator-paths.md](docs/emulator-paths.md).
+
 ### Code style
 
 There's no automated formatter in the build, so match the surrounding code:

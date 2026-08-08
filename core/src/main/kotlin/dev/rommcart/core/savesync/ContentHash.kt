@@ -32,18 +32,33 @@ object ContentHash {
             false
         }
 
-    private fun fileHash(file: File): String {
-        val md = MessageDigest.getInstance("MD5")
-        file.inputStream().use { input ->
-            val buffer = ByteArray(8192)
-            while (true) {
-                val read = input.read(buffer)
-                if (read < 0) break
-                md.update(buffer, 0, read)
+    /**
+     * Streaming digests of the file's raw bytes, one pass for all [algorithms], or null if unreadable.
+     *
+     * Deliberately raw, unlike [of]: firmware verification compares against published per-file hashes
+     * (see `FirmwareVerifier`), where a BIOS that happens to be a zip must hash as the bytes it is, not
+     * through the server's per-entry scheme.
+     */
+    fun rawDigests(file: File, vararg algorithms: String): Map<String, String>? {
+        if (!file.isFile) return null
+        val digests = algorithms.associateWith { MessageDigest.getInstance(it) }
+        return try {
+            file.inputStream().use { input ->
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digests.values.forEach { it.update(buffer, 0, read) }
+                }
             }
+            digests.mapValues { (_, md) -> md.digest().toHex() }
+        } catch (e: Exception) {
+            null
         }
-        return md.digest().toHex()
     }
+
+    private fun fileHash(file: File): String =
+        rawDigests(file, "MD5")?.getValue("MD5") ?: error("unreadable: ${file.path}")
 
     private fun zipHash(file: File): String = ZipFile(file).use { zf ->
         val entryHashes = zf.entries().asSequence()

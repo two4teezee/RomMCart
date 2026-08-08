@@ -136,5 +136,8 @@ Windows is the primary target. OS differences are isolated behind adapters — k
 - [`SaveHandlers`](../core/src/main/kotlin/dev/rommcart/core/savesync/SaveHandlers.kt) / [`StandaloneSaveConventions`](../core/src/main/kotlin/dev/rommcart/core/savesync/StandaloneSaveConventions.kt) — per-emulator save-file locations.
 - [`AppPaths`](../core/src/main/kotlin/dev/rommcart/core/util/AppPaths.kt) — app data / cache / ROM / BIOS directories per OS.
 - [`MacAppBundle`](../core/src/main/kotlin/dev/rommcart/core/emulator/MacAppBundle.kt) — resolving the executable inside a macOS `.app`.
+- [`RetroArchConfig`](../core/src/main/kotlin/dev/rommcart/core/emulator/RetroArchConfig.kt) / [`RetroArchCoreFolders`](../core/src/main/kotlin/dev/rommcart/core/emulator/RetroArchCoreFolders.kt) — RetroArch's save / state / system directories, read from the user's real `retroarch.cfg`. The parsing and directory math are OS-agnostic (ported from `config_file.c` / `runloop.c`); only `platformDefaultRoot` is per-OS — and it answers the common case, where the config sets nothing at all.
+
+Resolution runs through one precedence ladder that **falls back to the per-OS default rather than emitting a computed path it isn't sure of**: looking in the wrong folder is visible and harmless, writing a save to a confidently wrong path is neither. Full detail, plus the vendored emu-atlas data behind BIOS verification, is in [emulator-paths.md](emulator-paths.md).
 
 The `ImageReencoder` interface (in `:core`) implemented by [`SkiaImageReencoder`](../desktop/src/main/kotlin/dev/rommcart/desktop/theme/SkiaImageReencoder.kt) (in `:desktop`) is the template to follow when core needs a capability only the UI module can provide.

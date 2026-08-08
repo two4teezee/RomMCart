@@ -15,6 +15,7 @@ Start here, then jump to whichever document matches what you're doing.
 | [widgets.md](widgets.md) | Create a Home-screen widget: the `HomeWidget` interface, sizing, the shared card/button frame, and how a widget reads data. |
 | [core-services.md](core-services.md) | Touch sync, downloads, save-sync, emulator launching, achievements, or the background scheduler. |
 | [data-and-api.md](data-and-api.md) | Change the DB schema, a DAO/model, the RomM API client, auth flows, or server-version gating. |
+| [emulator-paths.md](emulator-paths.md) | Touch how a save/state/BIOS directory is resolved, or the emu-atlas data vendored into `:core`'s resources. |
 
 Build, test, and packaging commands live in [../BUILD.md](../BUILD.md); the
 feature overview and cross-platform notes are in [../README.md](../README.md);
@@ -50,3 +51,6 @@ repo-wide guidance for AI agents is in [../CLAUDE.md](../CLAUDE.md).
    dispatch is marshalled with `EventQueue.invokeLater` (`Main.kt`).
 4. **The DB is the source of truth for the UI.** Server calls degrade gracefully
    behind an offline badge.
+5. **Emulator directories are read from the emulator's own config, not guessed** —
+   through one precedence ladder that falls back to the old per-OS default rather
+   than emitting a path it isn't sure of. See [emulator-paths.md](emulator-paths.md).

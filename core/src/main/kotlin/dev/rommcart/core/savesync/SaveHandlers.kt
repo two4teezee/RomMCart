@@ -30,56 +30,100 @@ interface SaveHandler {
 }
 
 /**
- * RetroArch: saves/ and states/ dirs, files named after the ROM. RetroArch can additionally sort
- * these into a per-core subfolder (named after the core's `corename`, not its libretro id) — see
- * [RetroArchCoreFolders]. We scan both the subfolder and the flat root, since files saved before
- * that setting was enabled can still be sitting flat.
+ * RetroArch: saves/ and states/ dirs, files named after the ROM.
+ *
+ * Neither the root nor the leaf is fixed. The root is a user setting (`savefile_directory`, or the ROM's
+ * own folder under `savefiles_in_content_dir`), and RetroArch can sort beneath it twice — first into a
+ * folder named after the ROM's own directory (`sort_savefiles_by_content_enable`), then into one named
+ * after the core's `corename`, not its libretro id (`sort_savefiles_enable`). [RetroArchCoreFolders]
+ * resolves all of that off the real config.
+ *
+ * Writes go to exactly one directory; reads scan every candidate, because files written before a setting
+ * was changed are still sitting where the old setting put them.
  */
 class RetroArchSaveHandler : SaveHandler {
     override fun handles(emulator: Emulator) = emulator.kind == EmulatorKind.RETROARCH
 
     override fun findLocal(game: Game, emulator: Emulator, coreId: String?): List<LocalSave> {
         val base = game.fileName.substringBeforeLast('.')
-        val coreFolder = RetroArchCoreFolders.coreName(emulator.coresDir, coreId)
 
-        fun candidateDirs(root: String?): List<File> {
-            val rootDir = root?.let(::File)?.takeIf { it.isDirectory } ?: return emptyList()
-            val sub = coreFolder?.let { File(rootDir, it) }?.takeIf { it.isDirectory }
-            return listOfNotNull(sub, rootDir)
-        }
+        fun scan(kind: SaveKind, accept: (File) -> Boolean): List<LocalSave> =
+            candidateDirs(game, emulator, kind, coreId)
+                .filter { it.isDirectory }
+                .flatMap { it.listFiles { f -> f.isFile && f.name.startsWith(base) && accept(f) }?.toList() ?: emptyList() }
+                .distinctBy { it.absolutePath }
+                .map { LocalSave(it, "retroarch", kind) }
 
         // Saves and states live in separate dirs, so within savesDir anything named after the ROM
         // that isn't a state or a screenshot is a save. This catches the many per-core SRAM
         // extensions (.srm, .sav, .rtc, .flash, .eep, .mcr, .dsv, .bkr, ...) without an allow-list
         // that silently drops formats it doesn't know about.
-        val saves = candidateDirs(emulator.savesDir).flatMap { dir ->
-            dir.listFiles { f ->
-                f.isFile && f.name.startsWith(base) &&
-                    !f.name.contains(".state") &&
-                    f.extension.lowercase() !in setOf("png", "jpg", "jpeg")
-            }?.toList() ?: emptyList()
-        }.map { LocalSave(it, "retroarch", SaveKind.SAVE) }
+        val saves = scan(SaveKind.SAVE) { !it.name.contains(".state") && !isImage(it) }
 
         // RetroArch state files are named "<rom>.state", "<rom>.state1", "<rom>.state.auto", plus an
         // auto-captured ".state<N>.png" thumbnail sidecar we don't want counted as its own state.
-        val states = candidateDirs(emulator.statesDir).flatMap { dir ->
-            dir.listFiles { f ->
-                f.isFile && f.name.startsWith(base) && f.name.contains(".state") &&
-                    f.extension.lowercase() !in setOf("png", "jpg", "jpeg")
-            }?.toList() ?: emptyList()
-        }.map { LocalSave(it, "retroarch", SaveKind.STATE) }
+        val states = scan(SaveKind.STATE) { it.name.contains(".state") && !isImage(it) }
 
         return saves + states
     }
 
     override fun targetDir(game: Game, emulator: Emulator, kind: SaveKind, coreId: String?): File? {
-        val dir = if (kind == SaveKind.STATE) emulator.statesDir else emulator.savesDir
-        val root = dir?.let(::File) ?: return null
-        val coreFolder = RetroArchCoreFolders.coreName(emulator.coresDir, coreId)
-        val useSubfolder = coreFolder != null && RetroArchCoreFolders.sortByCoreEnabled(emulator.coresDir, kind)
-        val target = if (useSubfolder) File(root, coreFolder) else root
-        return target.apply { mkdirs() }
+        val root = rootFor(game, emulator, kind) ?: return null
+        return RetroArchCoreFolders.applySorting(
+            root = root,
+            coresDir = emulator.coresDir,
+            kind = kind,
+            contentDirName = contentDir(game)?.name,
+            coreFolder = RetroArchCoreFolders.coreName(emulator.coresDir, coreId),
+            executablePath = emulator.executablePath,
+        ).apply { mkdirs() }
     }
+
+    /**
+     * The save/state root for this game.
+     *
+     * A configured [Emulator.savesDir]/[Emulator.statesDir] wins: it is either what detection resolved off
+     * the config, or a path the user typed in Settings to correct us, and a manual correction is the only
+     * recourse a user has for a layout we model wrongly. The one exception is `savefiles_in_content_dir`,
+     * where the root genuinely is a property of the ROM rather than of the install and no stored column
+     * could hold it.
+     */
+    private fun rootFor(game: Game, emulator: Emulator, kind: SaveKind): File? {
+        val layout = RetroArchCoreFolders.layoutFor(emulator.coresDir, emulator.executablePath)
+        if (layout.inContentDir(kind)) return contentDir(game)
+        val configured = if (kind == SaveKind.STATE) emulator.statesDir else emulator.savesDir
+        return configured?.let(::File)
+    }
+
+    /**
+     * Every directory a save for this game could be sitting in, most-specific first — both sorting stages
+     * applied, then each partial, then the bare root. A user who turned `sort_savefiles_enable` on last
+     * week still has last month's saves lying flat.
+     */
+    private fun candidateDirs(game: Game, emulator: Emulator, kind: SaveKind, coreId: String?): List<File> {
+        val roots = listOfNotNull(
+            rootFor(game, emulator, kind),
+            contentDir(game),
+            (if (kind == SaveKind.STATE) emulator.statesDir else emulator.savesDir)?.let(::File),
+        ).distinctBy { it.absolutePath }
+
+        val contentName = contentDir(game)?.name
+        val coreFolder = RetroArchCoreFolders.coreName(emulator.coresDir, coreId)
+        return roots.flatMap { root ->
+            listOfNotNull(
+                contentName?.let { c -> coreFolder?.let { File(File(root, c), it) } },
+                coreFolder?.let { File(root, it) },
+                contentName?.let { File(root, it) },
+                root,
+            )
+        }.distinctBy { it.absolutePath }
+    }
+
+    /** The ROM's own directory — what `savefiles_in_content_dir` and the content sort stage key off. */
+    private fun contentDir(game: Game): File? =
+        (game.localPath ?: game.m3uPath)?.let { File(it).parentFile }
+
+    private fun isImage(f: File) = f.extension.lowercase() in setOf("png", "jpg", "jpeg")
 }
 
 /**

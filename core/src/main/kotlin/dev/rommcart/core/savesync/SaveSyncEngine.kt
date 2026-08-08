@@ -407,11 +407,18 @@ class SaveSyncEngine(
 
     private fun handlerFor(emulator: Emulator): SaveHandler? = handlers.firstOrNull { it.handles(emulator) }
 
-    /** The emulator's local save directory for a game (for "reveal in file browser"), or null if unassigned. */
-    fun saveFolderFor(game: Game): String? {
+    /**
+     * The emulator's local save/state directory for a game (for "reveal in file browser"), or null if
+     * no emulator is assigned.
+     *
+     * Saves and states live in separate directories, and for RetroArch each resolves through its own
+     * config keys and sort settings — so the caller has to say which one it means rather than assume
+     * they share a folder.
+     */
+    fun saveFolderFor(game: Game, kind: SaveKind = SaveKind.SAVE): String? {
         val emulator = emulatorFor(game) ?: return null
         val handler = handlerFor(emulator) ?: return null
-        return handler.targetDir(game, emulator, SaveKind.SAVE, coreIdFor(game))?.absolutePath
+        return handler.targetDir(game, emulator, kind, coreIdFor(game))?.absolutePath
     }
 
     /** The save + state directories to watch during a play session ("watch saves during play"). */

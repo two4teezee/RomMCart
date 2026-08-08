@@ -1,0 +1,13 @@
+{
+ "commit": "e83b78b165278b7e10828362de494e03dd69d776",
+ "firmware_files": 388,
+ "firmware_generated_from": "libretro-database dat/System.dat",
+ "firmware_version": "5.0.0",
+ "license": "MIT",
+ "oddities_cores": 3,
+ "oddities_schema": 1,
+ "ref": "e83b78b165278b7e10828362de494e03dd69d776",
+ "source": "https://github.com/danielcopper/emu-atlas",
+ "synced_at": "2026-08-07",
+ "synced_by": "scripts/sync_atlas_data.py"
+}

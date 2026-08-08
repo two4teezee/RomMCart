@@ -1375,8 +1375,10 @@ private fun EmulatorFieldEditors(state: EmulatorFieldState, showDividers: Boolea
         // Saves/states locations apply to every emulator kind — standalone emulators
         // (memcards, savestates, etc.) need per-emulator overrides just as much as RetroArch.
         DirectoryFieldRow("Saves folder", state.savesDir, "Defaults based on the emulator") { state.savesDir = it }
+        RetroArchLayoutNote(state, dev.rommcart.core.model.SaveKind.SAVE)
         divider()
         DirectoryFieldRow("States folder", state.statesDir, "Defaults based on the emulator") { state.statesDir = it }
+        RetroArchLayoutNote(state, dev.rommcart.core.model.SaveKind.STATE)
         if (state.isRetroArch) {
             divider()
             DirectoryFieldRow("System/BIOS folder", state.systemDir, "Defaults based on the executable") { state.systemDir = it }
@@ -1671,6 +1673,31 @@ internal fun PlatformSettingsPanel(
             }
         }
     }
+}
+
+/**
+ * States where RetroArch's own config overrides the folder above, so the field never quietly shows a path
+ * saves do not go to.
+ *
+ * Under `savefiles_in_content_dir` the root is the ROM's own folder — a property of each game, not of the
+ * install, so no single path could be correct here. The two sort settings keep the root but add
+ * subfolders beneath it. All three are read from the user's real `retroarch.cfg`.
+ */
+@Composable
+private fun RetroArchLayoutNote(state: EmulatorFieldState, kind: dev.rommcart.core.model.SaveKind) {
+    if (!state.isRetroArch || state.coresDir.isBlank()) return
+    val layout = remember(state.coresDir, state.exePath) {
+        dev.rommcart.core.emulator.RetroArchCoreFolders.layoutFor(state.coresDir, state.exePath)
+    }
+    val note = when {
+        layout.inContentDir(kind) -> "RetroArch is set to keep these beside each ROM, so this folder is not used."
+        layout.sortByContent(kind) && layout.sortByCore(kind) ->
+            "RetroArch sorts these into <content folder>/<core> beneath this folder."
+        layout.sortByContent(kind) -> "RetroArch sorts these into a per-content subfolder beneath this folder."
+        layout.sortByCore(kind) -> "RetroArch sorts these into a per-core subfolder beneath this folder."
+        else -> return
+    }
+    Text(note, color = LocalRomMCartColors.current.onFaint, fontSize = Tokens.FontXs)
 }
 
 @Composable

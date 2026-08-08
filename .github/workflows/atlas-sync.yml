@@ -1,0 +1,83 @@
+name: Sync emu-atlas data
+
+# Refreshes the world knowledge vendored from emu-atlas (MIT) into core/src/main/resources/atlas:
+# the firmware identity table and the per-core save rule cards. Both are OS-independent — we do not
+# depend on emu-atlas itself, which has no Windows or macOS path knowledge.
+#
+# Output is committed via PR, never straight to a branch, so an upstream change is reviewed before it
+# can ship. Release builds read only checked-in files: release.yml gains no network dependency from this.
+
+on:
+  schedule:
+    # Weekly, Monday 06:00 UTC. The data changes on upstream's release cadence, not ours.
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'emu-atlas tag or commit to vendor (default: the pin in scripts/sync_atlas_data.py)'
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: atlas-sync
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Fails closed on a schema version AtlasData.kt has not been taught to read, rather than vendoring
+      # data the app would silently misread.
+      - name: Vendor atlas data
+        run: |
+          python3 scripts/sync_atlas_data.py ${{ inputs.ref && format('--ref {0}', inputs.ref) || '' }}
+
+      - name: Report changes
+        id: diff
+        run: |
+          if git diff --quiet -- core/src/main/resources/atlas; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Vendored data already matches upstream — nothing to do."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git diff --stat -- core/src/main/resources/atlas
+          fi
+
+      # The gate that makes this safe to automate: AtlasDataTest asserts the table loads at the expected
+      # schema, is not silently empty, and that the rule cards still parse. A breaking upstream change
+      # fails here, before a PR exists.
+      - name: Verify against the test suite
+        if: steps.diff.outputs.changed == 'true'
+        run: ./gradlew :core:test --no-daemon --stacktrace
+
+      - name: Open pull request
+        if: steps.diff.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v6
+        with:
+          branch: chore/atlas-data-sync
+          delete-branch: true
+          title: 'chore: refresh vendored emu-atlas data'
+          commit-message: 'chore: refresh vendored emu-atlas data'
+          body: |
+            Automated refresh of the emu-atlas data vendored into `core/src/main/resources/atlas`,
+            produced by `scripts/sync_atlas_data.py`.
+
+            `PROVENANCE.json` records the upstream commit, the declared schema versions and the entry
+            counts. `:core:test` passed against the new data before this PR was opened — review the
+            diff for entries that changed meaning, not just count.
+          labels: dependencies
