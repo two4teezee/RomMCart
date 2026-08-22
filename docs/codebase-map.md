@@ -82,7 +82,8 @@ Reference-only, gitignored, **not part of the build**: `argosy-launcher/` (the A
 ### cache/, achievement/, storage/, prefs/, activity/, util/
 | File | Responsibility |
 |------|----------------|
-| [cache/ImageCache.kt](../core/src/main/kotlin/dev/rommcart/core/cache/ImageCache.kt) | Downloads/caches covers, backgrounds, logos, RA badges; downscales+WebP-encodes; records local paths for offline render. |
+| [cache/ImageCache.kt](../core/src/main/kotlin/dev/rommcart/core/cache/ImageCache.kt) | Downloads/caches covers, backgrounds, title screens, screenshots, logos, RA badges; downscales+WebP-encodes; records local paths for offline render. |
+| [model/GameArt.kt](../core/src/main/kotlin/dev/rommcart/core/model/GameArt.kt) | Which art a Continue Playing card paints for the chosen style, and which one still needs fetching. |
 | [cache/MediaStore.kt](../core/src/main/kotlin/dev/rommcart/core/cache/MediaStore.kt) | Screenshots/video-thumb/manual for the Media tab; transient temp vs. explicitly-kept library copies. |
 | [cache/ImageReencoder.kt](../core/src/main/kotlin/dev/rommcart/core/cache/ImageReencoder.kt) | Interface implemented by the desktop Skia re-encoder. |
 | [achievement/AchievementService.kt](../core/src/main/kotlin/dev/rommcart/core/achievement/AchievementService.kt) | Display-only RetroAchievements from RomM metadata + progression; cached badges. |

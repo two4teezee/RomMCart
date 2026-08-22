@@ -58,6 +58,12 @@ data class Game(
     val backgroundPath: String? = null,
     val gradientColors: String? = null,
     val screenshotUrls: String? = null,
+    /** Server resource path for the game's title-screen image (ScreenScraper/gamelist), null if none. */
+    val urlTitleScreen: String? = null,
+    /** Locally cached title screen; fetched on demand for the games the Continue Playing rail shows. */
+    val titleScreenPath: String? = null,
+    /** Locally cached first screenshot; fetched on demand for the games the Continue Playing rail shows. */
+    val screenshotPath: String? = null,
     /** Path or URL to a single-file manual (RomM's `path_manual`/`url_manual`), null if none. */
     val manualUrl: String? = null,
     // User state
@@ -89,6 +95,8 @@ data class Game(
     val gameModeList: List<String> get() = gameModes.toPipeList()
     val regionList: List<String> get() = regions.toPipeList()
     val languageList: List<String> get() = languages.toPipeList()
+    /** The game's first screenshot from the pipe-joined [screenshotUrls] list, or null if it has none. */
+    val firstScreenshotUrl: String? get() = screenshotUrls.toPipeList().firstOrNull()
 }
 
 /** An individual file belonging to a multi-file/multi-disc ROM. */

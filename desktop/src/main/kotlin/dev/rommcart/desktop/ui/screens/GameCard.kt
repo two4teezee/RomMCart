@@ -67,6 +67,14 @@ val BoxArtSize.width: androidx.compose.ui.unit.Dp
         BoxArtSize.LARGE -> 190.dp
     }
 
+/**
+ * In-game art a card paints instead of its cover — the Continue Playing rail's title screen or
+ * screenshot. It renders in a fixed 4:3 tile sized to the box-art height, so a rail of these keeps the
+ * same height as the box-art rails around it. A null [path] means this game has no such art (or it
+ * hasn't been cached yet): the cover shows whole inside that same tile, so the row stays uniform.
+ */
+data class WideCardArt(val path: String?)
+
 @Composable
 fun GameCard(
     game: Game,
@@ -78,6 +86,8 @@ fun GameCard(
     // detail view on open. Only the clicked tile paints the shared key, so the same game appearing in
     // several Home rails never collides. Null (the default) = no morph.
     morphSourceId: String? = null,
+    // Non-null to paint in-game art instead of the cover (Continue Playing). See [WideCardArt].
+    wideArt: WideCardArt? = null,
     onOpen: () -> Unit,
     onContext: (() -> Unit)? = null,
     onSecondary: (() -> Unit)? = null,
@@ -89,6 +99,10 @@ fun GameCard(
     // In no-crop mode the card fixes the art *height* (matching what a 2:3 cover of this size would be
     // tall) and lets width follow each cover's shape. The 12dp accounts for the card's 6dp padding.
     val artHeight = (cardWidth - 12.dp) / Tokens.BoxArtRatio
+    // Wide art keeps that same art height and takes the width its 4:3 shape needs, so the rail's height
+    // matches the box-art rails. It ignores no-crop mode, which is a setting about covers.
+    val wide = wideArt != null
+    val wideWidth = artHeight * Tokens.SceneArtRatio
     // Overlaid badges scale with the art, so they stay proportional across Small/Normal/Large rather
     // than sitting fixed-size in a corner that has grown or shrunk around them. NORMAL (150dp) = 1x.
     val badgeScale = (cardWidth / 150.dp).coerceIn(0.8f, 1.4f)
@@ -101,7 +115,8 @@ fun GameCard(
     // The border only lights up under controller/keyboard attention (or hover, if opted in); the zoom
     // still follows plain focus/hover so mouse users keep the pop.
     val highlighted = interaction.isHighlighted()
-    val painter = rememberLocalPainter(game.coverPath)
+    // Wide mode with no art of its own falls back to the cover, fitted whole in the wide tile.
+    val painter = rememberLocalPainter(wideArt?.path ?: game.coverPath)
     val platformIcon = dev.rommcart.desktop.theme.rememberPlatformIconPainter(game.platformSlug)
 
     // One animated scale drives both the art zoom and the badge nudge, so they stay in lock-step.
@@ -128,12 +143,20 @@ fun GameCard(
         if (cursorHere && morphSourceId != null) dev.rommcart.desktop.ui.clickedMorphSource.value = morphSourceId
     }
     val morphEnabled = morphSourceId != null && morphSourceId == dev.rommcart.desktop.ui.clickedMorphSource.value
-    val coverMorphMod = Modifier.gameCoverSharedElement(if (morphEnabled) game.id else null)
+    // The detail view's shared element is the cover, so only a cover morphs into it — a wide card is
+    // showing a different image (or the same one in a different shape) and just cross-fades instead.
+    val coverMorphMod = Modifier.gameCoverSharedElement(if (morphEnabled && !wide) game.id else null)
     val backdropSource = (game.backgroundPath ?: game.coverPath)?.let { BackdropSource(coverPath = it) }
     Column(
         modifier
             // Crop mode fixes the card width; no-crop lets it wrap to the cover's natural width.
-            .then(if (noCrop) Modifier else Modifier.width(cardWidth))
+            .then(
+                when {
+                    wide -> Modifier.width(wideWidth + 12.dp)
+                    noCrop -> Modifier
+                    else -> Modifier.width(cardWidth)
+                },
+            )
             // A zoomed card draws above its neighbours, so the enlarged art is never overlapped by the
             // cards composed after it. Keyed off the animated scale so it stays on top while shrinking back.
             .zIndex(if (scale > 1f) 1f else 0f)
@@ -157,8 +180,8 @@ fun GameCard(
                     .scale(scale)
                     .focusGlow(interaction, androidx.compose.foundation.shape.RoundedCornerShape(Tokens.RadiusArt)),
             )
-            val sizeMod = if (noCrop) Modifier.height(artHeight) else Modifier.fillMaxWidth()
-            BoxArtTile(painter = painter, title = game.title, focused = highlighted, hovered = hovered, crop = !noCrop, aspectOverride = coverAspect, scaleOverride = scale, highlightColor = dev.rommcart.desktop.ui.highlightBorderColor(), highlightWidth = dev.rommcart.desktop.ui.highlightBorderWidth(), interactionSource = interaction, modifier = sizeMod.then(coverMorphMod))
+            val sizeMod = if (noCrop && !wide) Modifier.height(artHeight) else Modifier.fillMaxWidth()
+            BoxArtTile(painter = painter, title = game.title, focused = highlighted, hovered = hovered, crop = wide || !noCrop, aspectOverride = if (wide) Tokens.SceneArtRatio else coverAspect.takeIf { noCrop }, fitArt = wide && wideArt?.path == null, scaleOverride = scale, highlightColor = dev.rommcart.desktop.ui.highlightBorderColor(), highlightWidth = dev.rommcart.desktop.ui.highlightBorderWidth(), interactionSource = interaction, modifier = sizeMod.then(coverMorphMod))
             // Platform badge, in the corner the favourite heart used to occupy. Drawn with Image rather
             // than Icon because the bundled icons are full-colour rasters — tinting would flatten them.
             if (platformIcon != null) {
@@ -201,7 +224,7 @@ fun GameCard(
             // No-crop cards have no fixed width, so pin the title to the measured art width — otherwise a
             // long title would stretch the card wider than its cover.
             modifier = Modifier.padding(top = 6.dp).then(
-                if (noCrop && artSize.width > 0) {
+                if (noCrop && !wide && artSize.width > 0) {
                     Modifier.width(with(density) { artSize.width.toDp() })
                 } else {
                     Modifier
@@ -221,6 +244,8 @@ fun CardRow(
     railKey: String = title,
     // Optional drag handle rendered just before the section title (Home-screen section reordering).
     handle: (@Composable () -> Unit)? = null,
+    // Non-null to paint in-game art on each card instead of covers (Continue Playing). See [WideCardArt].
+    wideArtOf: ((Game) -> WideCardArt)? = null,
 ) {
     if (games.isEmpty()) return
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -241,6 +266,7 @@ fun CardRow(
                 GameCard(
                     game,
                     morphSourceId = "$railKey-${game.id}",
+                    wideArt = wideArtOf?.invoke(game),
                     onOpen = { onOpen(game) },
                     onSecondary = onSecondary?.let { { it(game) } },
                 )

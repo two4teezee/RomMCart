@@ -860,6 +860,18 @@ private fun InterfaceSection(app: AppState) {
                     ) { choice -> app.settings.update { s -> s.copy(boxArtSize = choice) } }
                 }
                 SettingsDivider()
+                SettingRow(
+                    "Show Continue Playing games art",
+                    "Which artwork the Home screen's Continue Playing rail shows. Title screens and " +
+                        "screenshots come from the server and are cached as that rail needs them; a game " +
+                        "with neither keeps its cover.",
+                ) {
+                    SettingsDropdown(
+                        settings.continuePlayingArt,
+                        dev.rommcart.core.prefs.ContinuePlayingArt.entries.map { it to it.label },
+                    ) { choice -> app.settings.update { s -> s.copy(continuePlayingArt = choice) } }
+                }
+                SettingsDivider()
                 SettingToggle(
                     "Show full box art",
                     "Show every cover whole at a shared height — covers keep their natural width instead of being cropped",

@@ -22,7 +22,10 @@ import dev.rommcart.core.model.DownloadStatus
 import dev.rommcart.core.model.Emulator
 import dev.rommcart.core.model.Game
 import dev.rommcart.core.model.Platform
+import dev.rommcart.core.model.continuePlayingArtPath
+import dev.rommcart.core.model.continuePlayingArtToFetch
 import dev.rommcart.core.prefs.AppSettings
+import dev.rommcart.core.prefs.ContinuePlayingArt
 import dev.rommcart.core.prefs.SettingsStore
 import dev.rommcart.core.savesync.SaveSyncEngine
 import dev.rommcart.core.storage.StorageDir
@@ -34,7 +37,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -168,6 +175,8 @@ class AppState(
     private val collectionCovers = CollectionCoverComposer(settings, gameDao, collectionDao)
 
     val connectionState: StateFlow<ConnectionState> = connection.state
+    private val log = org.slf4j.LoggerFactory.getLogger("dev.rommcart.desktop.app.AppState")
+
     val settingsFlow: StateFlow<AppSettings> = settings.settings
     val syncProgress = librarySync.progress
     val downloadQueue = downloadManager.queue
@@ -241,6 +250,21 @@ class AppState(
             // never did (they're normally rebuilt by a full sync). Local-only, so it also works offline.
             librarySync.populateDerivedCollectionsIfNeeded()
             reloadLibrary()
+        }
+        // Switching the Continue Playing art style needs the newly-chosen images fetched; the rail reads
+        // them straight from the DB, so a reload is all it takes once they land.
+        scope.launch {
+            settingsFlow.map { it.continuePlayingArt }.distinctUntilChanged().drop(1).collect {
+                cacheContinuePlayingArt(_library.value.continuePlaying)
+            }
+        }
+        // The pass above needs a server, and the reload in this very method runs before the reconnect
+        // below has had a chance to finish — so run it again whenever a connection actually comes up.
+        // Without this a session that starts on a wide style never fetches anything at all.
+        scope.launch {
+            connectionState.filterIsInstance<ConnectionState.Connected>().collect {
+                cacheContinuePlayingArt(_library.value.continuePlaying)
+            }
         }
         scope.launch {
             connection.reconnectFromStored()
@@ -407,8 +431,96 @@ class AppState(
                 platformConfigs = emulatorConfigDao.allPlatformConfigs(),
             )
             _library.value = state
+            cacheContinuePlayingArt(state.continuePlaying)
         }
     }
+
+    // Rail art that needs no further work this session, keyed "<style>-<gameId>": either it's queued for
+    // download, or the server told us it has none. A key is claimed only once the outcome is known, so a
+    // lookup that fell over is retried on the next pass rather than written off — but a settled game is
+    // never re-queued, which is what stops the reload each pass ends with from looping.
+    private val settledRailArt = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    // One pass at a time. A reload, a reconnect, and a style change can all land together, and without
+    // this each would run the same batch of per-game lookups.
+    private val railArtPassRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * Caches the Continue Playing rail's in-game art for the games it's about to show. Scoped to that
+     * rail (20 games at most) rather than the whole library, so picking a title-screen/screenshot style
+     * doesn't pull a second image for every game you own. Reloads once the queue drains so the
+     * freshly-cached paths reach the UI.
+     *
+     * Needs a server, and deliberately claims nothing while there isn't one: [boot] reloads the library
+     * before `reconnectFromStored` has finished, so the first pass of a session almost always lands
+     * offline. Connecting re-triggers it.
+     */
+    private fun cacheContinuePlayingArt(games: List<Game>) {
+        val style = settings.current.continuePlayingArt
+        if (!style.isWide || !connection.isConnected) return
+        val todo = games.filter { it.continuePlayingArtPath(style) == null && "$style-${it.id}" !in settledRailArt }
+        if (todo.isEmpty() || !railArtPassRunning.compareAndSet(false, true)) return
+        scope.launch(Dispatchers.IO) {
+            var queued = 0
+            var unresolved = 0
+            try {
+                todo.forEach { game ->
+                    val key = "$style-${game.id}"
+                    val url = game.continuePlayingArtToFetch(style) ?: run {
+                        // Couldn't ask (offline, server error) — leave it unclaimed and try again later.
+                        val found = resolveRailArtUrl(game, style).getOrElse { unresolved++; return@forEach }
+                        // Asked, and this game genuinely has none: settle it so we stop asking.
+                        found ?: run { settledRailArt.add(key); return@forEach }
+                    }
+                    when (style) {
+                        ContinuePlayingArt.TITLE_SCREEN -> imageCache.queueTitleScreen(game.id, url)
+                        ContinuePlayingArt.SCREENSHOT -> imageCache.queueScreenshot(game.id, url)
+                        ContinuePlayingArt.BOX_ART -> return@forEach
+                    }
+                    settledRailArt.add(key)
+                    queued++
+                }
+            } finally {
+                railArtPassRunning.set(false)
+            }
+            log.info(
+                "Continue Playing art ({}): {} of {} games queued, {} unresolved",
+                style, queued, todo.size, unresolved,
+            )
+            // The style can change while a pass runs; that pass skipped, so pick it up now.
+            if (settings.current.continuePlayingArt != style) {
+                cacheContinuePlayingArt(_library.value.continuePlaying)
+                return@launch
+            }
+            if (queued == 0) return@launch
+            withTimeoutOrNull(60_000) { imageCache.pending.first { it == 0 } }
+            reloadLibrary()
+        }
+    }
+
+    /**
+     * Asks the server for one game's media URLs, records them, and returns the one [style] needs — null
+     * inside a success when the game genuinely has none, a failure when the server couldn't be asked.
+     *
+     * A library sync records these too, but only for games synced *after* the build that added the
+     * columns — so on an existing library every game starts out with neither URL known. Resolving them
+     * here, for the handful of games the rail shows, is what keeps a display setting from silently
+     * doing nothing until the user happens to run a full sync.
+     */
+    private suspend fun resolveRailArtUrl(game: Game, style: ContinuePlayingArt): Result<String?> =
+        loadServerRom(game).map { rom ->
+            val titleScreen = rom.titleScreenUrl
+            val screenshots = (rom.pathScreenshots + rom.urlScreenshots + rom.mergedScreenshots)
+                .filter { it.isNotBlank() }
+                .distinct()
+            if (titleScreen != null) gameDao.setTitleScreenUrl(game.id, titleScreen)
+            if (screenshots.isNotEmpty()) gameDao.setScreenshotUrls(game.id, screenshots.joinToString("|"))
+            when (style) {
+                ContinuePlayingArt.TITLE_SCREEN -> titleScreen
+                ContinuePlayingArt.SCREENSHOT -> screenshots.firstOrNull()
+                ContinuePlayingArt.BOX_ART -> null
+            }
+        }
 
     fun gamesForPlatform(platformId: Long): List<Game> = gameDao.getByPlatform(platformId)
 

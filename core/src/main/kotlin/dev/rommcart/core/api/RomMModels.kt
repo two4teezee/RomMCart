@@ -182,11 +182,12 @@ const val ROMM_RESOURCES_PATH = "/assets/romm/resources"
 
 /**
  * Subset of RomM's `ss_metadata` / `gamelist_metadata`: local resource paths for artwork beyond
- * screenshots (box art, physical media, marquee, logo, bezel, miximage). These are raw paths — see
- * [RomMRom.artworkUrls] for fetchable URLs. Unknown fields are ignored.
+ * screenshots (title screen, box art, physical media, marquee, logo, bezel, miximage). These are raw
+ * paths — see [RomMRom.artworkUrls] for fetchable URLs. Unknown fields are ignored.
  */
 @Serializable
 data class RomMArtworkMetadata(
+    @SerialName("title_screen_path") val titleScreenPath: String? = null,
     @SerialName("box3d_path") val box3dPath: String? = null,
     @SerialName("physical_path") val physicalPath: String? = null,
     @SerialName("miximage_path") val miximagePath: String? = null,
@@ -263,6 +264,7 @@ data class RomMRom(
      */
     val artworkUrls: List<String>
         get() = listOfNotNull(
+            ssMetadata?.titleScreenPath ?: gamelistMetadata?.titleScreenPath,
             ssMetadata?.box3dPath ?: gamelistMetadata?.box3dPath,
             ssMetadata?.physicalPath ?: gamelistMetadata?.physicalPath,
             ssMetadata?.miximagePath ?: gamelistMetadata?.miximagePath,
@@ -270,6 +272,16 @@ data class RomMRom(
             ssMetadata?.logoPath,
             ssMetadata?.bezelPath,
         ).filter { it.isNotBlank() }.distinct().map { "$ROMM_RESOURCES_PATH/${it.removePrefix("/")}" }
+
+    /**
+     * The title-screen image as a fetchable resource path, or null when neither scraper supplied one.
+     * Mirrors the server's own continue-playing pick (`utils/screenshots.py`): ScreenScraper first,
+     * then the gamelist.
+     */
+    val titleScreenUrl: String?
+        get() = (ssMetadata?.titleScreenPath ?: gamelistMetadata?.titleScreenPath)
+            ?.takeIf { it.isNotBlank() }
+            ?.let { "$ROMM_RESOURCES_PATH/${it.removePrefix("/")}" }
 
     // Metadata lives under `metadatum`; fall back to any top-level values.
     val effGenres: List<String> get() = metadatum?.genres?.takeIf { it.isNotEmpty() } ?: genres

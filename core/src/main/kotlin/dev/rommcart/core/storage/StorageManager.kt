@@ -83,6 +83,8 @@ class StorageManager(
             StorageDir.IMAGES -> {
                 db.remapPathPrefix("games", "coverPath", old, new)
                 db.remapPathPrefix("games", "backgroundPath", old, new)
+                db.remapPathPrefix("games", "titleScreenPath", old, new)
+                db.remapPathPrefix("games", "screenshotPath", old, new)
                 db.remapPathPrefix("achievements", "badgePath", old, new)
                 db.remapPathPrefix("platforms", "logoPath", old, new)
             }

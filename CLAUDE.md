@@ -105,6 +105,7 @@ Current core tests:
 | `RetroArchCoreFoldersTest` | `retroarch.cfg` discovery across install layouts, the save-root precedence ladder, both sort stages, cache invalidation, `corename` lookup. |
 | `AtlasDataTest` | The vendored emu-atlas firmware table and core rule cards load at the expected schema. |
 | `FirmwareVerifierTest` | BIOS verdicts: verified / mismatch / unchecked / unknown, incl. non-comparable containers. |
+| `ContinuePlayingArtTest` | Which art a Continue Playing card paints per style, and what's still worth fetching. |
 | `ContentHashTest` | File/zip content hashing. |
 | `TextUtilsTest` | Search normalization, sort titles, year extraction. |
 | `SemVerTest` | Update-check version comparison. |

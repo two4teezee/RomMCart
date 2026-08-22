@@ -415,7 +415,13 @@ class LibrarySync(
             urlCover = rom.pathCoverLarge ?: rom.pathCoverSmall ?: rom.urlCover,
             backgroundPath = existing?.backgroundPath,
             gradientColors = existing?.gradientColors,
-            screenshotUrls = (rom.pathScreenshots + rom.urlScreenshots).distinct().joinOr(),
+            // mergedScreenshots is what current servers put on the list-sync rom (the other two are
+            // legacy spellings), so it's the one that actually populates the Continue Playing rail's
+            // screenshot art.
+            screenshotUrls = (rom.pathScreenshots + rom.urlScreenshots + rom.mergedScreenshots).distinct().joinOr(),
+            urlTitleScreen = rom.titleScreenUrl,
+            titleScreenPath = existing?.titleScreenPath,
+            screenshotPath = existing?.screenshotPath,
             manualUrl = if (rom.hasManual) manualAssetPath(rom.pathManual) ?: rom.urlManual else null,
             userRating = rom.romUser?.rating ?: 0,
             userDifficulty = rom.romUser?.difficulty ?: 0,

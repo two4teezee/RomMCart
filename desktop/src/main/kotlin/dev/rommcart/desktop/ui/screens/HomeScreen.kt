@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.rommcart.core.model.Platform
+import dev.rommcart.core.model.continuePlayingArtPath
 import dev.rommcart.desktop.app.AppState
 import dev.rommcart.desktop.app.Screen
 import dev.rommcart.desktop.theme.ArtBackdrop
@@ -92,10 +93,16 @@ fun HomeScreen(app: AppState) {
         val sections = buildList {
             if (library.continuePlaying.isNotEmpty()) add(
                 HomeSection("continue") {
+                    // Box art is the plain card; the in-game styles paint each game's cached title
+                    // screen or screenshot instead (falling back to its cover where there is none).
+                    val artStyle = settings.continuePlayingArt
                     CardRow("Continue Playing", library.continuePlaying, railKey = "home-continue",
                         onOpen = { app.openGame(it.id, library.continuePlaying.map { g -> g.id }) },
                         onSecondary = { app.toggleFavorite(it) },
-                        handle = { SectionHandle(dragState, "continue") })
+                        handle = { SectionHandle(dragState, "continue") },
+                        wideArtOf = if (!artStyle.isWide) null else {
+                            { game -> WideCardArt(game.continuePlayingArtPath(artStyle)) }
+                        })
                 },
             )
             if (library.recentlyAdded.isNotEmpty()) add(

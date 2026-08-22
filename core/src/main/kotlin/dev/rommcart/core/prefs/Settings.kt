@@ -17,6 +17,22 @@ enum class BoxArtStyle { COVER, BOX_3D }
 /** Relative size of game box art in the library grid and home rails. */
 enum class BoxArtSize(val label: String) { SMALL("Small"), NORMAL("Normal"), LARGE("Large") }
 
+/**
+ * Which artwork the Home screen's Continue Playing rail paints on each card. The two in-game images
+ * come from RomM (ScreenScraper/gamelist title screen, or the game's first screenshot) and are cached
+ * locally per game the same way covers are; a game with neither still falls back to its cover.
+ */
+@Serializable
+enum class ContinuePlayingArt(val label: String) {
+    BOX_ART("Box Art"),
+    TITLE_SCREEN("Title Screen"),
+    SCREENSHOT("Screenshot"),
+    ;
+
+    /** True for the in-game images, which render in a wide tile rather than a 2:3 cover. */
+    val isWide: Boolean get() = this != BOX_ART
+}
+
 /** When to show the gamepad hint bar. SMART = only while a controller is connected. */
 @Serializable
 enum class GamepadHintBarMode { SMART, ALWAYS, NEVER }
@@ -100,6 +116,8 @@ data class AppSettings(
     val navRailArrowsEnabled: Boolean = true,
     /** Relative size of game box art in the library grid and home rails. */
     val boxArtSize: BoxArtSize = BoxArtSize.NORMAL,
+    /** Which artwork the Home screen's Continue Playing rail shows on each card. */
+    val continuePlayingArt: ContinuePlayingArt = ContinuePlayingArt.BOX_ART,
     /**
      * When true, box art is normalised to a common height and shown whole (never cropped to a fixed
      * aspect), so covers keep their natural width. Affects the grid and the detailed game view.

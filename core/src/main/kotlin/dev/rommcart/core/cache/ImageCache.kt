@@ -17,9 +17,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Downloads and caches cover art, backgrounds, platform logos and RA badges, recording the local path
- * in the DB so the UI renders offline-first. Files are organised per-platform/per-game (mirroring the
- * media folder): `covers/<platform>/<title>/cover.webp`, `backgrounds/…/background.webp`,
+ * Downloads and caches cover art, backgrounds, title screens, screenshots, platform logos and RA
+ * badges, recording the local path in the DB so the UI renders offline-first. Files are organised
+ * per-platform/per-game (mirroring the media folder): `covers/<platform>/<title>/cover.webp`,
+ * `backgrounds/…/background.webp`, `titlescreens/…/titlescreen.webp`, `screenshots/…/screenshot.webp`,
  * `badges/<platform>/<title>/<achievementId>.<ext>`, and `logos/<platform>/logo.<ext>`. Covers and
  * backgrounds are downscaled + re-encoded to WebP on download (via [reencoder]) to bound file sizes.
  */
@@ -66,6 +67,8 @@ class ImageCache(
     private sealed interface CacheTask {
         data class Cover(val gameId: Long, val url: String) : CacheTask
         data class Background(val gameId: Long, val url: String) : CacheTask
+        data class TitleScreen(val gameId: Long, val url: String) : CacheTask
+        data class Screenshot(val gameId: Long, val url: String) : CacheTask
         data class Logo(val platformId: Long, val url: String) : CacheTask
     }
 
@@ -77,6 +80,21 @@ class ImageCache(
     fun queueBackground(gameId: Long, url: String) {
         _pending.value++
         queue.trySend(CacheTask.Background(gameId, url))
+    }
+
+    /**
+     * Caches a game's title screen. Queued per-game for the Continue Playing rail rather than in
+     * [refreshMissing], so choosing that art style doesn't pull an extra image for the whole library.
+     */
+    fun queueTitleScreen(gameId: Long, url: String) {
+        _pending.value++
+        queue.trySend(CacheTask.TitleScreen(gameId, url))
+    }
+
+    /** Caches a game's first screenshot. Rail-scoped for the same reason as [queueTitleScreen]. */
+    fun queueScreenshot(gameId: Long, url: String) {
+        _pending.value++
+        queue.trySend(CacheTask.Screenshot(gameId, url))
     }
 
     fun queueLogo(platformId: Long, url: String) {
@@ -138,6 +156,16 @@ class ImageCache(
                 val game = gameDao.getById(task.gameId) ?: return
                 downloadArt(task.url, assetDir("backgrounds", game.platformSlug, game.title), "background", BACKGROUND_MAX_EDGE)
                     ?.let { gameDao.setBackgroundPath(task.gameId, it.absolutePath) }
+            }
+            is CacheTask.TitleScreen -> {
+                val game = gameDao.getById(task.gameId) ?: return
+                downloadArt(task.url, assetDir("titlescreens", game.platformSlug, game.title), "titlescreen", SCENE_MAX_EDGE)
+                    ?.let { gameDao.setTitleScreenPath(task.gameId, it.absolutePath) }
+            }
+            is CacheTask.Screenshot -> {
+                val game = gameDao.getById(task.gameId) ?: return
+                downloadArt(task.url, assetDir("screenshots", game.platformSlug, game.title), "screenshot", SCENE_MAX_EDGE)
+                    ?.let { gameDao.setScreenshotPath(task.gameId, it.absolutePath) }
             }
             is CacheTask.Logo -> {
                 val platform = platformDao.getById(task.platformId) ?: return
@@ -237,6 +265,7 @@ class ImageCache(
         private const val WORKERS = 4
         private const val COVER_MAX_EDGE = 640      // covers display at ~150dp; 640px is crisp even in the detail view
         private const val BACKGROUND_MAX_EDGE = 1440 // full-bleed backdrop art
+        private const val SCENE_MAX_EDGE = 960      // title screens/screenshots display at ~300dp in the rail
         private const val WEBP_QUALITY = 80
     }
 }

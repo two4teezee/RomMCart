@@ -175,6 +175,9 @@ class GameDao(private val db: Database) {
         backgroundPath = rs.getString("backgroundPath"),
         gradientColors = rs.getString("gradientColors"),
         screenshotUrls = rs.getString("screenshotUrls"),
+        urlTitleScreen = rs.getString("urlTitleScreen"),
+        titleScreenPath = rs.getString("titleScreenPath"),
+        screenshotPath = rs.getString("screenshotPath"),
         manualUrl = rs.getString("manualUrl"),
         userRating = rs.getInt("userRating"),
         userDifficulty = rs.getInt("userDifficulty"),
@@ -262,8 +265,9 @@ class GameDao(private val db: Database) {
                 gameModes, regions, languages, players, rating, youtubeVideoId, igdbId, raId, coverPath, urlCover,
                 backgroundPath, gradientColors, screenshotUrls, manualUrl, userRating, userDifficulty, completion, status,
                 backlogged, nowPlaying, isFavorite, isHidden, playCount, playTimeMinutes, lastPlayed, addedAt,
-                achievementCount, earnedAchievementCount, achievementsFetchedAt, collections, hasheousId, customSavesPath)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                achievementCount, earnedAchievementCount, achievementsFetchedAt, collections, hasheousId, customSavesPath,
+                urlTitleScreen, titleScreenPath, screenshotPath)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(rommId) DO UPDATE SET
                 platformId=excluded.platformId, platformSlug=excluded.platformSlug, title=excluded.title,
                 sortTitle=excluded.sortTitle, searchTitle=excluded.searchTitle, fileName=excluded.fileName,
@@ -275,6 +279,7 @@ class GameDao(private val db: Database) {
                 youtubeVideoId=excluded.youtubeVideoId, igdbId=excluded.igdbId, raId=excluded.raId,
                 hasheousId=excluded.hasheousId,
                 urlCover=excluded.urlCover, screenshotUrls=excluded.screenshotUrls, manualUrl=excluded.manualUrl,
+                urlTitleScreen=excluded.urlTitleScreen,
                 userRating=excluded.userRating,
                 userDifficulty=excluded.userDifficulty, completion=excluded.completion, status=excluded.status,
                 backlogged=excluded.backlogged, nowPlaying=excluded.nowPlaying, isFavorite=excluded.isFavorite,
@@ -336,6 +341,10 @@ class GameDao(private val db: Database) {
         // customSavesPath is a local-only override; it's inserted but never in the ON CONFLICT update
         // set, so a library re-sync never wipes it.
         ps.setString(49, g.customSavesPath)
+        ps.setString(50, g.urlTitleScreen)
+        // Cached art paths, like coverPath: inserted, never in the update set, so a re-sync keeps them.
+        ps.setString(51, g.titleScreenPath)
+        ps.setString(52, g.screenshotPath)
     }
 
     fun setCustomSavesPath(id: Long, path: String?) = db.write { c ->
@@ -362,6 +371,22 @@ class GameDao(private val db: Database) {
 
     fun setBackgroundPath(id: Long, path: String?) = db.write { c ->
         c.prepareStatement("UPDATE games SET backgroundPath=? WHERE id=?").use { it.setString(1, path); it.setLong(2, id); it.executeUpdate() }
+    }
+
+    fun setTitleScreenUrl(id: Long, url: String?) = db.write { c ->
+        c.prepareStatement("UPDATE games SET urlTitleScreen=? WHERE id=?").use { it.setString(1, url); it.setLong(2, id); it.executeUpdate() }
+    }
+
+    fun setScreenshotUrls(id: Long, urls: String?) = db.write { c ->
+        c.prepareStatement("UPDATE games SET screenshotUrls=? WHERE id=?").use { it.setString(1, urls); it.setLong(2, id); it.executeUpdate() }
+    }
+
+    fun setTitleScreenPath(id: Long, path: String?) = db.write { c ->
+        c.prepareStatement("UPDATE games SET titleScreenPath=? WHERE id=?").use { it.setString(1, path); it.setLong(2, id); it.executeUpdate() }
+    }
+
+    fun setScreenshotPath(id: Long, path: String?) = db.write { c ->
+        c.prepareStatement("UPDATE games SET screenshotPath=? WHERE id=?").use { it.setString(1, path); it.setLong(2, id); it.executeUpdate() }
     }
 
     fun setGradient(id: Long, colors: String?) = db.write { c ->

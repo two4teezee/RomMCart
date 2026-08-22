@@ -131,6 +131,9 @@ private val SCHEMA = listOf(
         backgroundPath TEXT,
         gradientColors TEXT,
         screenshotUrls TEXT,
+        urlTitleScreen TEXT,
+        titleScreenPath TEXT,
+        screenshotPath TEXT,
         manualUrl TEXT,
         userRating INTEGER NOT NULL DEFAULT 0,
         userDifficulty INTEGER NOT NULL DEFAULT 0,
@@ -322,6 +325,9 @@ private val MIGRATIONS = listOf(
     "ALTER TABLE platforms ADD COLUMN customStatesPath TEXT",
     "ALTER TABLE platforms ADD COLUMN preferredExtension TEXT",
     "ALTER TABLE games ADD COLUMN customSavesPath TEXT",
+    "ALTER TABLE games ADD COLUMN urlTitleScreen TEXT",
+    "ALTER TABLE games ADD COLUMN titleScreenPath TEXT",
+    "ALTER TABLE games ADD COLUMN screenshotPath TEXT",
     // Our old hashes were SHA-1 (40 hex chars); the server uses MD5 (32). Null the stale SHA-1
     // values so comparisons don't perpetually mismatch. Length-guarded so these are idempotent
     // (the MIGRATIONS list re-runs every launch) and can never touch a real MD5 value.

@@ -133,8 +133,9 @@ fun ArtBackdrop(
 
 /**
  * A box-art tile with focus scale/glow and elevation shadow. Defaults to a 2:3 tile that crops the art
- * to fill. With [crop] = false it instead takes the art's own aspect ratio and fits it whole (no crop);
- * the caller then anchors one dimension (e.g. a fixed height) and the other follows the cover's shape.
+ * to fill; [aspectOverride] fixes a different shape. With [crop] = false it instead takes the art's own
+ * aspect ratio and fits it whole (no crop); the caller then anchors one dimension (e.g. a fixed height)
+ * and the other follows the cover's shape.
  */
 @Composable
 fun BoxArtTile(
@@ -144,9 +145,15 @@ fun BoxArtTile(
     modifier: Modifier = Modifier,
     hovered: Boolean = false,
     crop: Boolean = true,
-    // No-crop ratio (w/h) supplied by the caller, e.g. from the aspect cache, so the tile sizes
-    // deterministically before the art loads (no reflow). Falls back to the painter's intrinsic size.
+    // Tile ratio (w/h) supplied by the caller: in no-crop mode the art's own ratio from the aspect
+    // cache, so the tile sizes deterministically before the art loads (no reflow); in crop mode a fixed
+    // shape other than 2:3 (the Continue Playing rail's wide in-game art). Null falls back to the
+    // painter's intrinsic size (no-crop) or 2:3 (crop).
     aspectOverride: Float? = null,
+    // Show the art whole inside the tile instead of filling it. For a fixed-ratio tile holding art of
+    // an unknown shape — a cover standing in for a missing title screen — so the rail stays uniform
+    // without cropping the odd one out.
+    fitArt: Boolean = false,
     scaleOverride: Float? = null,
     // The highlight border colour when [focused]; null follows the accent. Callers pass the configured
     // border-highlight colour so the box-art highlight matches the rest of the app.
@@ -174,7 +181,7 @@ fun BoxArtTile(
     // In no-crop mode the tile takes the cover's own aspect ratio (falling back to 2:3 until the art has
     // loaded and its intrinsic size is known), so the whole image shows and its width follows its shape.
     val ratio = if (crop) {
-        Tokens.BoxArtRatio
+        aspectOverride ?: Tokens.BoxArtRatio
     } else {
         aspectOverride
             ?: painter?.intrinsicSize
@@ -235,8 +242,8 @@ fun BoxArtTile(
                 painter = painter,
                 contentDescription = title,
                 // The tile already matches the art's ratio in no-crop mode, so Fit shows it whole with no
-                // letterbox bars; crop mode fills the fixed 2:3 tile.
-                contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+                // letterbox bars; crop mode fills the fixed tile unless the caller asked to fit instead.
+                contentScale = if (crop && !fitArt) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {

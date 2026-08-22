@@ -101,7 +101,7 @@ Supporting pieces:
 
 ## Media & image caching
 
-- [`ImageCache`](../core/src/main/kotlin/dev/rommcart/core/cache/ImageCache.kt)   downloads and caches covers, backgrounds, platform logos, and RA badges, organized per-platform/per-game, and records the local path in the DB so the UI renders offline. Covers/backgrounds are downscaled and re-encoded to WebP on download (via the desktop `ImageReencoder`) to bound file sizes. Exposes `convertProgress` for the "Optimizing images…" dock row.
+- [`ImageCache`](../core/src/main/kotlin/dev/rommcart/core/cache/ImageCache.kt)   downloads and caches covers, backgrounds, title screens, screenshots, platform logos, and RA badges, organized per-platform/per-game, and records the local path in the DB so the UI renders offline. Covers/backgrounds are downscaled and re-encoded to WebP on download (via the desktop `ImageReencoder`) to bound file sizes. Exposes `convertProgress` for the "Optimizing images…" dock row. Title screens and screenshots are the exception to the "cache everything after a sync" rule: they exist only for the Home screen's Continue Playing rail, so `AppState` queues them per-game for the ≤20 games that rail shows rather than `refreshMissing()` pulling a second image for the whole library.
 - [`MediaStore`](../core/src/main/kotlin/dev/rommcart/core/cache/MediaStore.kt) fetches screenshots / video thumbnails / manuals for the Media tab, distinguishing transient temp copies (wiped on launch and JVM shutdown) from copies the user explicitly keeps in their library.
 
 ## Storage management

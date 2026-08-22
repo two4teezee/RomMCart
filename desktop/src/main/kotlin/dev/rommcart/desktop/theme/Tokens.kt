@@ -99,6 +99,9 @@ object Tokens {
 
     // Box art
     const val BoxArtRatio = 2f / 3f // width / height
+    // In-game art (title screens, screenshots) — 4:3, the native shape of most of the consoles here.
+    // A wide card is sized to the box-art *height* so a rail of them lines up with the rails around it.
+    const val SceneArtRatio = 4f / 3f
 
     // Focus (from Argosy tokens.json)
     const val FocusScale = 1.08f
